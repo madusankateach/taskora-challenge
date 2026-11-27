@@ -274,6 +274,40 @@ import {
         to { opacity: 1; transform: translateY(0); }
       }
 
+      /* Hide legacy top Focus Battle card (.ch-hero) so Lobby card is unified */
+      .ch-hero.tka-legacy-hidden {
+        display: none !important;
+      }
+
+      /* Full-screen Responsive Match Overlay (all post-creation battle views) */
+      #tkaMatchOverlay {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw;
+        height: 100dvh;
+        z-index: 9985 !important;
+        background: radial-gradient(circle at 18% 12%, rgba(34, 245, 158, 0.11), transparent 42%),
+                    radial-gradient(circle at 82% 14%, rgba(250, 204, 21, 0.08), transparent 40%),
+                    radial-gradient(circle at 50% 90%, rgba(255, 107, 107, 0.08), transparent 44%),
+                    #070b14 !important;
+        display: none;
+        flex-direction: column;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+      }
+      #tkaMatchOverlay.active {
+        display: flex !important;
+      }
+      .tka-fullscreen-inner {
+        width: 100%;
+        max-width: 560px;
+        margin: auto;
+      }
+      .tka-no-scroll {
+        overflow: hidden !important;
+      }
+
       /* Top Status Banner */
       .tka-status-bar {
         display: flex;
@@ -437,84 +471,84 @@ import {
         text-transform: uppercase;
         color: #cbd5e1;
         margin-bottom: 8px;
-      }
-
-      /* Inputs & Range Slider */
-      .tka-input {
-        width: 100%;
-        border-radius: 13px;
-        background: #0b111e;
-        border: 1px solid rgba(255, 255, 255, 0.11);
-        color: #ffffff;
-        padding: 12px 14px;
-        font-size: 14px;
-        font-weight: 600;
-        outline: none;
-        transition: border-color 0.18s ease, box-shadow 0.18s ease;
-      }
-      .tka-input:focus {
-        border-color: rgba(34, 245, 158, 0.7);
-        box-shadow: 0 0 0 3px rgba(34, 245, 158, 0.14);
-      }
-      .tka-input-mono {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-        font-weight: 800;
-      }
-
-      .tka-slider {
-        -webkit-appearance: none;
-        appearance: none;
-        width: 100%;
-        height: 6px;
-        border-radius: 999px;
-        background: #222e44;
-        outline: none;
-      }
-      .tka-slider::-webkit-slider-thumb {
-        -webkit-appearance: none;
-        appearance: none;
-        width: 20px;
-        height: 20px;
-        border-radius: 50%;
-        background: #22f59e;
-        border: 3px solid #09111c;
-        box-shadow: 0 0 14px rgba(34, 245, 158, 0.85);
-        cursor: pointer;
-      }
-      .tka-slider::-moz-range-thumb {
-        width: 20px;
-        height: 20px;
-        border-radius: 50%;
-        background: #22f59e;
-        border: 3px solid #09111c;
-        box-shadow: 0 0 14px rgba(34, 245, 158, 0.85);
-        cursor: pointer;
-      }
-
-      /* Stake Preset Pills */
+      /* Stake / Goal / Deadline Quick-Access Preset Pills (up to 3) */
       .tka-stake-grid {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 10px;
+        gap: 9px;
       }
       .tka-stake-pill {
-        padding: 12px 8px;
+        padding: 11px 8px;
         border-radius: 12px;
         background: #0b111e;
         border: 1px solid rgba(255, 255, 255, 0.1);
         color: #cbd5e1;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 800;
         cursor: pointer;
         transition: all 0.16s ease;
+        white-space: nowrap;
       }
       .tka-stake-pill.active {
         background: rgba(34, 245, 158, 0.15);
         border-color: #22f59e;
         color: #6ee7b7;
         box-shadow: 0 0 16px rgba(34, 245, 158, 0.24);
+      }
+
+      /* Custom Stepper + Direct Number Input Row */
+      .tka-custom-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border-radius: 13px;
+        background: #0b111e;
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        padding: 4px 6px;
+        margin-top: 9px;
+      }
+      .tka-step-btn {
+        width: 38px;
+        height: 36px;
+        border-radius: 9px;
+        background: rgba(255, 255, 255, 0.04);
+        border: none;
+        color: #cbd5e1;
+        font-size: 15px;
+        font-weight: 900;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+      .tka-step-btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+      }
+      .tka-custom-num-wrap {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .tka-custom-num {
+        width: 78px;
+        background: transparent;
+        border: none;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 900;
+        text-align: center;
+        outline: none;
+        font-variant-numeric: tabular-nums;
+      }
+      .tka-custom-unit {
+        font-size: 11px;
+        font-weight: 700;
+        color: #64748b;
+        text-transform: uppercase;
       }
 
       /* Fighter Avatar */
@@ -630,19 +664,33 @@ import {
       #battleTimerScreen.tka-upgraded {
         position: fixed !important;
         inset: 0 !important;
+        width: 100vw;
+        height: 100dvh;
         z-index: 9990 !important;
         background: radial-gradient(circle at 20% 10%, rgba(34, 245, 158, 0.1), transparent 40%),
                     radial-gradient(circle at 80% 15%, rgba(255, 107, 107, 0.1), transparent 40%),
-                    rgba(7, 10, 18, 0.96) !important;
+                    rgba(7, 10, 18, 0.98) !important;
         backdrop-filter: blur(14px);
         display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
+        flex-direction: column;
+        padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
         overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
       }
       #battleTimerScreen.tka-upgraded.active {
         display: flex !important;
+      }
+      #battleTimerScreen.tka-upgraded > .tka-card {
+        margin: auto;
+      }
+
+      /* Responsive refinements for compact mobile viewports */
+      @media (max-width: 420px) {
+        .tka-title { font-size: 20px; }
+        .tka-radar-wrap { width: 168px; height: 168px; margin: 16px auto; }
+        .tka-ring-box { width: 178px !important; height: 178px !important; }
+        #battleTimerClock { font-size: 30px !important; }
+        .tka-btn { padding: 10px 12px; font-size: 11px; }
       }
 
       /* Result & Confirmation Modals */
@@ -765,10 +813,36 @@ import {
   }
 
   /* ==========================================================================
-     4. OVERLAYS & MODALS (TIMER ARENA, RESULT, CONFIRM, POINTS, NAME, DIAG)
+     4. OVERLAYS & MODALS (MATCH FULLSCREEN, TIMER ARENA, RESULT, CONFIRM, POINTS)
      ========================================================================== */
+  function hideLegacyHeroCard() {
+    const legacyHero =
+      $("challengePlayerName")?.closest(".ch-hero") ||
+      $("chHeroPlayerName")?.closest(".ch-hero") ||
+      document.querySelector(".ch-hero");
+    if (legacyHero) {
+      legacyHero.classList.add("tka-legacy-hidden");
+    }
+  }
+
+  function syncBodyScrollLock() {
+    const hasFullscreen =
+      $("tkaMatchOverlay")?.classList.contains("active") ||
+      $("battleTimerScreen")?.classList.contains("active");
+    document.body.classList.toggle("tka-no-scroll", !!hasFullscreen);
+  }
+
   function ensureArenaOverlays() {
     injectArenaStyles();
+    hideLegacyHeroCard();
+
+    // 0) Full-screen Match Overlay for all post-creation & active match views
+    if (!$("tkaMatchOverlay")) {
+      const ov = document.createElement("div");
+      ov.id = "tkaMatchOverlay";
+      ov.innerHTML = `<div id="tkaMatchOverlayInner" class="tka-fullscreen-inner"></div>`;
+      document.body.appendChild(ov);
+    }
 
     // 1) Upgrade or create #battleTimerScreen (Screen 4: Battle in Progress)
     let timerScreen = $("battleTimerScreen");
@@ -834,7 +908,7 @@ import {
 
           <!-- Centerpiece Dual-Gradient Circular Pomodoro Ring -->
           <div style="position:relative;display:flex;align-items:center;justify-content:center;margin:10px 0 18px;">
-            <div style="position:relative;width:206px;height:206px;display:flex;align-items:center;justify-content:center;">
+            <div class="tka-ring-box" style="position:relative;width:206px;height:206px;display:flex;align-items:center;justify-content:center;">
               <svg viewBox="0 0 110 110" style="width:100%;height:100%;transform:rotate(-90deg);filter:drop-shadow(0 0 20px rgba(34,245,158,0.22));">
                 <defs>
                   <linearGradient id="tkaRingWork" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -1239,8 +1313,7 @@ import {
       </div>
     `;
   }
-
-  /** SCREEN 8: BATTLE LOBBY */
+  /** SCREEN 8: BATTLE LOBBY (Unified with Focus Battle title from removed first card) */
   function renderLobbyView(mine, history) {
     const wins = history.filter(([, h]) => h.status === "completed" && h.winnerUid === uid).length;
     const losses = history.filter(([, h]) => h.status === "completed" && h.winnerUid !== uid).length;
@@ -1252,8 +1325,9 @@ import {
     return `
       <div class="tka-card">
         <div style="text-align:center;margin-bottom:18px;">
-          <div class="tka-eyebrow">TASKORA COMMAND CENTER</div>
-          <h2 class="tka-title">BATTLE LOBBY</h2>
+          <div class="tka-eyebrow">TASKORA ARENA · BATTLE LOBBY</div>
+          <h2 class="tka-title">FOCUS BATTLE</h2>
+          <p class="tka-subtitle">Compete 1v1 in real-time Pomodoro focus duels</p>
         </div>
 
         <!-- Player Profile Bar -->
@@ -1364,66 +1438,15 @@ import {
                   visibleHistory.length
                     ? visibleHistory
                         .map(([code, h]) => {
-                          const isWin = h.status === "completed" && h.winnerUid === uid;
-                          const isLoss = h.status === "completed" && h.winnerUid !== uid;
-                          const tag = isWin
-                            ? `+${Number(h.stake || 0) * 2} PTS`
-                            : isLoss
-                            ? `−${Number(h.stake || 0)} PTS`
-                            : h.status === "cancelled"
-                            ? "CANCELLED"
-                            : "EXPIRED";
-                          const color = isWin ? "#34d399" : isLoss ? "#fb7185" : "#94a3b8";
-                          const isOpen = expandedHistoryCode === code;
-                          const opp = Object.values(h.members || {}).find((m) => m.uid !== uid);
-                          return `
-                            <div style="border-radius:11px;background:#0b111e;border:1px solid rgba(255,255,255,0.06);overflow:hidden;">
-                              <button type="button" onclick="taskoraToggleHistoryDetail('${esc(code)}')" style="width:100%;padding:9px 11px;background:transparent;border:none;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left;">
-                                <span style="font-size:12px;font-weight:700;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.title || code)}</span>
-                                <span style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                                  <span class="tka-tabular" style="font-size:11px;font-weight:900;color:${color};">${tag}</span>
-                                  <i class="fa-solid fa-chevron-down" style="font-size:10px;color:#64748b;transform:rotate(${isOpen ? "180deg" : "0deg"});transition:transform 0.16s;"></i>
-                                </span>
-                              </button>
-                              ${
-                                isOpen
-                                  ? `
-                                <div style="padding:7px 11px 9px;border-top:1px solid rgba(255,255,255,0.05);font-size:11px;color:#94a3b8;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                                  <span>vs <strong style="color:#e2e8f0;">${esc(opp?.name || "Rival")}</strong> · ${Number(h.goalMinutes || 0)}m</span>
-                                  <span style="font-family:ui-monospace,monospace;">${esc(code)}</span>
-                                </div>
-                              `
-                                  : ""
-                              }
-                            </div>
-                          `;
-                        })
-                        .join("")
-                    : `<div style="font-size:11px;color:#64748b;text-align:center;padding:12px 4px;">No completed matches yet. Your record will appear here.</div>`
-                }
-              </div>
-
-              ${
-                history.length > 4
-                  ? `
-                <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;margin-top:10px;min-height:36px;padding:8px 12px;font-size:11px;" onclick="taskoraToggleFullHistory()">
-                  <i class="fa-solid fa-clock-rotate-left"></i> ${window.taskoraFullHistory ? "HIDE FULL HISTORY" : "SHOW ALL (" + history.length + ")"}
-                </button>
-              `
-                  : ""
-              }
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  /** SCREEN 1: CREATE BATTLE */
+  /** SCREEN 1: CREATE BATTLE (All fields customizable + up to 3 quick-access presets each) */
   function renderCreateView() {
-    const presets = [50, 100, 200];
+    const goalPresets = [15, 30, 60];
+    const stakePresets = [50, 100, 200];
+    const deadlinePresets = [2, 6, 12];
+    const sliderVal = Math.min(180, Math.max(1, createForm.goalMinutes));
+
     return `
-      <div class="tka-card" style="max-width:460px;margin:0 auto;">
+      <div class="tka-card" style="max-width:480px;margin:0 auto;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
           <button type="button" class="tka-back-btn" onclick="taskoraSetArenaView('lobby')">
             <i class="fa-solid fa-chevron-left"></i> LOBBY
@@ -1433,7 +1456,7 @@ import {
 
         <h2 class="tka-title" style="text-align:center;margin-bottom:20px;">CREATE BATTLE</h2>
 
-        <!-- Battle Title -->
+        <!-- Battle Title (Custom) -->
         <div style="margin-bottom:18px;">
           <label class="tka-label" for="tkaCreateTitle">BATTLE TITLE</label>
           <input
@@ -1441,89 +1464,140 @@ import {
             type="text"
             maxlength="40"
             value="${esc(createForm.title)}"
-            oninput="taskoraUpdateCreateField('title', this.value)"
+            oninput="taskoraUpdateCreateField('title', this.value, false)"
             placeholder="Focus Battle"
             class="tka-input"
           />
         </div>
 
-        <!-- Focus Goal (Minutes) -->
+        <!-- Focus Goal (Minutes) — 3 Quick Presets + Slider + Custom Input -->
         <div style="margin-bottom:18px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <label class="tka-label" for="tkaCreateGoalRange" style="margin:0;">FOCUS GOAL (MINUTES)</label>
+            <label class="tka-label" for="tkaCreateGoalInput" style="margin:0;">FOCUS GOAL (MINUTES)</label>
             <span id="tkaGoalBadge" class="tka-tabular" style="font-size:12px;font-weight:900;color:#22f59e;">${createForm.goalMinutes} min</span>
           </div>
-          <div style="display:flex;align-items:center;gap:12px;">
+          <div class="tka-stake-grid">
+            ${goalPresets
+              .map(
+                (mins) => `
+              <button
+                type="button"
+                data-goal-preset="${mins}"
+                class="tka-stake-pill ${createForm.goalMinutes === mins ? "active" : ""}"
+                onclick="taskoraUpdateCreateField('goalMinutes', ${mins}, true)"
+              >${mins} min</button>
+            `
+              )
+              .join("")}
+          </div>
+          <div style="margin-top:11px;">
             <input
               id="tkaCreateGoalRange"
               type="range"
-              min="10"
+              min="1"
               max="180"
-              step="5"
-              value="${createForm.goalMinutes}"
-              oninput="taskoraUpdateCreateField('goalMinutes', this.value)"
+              step="1"
+              value="${sliderVal}"
+              oninput="taskoraUpdateCreateField('goalMinutes', this.value, false)"
               class="tka-slider"
             />
-            <div style="display:flex;align-items:center;border-radius:11px;background:#0b111e;border:1px solid rgba(255,255,255,0.1);overflow:hidden;flex-shrink:0;">
-              <button type="button" onclick="taskoraUpdateCreateField('goalMinutes', ${createForm.goalMinutes - 5})" style="background:transparent;border:none;color:#cbd5e1;padding:8px 10px;font-weight:900;cursor:pointer;">−</button>
-              <span class="tka-tabular" style="font-size:12px;font-weight:900;color:#fff;padding:0 6px;">${createForm.goalMinutes}</span>
-              <button type="button" onclick="taskoraUpdateCreateField('goalMinutes', ${createForm.goalMinutes + 5})" style="background:transparent;border:none;color:#cbd5e1;padding:8px 10px;font-weight:900;cursor:pointer;">+</button>
+          </div>
+          <div class="tka-custom-row">
+            <button type="button" class="tka-step-btn" onclick="taskoraUpdateCreateField('goalMinutes', ${createForm.goalMinutes - 5}, true)">−</button>
+            <div class="tka-custom-num-wrap">
+              <input
+                id="tkaCreateGoalInput"
+                type="number"
+                min="1"
+                max="360"
+                step="1"
+                value="${createForm.goalMinutes}"
+                oninput="taskoraUpdateCreateField('goalMinutes', this.value, false)"
+                class="tka-custom-num"
+                aria-label="Custom focus goal minutes"
+              />
+              <span class="tka-custom-unit">min</span>
             </div>
+            <button type="button" class="tka-step-btn" onclick="taskoraUpdateCreateField('goalMinutes', ${createForm.goalMinutes + 5}, true)">+</button>
           </div>
         </div>
 
-        <!-- Stake Points -->
+        <!-- Stake Points — 3 Quick Presets + Custom Input -->
         <div style="margin-bottom:18px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <label class="tka-label" style="margin:0;">STAKE POINTS</label>
-            <span style="font-size:11px;color:#94a3b8;">Prize: <strong class="tka-tabular" style="color:#facc15;">${createForm.stake * 2} pts</strong></span>
+            <label class="tka-label" for="tkaCreateStakeInput" style="margin:0;">STAKE POINTS</label>
+            <span style="font-size:11px;color:#94a3b8;">Prize: <strong id="tkaPrizeBadge" class="tka-tabular" style="color:#facc15;">${createForm.stake * 2} pts</strong></span>
           </div>
           <div class="tka-stake-grid">
-            ${presets
+            ${stakePresets
               .map(
                 (pts) => `
               <button
                 type="button"
+                data-stake-preset="${pts}"
                 class="tka-stake-pill ${createForm.stake === pts ? "active" : ""}"
-                onclick="taskoraUpdateCreateField('stake', ${pts})"
+                onclick="taskoraUpdateCreateField('stake', ${pts}, true)"
               >${pts} pts</button>
             `
               )
               .join("")}
           </div>
-          <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
-            <span style="font-size:11px;color:#64748b;font-weight:700;">Custom:</span>
-            <input
-              id="tkaCreateStakeCustom"
-              type="number"
-              min="1"
-              step="5"
-              value="${createForm.stake}"
-              onchange="taskoraUpdateCreateField('stake', this.value)"
-              class="tka-input tka-tabular"
-              style="padding:7px 10px;font-size:12px;max-width:120px;"
-            />
+          <div class="tka-custom-row">
+            <button type="button" class="tka-step-btn" onclick="taskoraUpdateCreateField('stake', ${Math.max(1, createForm.stake - 10)}, true)">−</button>
+            <div class="tka-custom-num-wrap">
+              <input
+                id="tkaCreateStakeInput"
+                type="number"
+                min="1"
+                step="1"
+                value="${createForm.stake}"
+                oninput="taskoraUpdateCreateField('stake', this.value, false)"
+                class="tka-custom-num"
+                aria-label="Custom stake points"
+              />
+              <span class="tka-custom-unit">pts</span>
+            </div>
+            <button type="button" class="tka-step-btn" onclick="taskoraUpdateCreateField('stake', ${createForm.stake + 10}, true)">+</button>
           </div>
         </div>
 
-        <!-- Deadline (Hours) -->
+        <!-- Deadline (Hours) — 3 Quick Presets + Custom Input -->
         <div style="margin-bottom:22px;">
-          <label class="tka-label" for="tkaCreateDeadline">DEADLINE (HOURS)</label>
-          <div style="display:flex;align-items:center;justify-content:space-between;border-radius:13px;background:#0b111e;border:1px solid rgba(255,255,255,0.1);padding:4px 6px;">
-            <button type="button" onclick="taskoraUpdateCreateField('deadlineHours', ${createForm.deadlineHours - 1})" style="width:36px;height:36px;border-radius:9px;background:transparent;border:none;color:#cbd5e1;font-weight:900;cursor:pointer;">−</button>
-            <select
-              id="tkaCreateDeadline"
-              onchange="taskoraUpdateCreateField('deadlineHours', this.value)"
-              style="background:transparent;border:none;color:#fff;font-size:14px;font-weight:900;outline:none;cursor:pointer;padding:6px 12px;"
-            >
-              ${[1, 2, 4, 6, 8, 10, 12, 18, 24, 48]
-                .map(
-                  (hr) =>
-                    `<option value="${hr}" style="background:#0f172a;color:#fff;" ${createForm.deadlineHours === hr ? "selected" : ""}>${hr} ${hr === 1 ? "hour" : "hours"}</option>`
-                )
-                .join("")}
-            </select>
-            <button type="button" onclick="taskoraUpdateCreateField('deadlineHours', ${createForm.deadlineHours + 1})" style="width:36px;height:36px;border-radius:9px;background:transparent;border:none;color:#cbd5e1;font-weight:900;cursor:pointer;">+</button>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <label class="tka-label" for="tkaCreateDeadlineInput" style="margin:0;">DEADLINE (HOURS)</label>
+            <span id="tkaDeadlineBadge" class="tka-tabular" style="font-size:12px;font-weight:900;color:#cbd5e1;">${createForm.deadlineHours} ${createForm.deadlineHours === 1 ? "hr" : "hrs"}</span>
+          </div>
+          <div class="tka-stake-grid">
+            ${deadlinePresets
+              .map(
+                (hr) => `
+              <button
+                type="button"
+                data-deadline-preset="${hr}"
+                class="tka-stake-pill ${createForm.deadlineHours === hr ? "active" : ""}"
+                onclick="taskoraUpdateCreateField('deadlineHours', ${hr}, true)"
+              >${hr} hrs</button>
+            `
+              )
+              .join("")}
+          </div>
+          <div class="tka-custom-row">
+            <button type="button" class="tka-step-btn" onclick="taskoraUpdateCreateField('deadlineHours', ${Math.max(1, createForm.deadlineHours - 1)}, true)">−</button>
+            <div class="tka-custom-num-wrap">
+              <input
+                id="tkaCreateDeadlineInput"
+                type="number"
+                min="1"
+                max="168"
+                step="1"
+                value="${createForm.deadlineHours}"
+                oninput="taskoraUpdateCreateField('deadlineHours', this.value, false)"
+                class="tka-custom-num"
+                aria-label="Custom deadline hours"
+              />
+              <span class="tka-custom-unit">hrs</span>
+            </div>
+            <button type="button" class="tka-step-btn" onclick="taskoraUpdateCreateField('deadlineHours', ${Math.min(168, createForm.deadlineHours + 1)}, true)">+</button>
           </div>
         </div>
 
@@ -1852,6 +1926,7 @@ import {
         ? "CANCELLED"
         : "TIME EXPIRED";
     const pomo = window.taskoraGetPomoDefaults?.() || { work: 25, short: 5, long: 15 };
+    const effectiveWorkMin = getEffectiveWorkMinutes(ch, null, pomo);
     const isWinner = ch.status === "completed" && ch.winnerUid === uid;
     const claimed = !!me?.payoutApplied;
 
@@ -1938,7 +2013,7 @@ import {
             ? `
           <div class="tka-subcard" style="padding:16px;margin-bottom:12px;border-color:rgba(34,245,158,0.28);">
             <div style="font-size:11px;color:#94a3b8;margin-bottom:12px;">
-              Pomodoro settings: <strong style="color:#fff;">${pomo.work}m</strong> focus · <strong style="color:#fff;">${pomo.short}m</strong> short break · <strong style="color:#fff;">${pomo.long}m</strong> long break
+              Pomodoro cycle: <strong style="color:#fff;">${effectiveWorkMin}m</strong> focus · <strong style="color:#fff;">${pomo.short}m</strong> short break · <strong style="color:#fff;">${pomo.long}m</strong> long break
             </div>
             <button type="button" class="tka-btn tka-btn-emerald" style="width:100%;font-size:13px;" onclick="taskoraOpenBattleTimer()">
               <i class="fa-solid fa-gamepad"></i> ENTER LIVE BATTLE ARENA
@@ -2006,9 +2081,10 @@ import {
     const box = $("challengeLiveContent");
     if (!box) return;
 
-    // Hide the legacy entry panel so our unified tactical Arena handles all views cleanly
+    // Hide the legacy entry panel & legacy top hero card so our unified Arena handles all views cleanly
     const entry = $("challengeEntryPanel");
     if (entry) entry.classList.add("hidden");
+    hideLegacyHeroCard();
 
     const mine = Object.entries(allChallenges)
       .filter(
@@ -2029,6 +2105,27 @@ import {
       )
       .sort((a, b) => (b[1].endedAt || b[1].createdAt || 0) - (a[1].endedAt || a[1].createdAt || 0));
 
+    const matchOverlay = $("tkaMatchOverlay");
+    const matchInner = $("tkaMatchOverlayInner");
+    const isMatchFullscreen = !!(uid && playerProfile?.name && activeCode && allChallenges[activeCode]);
+
+    // Render post-creation / active match inside the responsive full-screen overlay
+    if (matchOverlay && matchInner) {
+      if (isMatchFullscreen) {
+        matchInner.innerHTML = `
+          <div class="tka-status-bar ${statusBannerMsg ? "" : "tka-hidden"}">
+            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;">${esc(statusBannerMsg)}</span>
+            <button type="button" class="tka-status-close" onclick="taskoraClearStatus()"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          ${renderMatchView(allChallenges[activeCode])}
+        `;
+        matchOverlay.classList.add("active");
+      } else {
+        matchOverlay.classList.remove("active");
+        matchInner.innerHTML = "";
+      }
+    }
+
     let bodyHtml = "";
     if (!uid) {
       bodyHtml = `
@@ -2040,8 +2137,6 @@ import {
       `;
     } else if (!playerProfile || !playerProfile.name) {
       bodyHtml = renderRegistrationView();
-    } else if (activeCode && allChallenges[activeCode]) {
-      bodyHtml = renderMatchView(allChallenges[activeCode]);
     } else if (currentView === "create") {
       bodyHtml = renderCreateView();
     } else if (currentView === "find") {
@@ -2069,6 +2164,8 @@ import {
     if (activeCode && appNow?.focusTimer?.taskId === "__taskora_battle__" + activeCode) {
       $("battleTimerScreen")?.classList.add("active");
     }
+    syncBodyScrollLock();
+
     if (
       activeCode &&
       allChallenges[activeCode] &&
@@ -2083,36 +2180,57 @@ import {
   /* ==========================================================================
      8. UI NAVIGATION & FORM HANDLERS
      ========================================================================== */
-  window.taskoraClearStatus = () => setStatusMessage("");
-
-  window.taskoraSetArenaView = (view) => {
-    activeCode = "";
-    currentView = view;
-    joinLookupError = "";
-    render();
-  };
-
-  window.taskoraSetFindLayout = (layout) => {
-    findLayout = layout === "list" ? "list" : "grid";
-    render();
-  };
-
-  window.taskoraToggleHistoryDetail = (code) => {
-    expandedHistoryCode = expandedHistoryCode === code ? null : code;
-    render();
-  };
-
-  window.taskoraUpdateCreateField = (field, value) => {
+  window.taskoraUpdateCreateField = (field, value, shouldRender = true) => {
     if (field === "title") {
       createForm.title = String(value || "").slice(0, 40);
-      return; // Avoid re-rendering while typing in text input
+      return;
     }
+    const parsed = Math.round(Number(value));
     if (field === "goalMinutes") {
-      createForm.goalMinutes = Math.max(5, Math.min(360, Math.round(Number(value) || 60)));
+      if (!Number.isFinite(parsed) || parsed < 1) return;
+      createForm.goalMinutes = Math.max(1, Math.min(360, parsed));
+      if (!shouldRender) {
+        if ($("tkaGoalBadge")) $("tkaGoalBadge").textContent = createForm.goalMinutes + " min";
+        if ($("tkaCreateGoalRange") && document.activeElement !== $("tkaCreateGoalRange")) {
+          $("tkaCreateGoalRange").value = String(Math.min(180, createForm.goalMinutes));
+        }
+        if ($("tkaCreateGoalInput") && document.activeElement !== $("tkaCreateGoalInput")) {
+          $("tkaCreateGoalInput").value = String(createForm.goalMinutes);
+        }
+        document.querySelectorAll("[data-goal-preset]").forEach((btn) => {
+          btn.classList.toggle("active", Number(btn.dataset.goalPreset) === createForm.goalMinutes);
+        });
+        return;
+      }
     } else if (field === "stake") {
-      createForm.stake = Math.max(1, Math.round(Number(value) || 50));
+      if (!Number.isFinite(parsed) || parsed < 1) return;
+      createForm.stake = Math.max(1, parsed);
+      if (!shouldRender) {
+        if ($("tkaPrizeBadge")) $("tkaPrizeBadge").textContent = createForm.stake * 2 + " pts";
+        if ($("tkaCreateStakeInput") && document.activeElement !== $("tkaCreateStakeInput")) {
+          $("tkaCreateStakeInput").value = String(createForm.stake);
+        }
+        document.querySelectorAll("[data-stake-preset]").forEach((btn) => {
+          btn.classList.toggle("active", Number(btn.dataset.stakePreset) === createForm.stake);
+        });
+        return;
+      }
     } else if (field === "deadlineHours") {
-      createForm.deadlineHours = Math.max(1, Math.min(72, Math.round(Number(value) || 10)));
+      if (!Number.isFinite(parsed) || parsed < 1) return;
+      createForm.deadlineHours = Math.max(1, Math.min(168, parsed));
+      if (!shouldRender) {
+        if ($("tkaDeadlineBadge")) {
+          $("tkaDeadlineBadge").textContent =
+            createForm.deadlineHours + (createForm.deadlineHours === 1 ? " hr" : " hrs");
+        }
+        if ($("tkaCreateDeadlineInput") && document.activeElement !== $("tkaCreateDeadlineInput")) {
+          $("tkaCreateDeadlineInput").value = String(createForm.deadlineHours);
+        }
+        document.querySelectorAll("[data-deadline-preset]").forEach((btn) => {
+          btn.classList.toggle("active", Number(btn.dataset.deadlinePreset) === createForm.deadlineHours);
+        });
+        return;
+      }
     }
     render();
   };
@@ -2208,10 +2326,31 @@ import {
   /* ==========================================================================
      9. POMODORO BATTLE ENGINE & LIVE TIMER UI
      ========================================================================== */
+
+  /** Uses the user's created goal time whenever it is shorter than the default 25m Pomodoro work block */
+  function getEffectiveWorkMinutes(ch, task, defaults) {
+    const goalMin = Math.max(1, Number(ch?.goalMinutes ?? ch?.goal ?? 60));
+    const defaultWork = Math.max(
+      1,
+      Number(defaults?.work || window.taskoraGetPomoDefaults?.()?.work || 25)
+    );
+    return Math.min(defaultWork, goalMin);
+  }
+
   function ensureBattlePomodoro(ch, me) {
-    return typeof window.taskoraEnsureBattlePomodoro === "function"
-      ? window.taskoraEnsureBattlePomodoro(ch, me)
-      : null;
+    const task =
+      typeof window.taskoraEnsureBattlePomodoro === "function"
+        ? window.taskoraEnsureBattlePomodoro(ch, me)
+        : null;
+    if (task && task.focus && ch) {
+      const goalMin = Math.max(1, Number(ch.goalMinutes ?? ch.goal ?? 60));
+      const effectiveWork = getEffectiveWorkMinutes(ch, task, null);
+      task.focus.totalMin = goalMin;
+      if (Number(task.focus.workMin || 25) > effectiveWork) {
+        task.focus.workMin = effectiveWork;
+      }
+    }
+    return task;
   }
 
   window.taskoraOpenBattleTimer = () => {
@@ -2231,6 +2370,7 @@ import {
     const screen = $("battleTimerScreen");
     if (screen) screen.dataset.challengeCode = code;
     screen?.classList.add("active");
+    syncBodyScrollLock();
     updateBattleTimerUI();
   };
 
@@ -2242,6 +2382,7 @@ import {
 
   window.taskoraCloseBattleTimer = () => {
     $("battleTimerScreen")?.classList.remove("active");
+    syncBodyScrollLock();
   };
 
   window.taskoraBattlePomodoroSync = async () => {
@@ -2300,8 +2441,10 @@ import {
       return;
     }
     if (!appState.focusTimer) {
-      const min = Math.min(task.focus.workMin, Math.max(1, task.focus.totalMin - task.focus.doneMin));
-      task.focus.workMin = Number(task.focus.workMin) || 25;
+      const goalMin = Math.max(1, Number(ch.goalMinutes || 60));
+      const effectiveWork = getEffectiveWorkMinutes(ch, task, null);
+      task.focus.workMin = effectiveWork;
+      const min = Math.min(effectiveWork, Math.max(1, goalMin - Number(task.focus.doneMin || 0)));
       appState.focusTimer = {
         taskId: task.id,
         phase: "work",
@@ -2336,10 +2479,12 @@ import {
       else if (typeof window.accrueFocus === "function") window.accrueFocus(task, ft, false);
       if (typeof window.flushFocusLog === "function") window.flushFocusLog(task, ft, false);
     }
-    const workMins =
+    const effectiveWork = getEffectiveWorkMinutes(ch, task, null);
+    const rawWorkMins =
       typeof window.pomoPhaseMinutes === "function"
         ? window.pomoPhaseMinutes(task, "work")
-        : Number(task.focus.workMin || 25);
+        : effectiveWork;
+    const workMins = Math.min(rawWorkMins, effectiveWork);
     ft.phaseMin =
       ft.phase === "work" ? workMins : ft.phase === "long" ? task.focus.longMin : task.focus.shortMin;
     ft.pausedLeft = ft.phaseMin * 60000;
@@ -2378,10 +2523,12 @@ import {
       };
       notifyToast("Break is ready. Press Start break when you are ready.", "info");
     } else {
-      const mins =
+      const effectiveWork = getEffectiveWorkMinutes(ch, task, null);
+      const rawMins =
         typeof window.pomoPhaseMinutes === "function"
           ? window.pomoPhaseMinutes(task, "work")
-          : Number(task.focus.workMin || 25);
+          : effectiveWork;
+      const mins = Math.min(rawMins, effectiveWork);
       appState.focusTimer = {
         taskId: task.id,
         phase: "work",
@@ -2416,24 +2563,41 @@ import {
     const task = snap.task;
     const ft = snap.timer;
     const defaults = snap.defaults || { work: 25 };
+    const effectiveWorkMin = getEffectiveWorkMinutes(ch, task, defaults);
+    const maxWorkMs = effectiveWorkMin * 60000;
+    const remainingGoalMs = Math.max(0, goal - mine);
     const phase = ft?.phase || "work";
     const running = !!ft?.endsAt;
-    const phaseLeft = Number.isFinite(Number(snap.phaseLeft))
-      ? Math.max(0, Number(snap.phaseLeft))
-      : (Number(ft?.phaseMin) || Number(defaults.work) || 25) * 60000;
-    const phaseDuration = Math.max(
-      1,
-      (Number(ft?.phaseMin) ||
-        Number(
-          phase === "work"
-            ? task?.focus?.workMin
-            : phase === "long"
-            ? task?.focus?.longMin
-            : task?.focus?.shortMin
-        ) ||
-        Number(defaults.work) ||
-        25) * 60000
-    );
+
+    let phaseLeft;
+    let phaseDuration;
+    if (phase === "work") {
+      // Ensure battles shorter than 25m always display and count down the created goal duration
+      if (ft && ft.taskId === "__taskora_battle__" + activeCode) {
+        if (Number(ft.phaseMin) > effectiveWorkMin) {
+          ft.phaseMin = effectiveWorkMin;
+          if (!ft.endsAt && Number(ft.pausedLeft) > maxWorkMs) {
+            ft.pausedLeft = maxWorkMs;
+          }
+        }
+        const rawLeft = Number.isFinite(Number(snap.phaseLeft))
+          ? Math.max(0, Number(snap.phaseLeft))
+          : Math.max(0, Number(ft.pausedLeft ?? maxWorkMs));
+        phaseLeft = Math.min(rawLeft, maxWorkMs);
+        phaseDuration = Math.max(1, Math.min((Number(ft.phaseMin) || effectiveWorkMin) * 60000, maxWorkMs));
+      } else {
+        phaseDuration = Math.max(1, maxWorkMs);
+        phaseLeft = remainingGoalMs > 0 ? Math.min(maxWorkMs, remainingGoalMs) : maxWorkMs;
+      }
+    } else {
+      const breakMin =
+        Number(ft?.phaseMin) ||
+        Number(phase === "long" ? task?.focus?.longMin || 15 : task?.focus?.shortMin || 5);
+      phaseDuration = Math.max(1, breakMin * 60000);
+      phaseLeft = Number.isFinite(Number(snap.phaseLeft))
+        ? Math.max(0, Number(snap.phaseLeft))
+        : phaseDuration;
+    }
 
     const put = (id, v) => {
       if ($(id)) $(id).textContent = v;
@@ -2467,7 +2631,7 @@ import {
     if ($("battlePomodoroPhase")) {
       $("battlePomodoroPhase").style.color = phase === "work" ? "#34d399" : "#38bdf8";
     }
-    put("battlePomodoroSession", "Session " + ((task?.focus?.sessions || 0) + 1) + " · " + defaults.work + "m work");
+    put("battlePomodoroSession", "Session " + ((task?.focus?.sessions || 0) + 1) + " · " + effectiveWorkMin + "m work");
     put(
       "battlePomodoroHint",
       phase === "work"
@@ -2831,13 +2995,17 @@ import {
 
   window.taskoraCreateChallenge = async () => {
     const title = ($("tkaCreateTitle")?.value ?? createForm.title ?? "").trim() || "Focus Battle";
-    const goal = Number(createForm.goalMinutes);
-    const stake = Number($("tkaCreateStakeCustom")?.value || createForm.stake);
-    const hours = Number(createForm.deadlineHours);
+    const goal = Math.round(Number($("tkaCreateGoalInput")?.value || createForm.goalMinutes));
+    const stake = Math.round(Number($("tkaCreateStakeInput")?.value || createForm.stake));
+    const hours = Math.round(Number($("tkaCreateDeadlineInput")?.value || createForm.deadlineHours));
 
     if (!Number.isInteger(goal) || goal < 1 || !Number.isInteger(stake) || stake < 1 || !Number.isInteger(hours) || hours < 1) {
       throw Error("Enter valid focus, stake, and deadline values.");
     }
+    createForm.title = title;
+    createForm.goalMinutes = goal;
+    createForm.stake = stake;
+    createForm.deadlineHours = hours;
     if (points() < stake) {
       throw Error("You do not have enough Taskora points.");
     }
@@ -3111,7 +3279,7 @@ import {
     const btn = $("tkaGenerateBattleBtn");
     if (btn) btn.disabled = true;
     try {
-      const stake = Number($("tkaCreateStakeCustom")?.value || createForm.stake || 0);
+      const stake = Math.round(Number($("tkaCreateStakeInput")?.value || createForm.stake || 0));
       if (points() < stake) {
         window.taskoraShowPointsModal(
           stake,
@@ -3124,7 +3292,7 @@ import {
     } catch (e) {
       if (/not enough/i.test(e.message)) {
         window.taskoraShowPointsModal(
-          Number(createForm.stake || 0),
+          Math.round(Number($("tkaCreateStakeInput")?.value || createForm.stake || 0)),
           "You need enough points to create this challenge."
         );
       } else {
