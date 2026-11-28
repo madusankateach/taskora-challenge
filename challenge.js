@@ -12,7 +12,7 @@
  *  - Zero alert()/confirm()/prompt() calls — themed in-app modals & toasts
  */
 
-import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
+import { getApp, getApps } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
 import {
   getDatabase,
@@ -26,9 +26,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-database.js";
 
 (function () {
-  const app = getApp();
-  const auth = getAuth(app);
-  const db = getDatabase(app);
+  let app = null;
+  let auth = null;
+  let db = null;
 
   // Core Firebase & Arena state
   let uid = null;
@@ -2919,6 +2919,28 @@ import {
         if (!cur || cur.payoutApplied) return;
         cur.payoutApplied = true;
         cur.payoutAppliedAt = Date.now();
+        return cur;
+      });
+      if (tx.committed) {
+        me.payoutApplied = true;
+        const reward = Number(ch.stake || 0) * 2;
+        changePoints(reward);
+        notifyToast("Victory! " + reward + " points added.", "success");
+      } else if (!me.payoutApplied) {
+        throw Error("Reward could not be confirmed. Try again.");
+      }
+      $("battleResultModal")?.classList.remove("active");
+      syncBodyScrollLock();
+      render();
+    } catch (e) {
+      showError("Prize claim failed: " + e.message);
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "TRY CLAIM AGAIN";
+      }
+    }
+  };
+
   window.taskoraConfirmCancel = (title, desc, confirmLabel) =>
     new Promise((resolve) => {
       ensureArenaOverlays();
@@ -3774,6 +3796,7 @@ import {
      ========================================================================== */
 
   async function bootForUser(userUid) {
+    if (!userUid || (uid === userUid && ticker)) return;
     uid = userUid;
     try {
       await loadPlayerProfile();
@@ -3786,13 +3809,34 @@ import {
     ticker = setInterval(tick, 1000);
   }
 
-  if (typeof auth.onAuthStateChanged === "function") {
-    auth.onAuthStateChanged(async (u) => {
-      if (u) await bootForUser(u.uid);
-    });
-  } else {
-    setTimeout(async () => {
-      if (auth.currentUser?.uid) await bootForUser(auth.currentUser.uid);
-    }, 1000);
+  function connectFirebase(attempt = 0) {
+    try {
+      if (!getApps().length) {
+        if (attempt < 40) {
+          setTimeout(() => connectFirebase(attempt + 1), 150);
+          return;
+        }
+        showError("Cannot connect to Firebase: default Firebase app is not initialized yet.");
+        return;
+      }
+      app = getApp();
+      auth = getAuth(app);
+      db = getDatabase(app);
+
+      if (typeof auth.onAuthStateChanged === "function") {
+        auth.onAuthStateChanged(async (u) => {
+          if (u) await bootForUser(u.uid);
+        });
+      } else {
+        setTimeout(async () => {
+          if (auth.currentUser?.uid) await bootForUser(auth.currentUser.uid);
+        }, 1000);
+      }
+    } catch (e) {
+      console.error("[Taskora challenge] Firebase init failed:", e);
+      showError("Cannot connect to Firebase: " + permHint(e));
+    }
   }
+
+  connectFirebase();
 })();
