@@ -9,6 +9,7 @@
  *  - Direct entry into Focus Timer when a battle becomes active
  *  - Exact focus countdown when created goal < 25 minutes
  *  - Crisp inline SVG Victory / Defeat / Expired icons across Lobby & Result screens
+ *  - Dedicated top-level Cancel/Forfeit modal (#tkaConfirmCancelModal)
  *  - Zero alert()/confirm()/prompt() calls — themed in-app modals & toasts
  */
 
@@ -1120,15 +1121,8 @@ import {
       `;
     }
 
-    // 4. Cancel / Forfeit Confirmation Modal (#battleCancelModal)
-    // Always reparent to document.body and upgrade so it renders above #tkaMatchOverlay & #battleTimerScreen
-    let cancelModal = $("battleCancelModal");
-    if (!cancelModal) {
-      cancelModal = document.createElement("div");
-      cancelModal.id = "battleCancelModal";
-      document.body.appendChild(cancelModal);
     // 4. Dedicated Cancel / Forfeit Confirmation Modal (#tkaConfirmCancelModal)
-    // Created directly on document.body with top-most z-index so host CSS can never hide it
+    // Mounted directly on document.body with top-most z-index so host CSS can never hide it
     if (!$("tkaConfirmCancelModal")) {
       const cancelModal = document.createElement("div");
       cancelModal.id = "tkaConfirmCancelModal";
