@@ -12,7 +12,7 @@
  *  - Zero alert()/confirm()/prompt() calls — themed in-app modals & toasts
  */
 
-import { getApp, getApps } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
+import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
 import {
   getDatabase,
@@ -26,9 +26,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-database.js";
 
 (function () {
-  let app = null;
-  let auth = null;
-  let db = null;
+  const app = getApp();
+  const auth = getAuth(app);
+  const db = getDatabase(app);
 
   // Core Firebase & Arena state
   let uid = null;
@@ -301,7 +301,7 @@ import {
         box-sizing: border-box;
       }
       .tka-root *, .tka-root *::before, .tka-root *::after,
-      #tkaMatchOverlay *, #battleTimerScreen *, #battleResultModal *, #battleCancelModal * {
+      #tkaMatchOverlay *, #battleTimerScreen *, #battleResultModal *, #tkaConfirmCancelModal * {
         box-sizing: border-box;
       }
       .tka-hidden { display: none !important; }
@@ -779,8 +779,7 @@ import {
 
       /* Result & Confirmation Modals */
       .tka-modal-backdrop,
-      #battleResultModal.tka-upgraded,
-      #battleCancelModal.tka-upgraded {
+      #battleResultModal.tka-upgraded {
         position: fixed !important;
         inset: 0 !important;
         z-index: 9995 !important;
@@ -793,21 +792,33 @@ import {
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
       }
-      #battleCancelModal.tka-upgraded {
-        z-index: 10010 !important;
+      /* Dedicated top-most Cancel/Forfeit confirmation modal (isolated from host page CSS) */
+      #tkaConfirmCancelModal {
+        position: fixed !important;
+        inset: 0 !important;
+        z-index: 2147483640 !important;
+        background: rgba(4, 7, 14, 0.86) !important;
+        backdrop-filter: blur(10px);
+        display: none !important;
+        align-items: center;
+        justify-content: center;
+        padding: max(14px, env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom, 0px));
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
       }
-      #chPointsModal.active,
-      #taskoraNameEditModal.active {
-        z-index: 10015 !important;
+      #tkaConfirmCancelModal.active {
+        display: flex !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
       }
       @media (max-height: 640px) {
         .tka-modal-backdrop,
         #battleResultModal.tka-upgraded,
-        #battleCancelModal.tka-upgraded { align-items: flex-start; }
+        #tkaConfirmCancelModal { align-items: flex-start; }
       }
       .tka-modal-backdrop.active,
-      #battleResultModal.tka-upgraded.active,
-      #battleCancelModal.tka-upgraded.active {
+      #battleResultModal.tka-upgraded.active {
         display: flex !important;
       }
 
@@ -819,7 +830,7 @@ import {
         left: 16px;
         max-width: 340px;
         margin-left: auto;
-        z-index: 10025;
+        z-index: 2147483645;
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -847,7 +858,7 @@ import {
       $("tkaMatchOverlay")?.classList.contains("active") ||
       $("battleTimerScreen")?.classList.contains("active") ||
       $("battleResultModal")?.classList.contains("active") ||
-      $("battleCancelModal")?.classList.contains("active");
+      $("tkaConfirmCancelModal")?.classList.contains("active");
     document.body.classList.toggle("tka-no-scroll", !!overlayOpen);
   }
 
@@ -950,8 +961,6 @@ import {
     if (!timerScreen) {
       timerScreen = document.createElement("div");
       timerScreen.id = "battleTimerScreen";
-      document.body.appendChild(timerScreen);
-    } else if (timerScreen.parentNode !== document.body) {
       document.body.appendChild(timerScreen);
     }
     if (!timerScreen.classList.contains("tka-upgraded")) {
@@ -1088,8 +1097,6 @@ import {
       resultModal = document.createElement("div");
       resultModal.id = "battleResultModal";
       document.body.appendChild(resultModal);
-    } else if (resultModal.parentNode !== document.body) {
-      document.body.appendChild(resultModal);
     }
     if (!resultModal.classList.contains("tka-upgraded")) {
       resultModal.classList.add("tka-upgraded");
@@ -1120,27 +1127,27 @@ import {
       cancelModal = document.createElement("div");
       cancelModal.id = "battleCancelModal";
       document.body.appendChild(cancelModal);
-    } else if (cancelModal.parentNode !== document.body) {
-      document.body.appendChild(cancelModal);
-    }
-    if (!cancelModal.classList.contains("tka-upgraded")) {
-      cancelModal.classList.remove("hidden");
-      cancelModal.classList.add("tka-modal-backdrop", "tka-upgraded");
+    // 4. Dedicated Cancel / Forfeit Confirmation Modal (#tkaConfirmCancelModal)
+    // Created directly on document.body with top-most z-index so host CSS can never hide it
+    if (!$("tkaConfirmCancelModal")) {
+      const cancelModal = document.createElement("div");
+      cancelModal.id = "tkaConfirmCancelModal";
       cancelModal.innerHTML = `
         <div class="tka-card" style="width:100%;max-width:360px;text-align:center;">
           <div style="width:48px;height:48px;border-radius:14px;background:rgba(255,107,107,0.14);border:1px solid rgba(255,107,107,0.34);color:#fb7185;display:inline-flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:12px;">
             <i class="fa-solid fa-triangle-exclamation"></i>
           </div>
-          <div id="tkaCancelModalTitle" style="font-size:18px;font-weight:900;color:#fff;">Cancel Challenge?</div>
-          <p id="tkaCancelModalDesc" style="font-size:12px;color:#94a3b8;margin:8px 0 20px;line-height:1.5;">
+          <div id="tkaConfirmTitle" style="font-size:18px;font-weight:900;color:#fff;">Cancel Challenge?</div>
+          <p id="tkaConfirmDesc" style="font-size:12px;color:#94a3b8;margin:8px 0 20px;line-height:1.5;">
             Are you sure you want to leave or cancel this challenge?
           </p>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <button id="battleCancelNo" type="button" class="tka-btn tka-btn-ghost">STAY IN</button>
-            <button id="battleCancelYes" type="button" class="tka-btn tka-btn-coral">CONFIRM</button>
+            <button id="tkaConfirmNo" type="button" class="tka-btn tka-btn-ghost">STAY IN</button>
+            <button id="tkaConfirmYes" type="button" class="tka-btn tka-btn-coral">CONFIRM</button>
           </div>
         </div>
       `;
+      document.body.appendChild(cancelModal);
     }
 
     // 5. Fallback Points Modal (#chPointsModal) if host HTML doesn't include it
@@ -2944,20 +2951,19 @@ import {
   window.taskoraConfirmCancel = (title, desc, confirmLabel) =>
     new Promise((resolve) => {
       ensureArenaOverlays();
-      const modal = $("battleCancelModal");
-      const yes = $("battleCancelYes");
-      const no = $("battleCancelNo");
+      const modal = $("tkaConfirmCancelModal");
+      const yes = $("tkaConfirmYes");
+      const no = $("tkaConfirmNo");
       if (!modal || !yes || !no) return resolve(true);
-      if ($("tkaCancelModalTitle")) {
-        $("tkaCancelModalTitle").textContent = title || "Cancel Challenge?";
+      if ($("tkaConfirmTitle")) {
+        $("tkaConfirmTitle").textContent = title || "Cancel Challenge?";
       }
-      if ($("tkaCancelModalDesc")) {
-        $("tkaCancelModalDesc").textContent =
+      if ($("tkaConfirmDesc")) {
+        $("tkaConfirmDesc").textContent =
           desc ||
           "If the battle is active, leaving counts as a forfeit and your rival wins the prize pool.";
       }
       yes.textContent = confirmLabel || "CONFIRM";
-      modal.classList.remove("hidden");
       modal.classList.add("active");
       syncBodyScrollLock();
 
@@ -3045,7 +3051,11 @@ import {
         await remove(ref(db, "users/" + uid + "/challengeCodes/" + code));
       } catch (_) {}
       activeCode = "";
+      autoOpenTimerCode = "";
       currentView = "lobby";
+      $("tkaMatchOverlay")?.classList.remove("active");
+      $("battleTimerScreen")?.classList.remove("active");
+      syncBodyScrollLock();
       notifyToast("Challenge cancelled.", "success");
       render();
     } catch (e) {
@@ -3796,7 +3806,6 @@ import {
      ========================================================================== */
 
   async function bootForUser(userUid) {
-    if (!userUid || (uid === userUid && ticker)) return;
     uid = userUid;
     try {
       await loadPlayerProfile();
@@ -3809,34 +3818,13 @@ import {
     ticker = setInterval(tick, 1000);
   }
 
-  function connectFirebase(attempt = 0) {
-    try {
-      if (!getApps().length) {
-        if (attempt < 40) {
-          setTimeout(() => connectFirebase(attempt + 1), 150);
-          return;
-        }
-        showError("Cannot connect to Firebase: default Firebase app is not initialized yet.");
-        return;
-      }
-      app = getApp();
-      auth = getAuth(app);
-      db = getDatabase(app);
-
-      if (typeof auth.onAuthStateChanged === "function") {
-        auth.onAuthStateChanged(async (u) => {
-          if (u) await bootForUser(u.uid);
-        });
-      } else {
-        setTimeout(async () => {
-          if (auth.currentUser?.uid) await bootForUser(auth.currentUser.uid);
-        }, 1000);
-      }
-    } catch (e) {
-      console.error("[Taskora challenge] Firebase init failed:", e);
-      showError("Cannot connect to Firebase: " + permHint(e));
-    }
+  if (typeof auth.onAuthStateChanged === "function") {
+    auth.onAuthStateChanged(async (u) => {
+      if (u) await bootForUser(u.uid);
+    });
+  } else {
+    setTimeout(async () => {
+      if (auth.currentUser?.uid) await bootForUser(auth.currentUser.uid);
+    }, 1000);
   }
-
-  connectFirebase();
 })();
