@@ -779,7 +779,8 @@ import {
 
       /* Result & Confirmation Modals */
       .tka-modal-backdrop,
-      #battleResultModal.tka-upgraded {
+      #battleResultModal.tka-upgraded,
+      #battleCancelModal.tka-upgraded {
         position: fixed !important;
         inset: 0 !important;
         z-index: 9995 !important;
@@ -792,12 +793,21 @@ import {
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
       }
+      #battleCancelModal.tka-upgraded {
+        z-index: 10010 !important;
+      }
+      #chPointsModal.active,
+      #taskoraNameEditModal.active {
+        z-index: 10015 !important;
+      }
       @media (max-height: 640px) {
         .tka-modal-backdrop,
-        #battleResultModal.tka-upgraded { align-items: flex-start; }
+        #battleResultModal.tka-upgraded,
+        #battleCancelModal.tka-upgraded { align-items: flex-start; }
       }
       .tka-modal-backdrop.active,
-      #battleResultModal.tka-upgraded.active {
+      #battleResultModal.tka-upgraded.active,
+      #battleCancelModal.tka-upgraded.active {
         display: flex !important;
       }
 
@@ -809,7 +819,7 @@ import {
         left: 16px;
         max-width: 340px;
         margin-left: auto;
-        z-index: 10000;
+        z-index: 10025;
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -940,6 +950,8 @@ import {
     if (!timerScreen) {
       timerScreen = document.createElement("div");
       timerScreen.id = "battleTimerScreen";
+      document.body.appendChild(timerScreen);
+    } else if (timerScreen.parentNode !== document.body) {
       document.body.appendChild(timerScreen);
     }
     if (!timerScreen.classList.contains("tka-upgraded")) {
@@ -1076,6 +1088,8 @@ import {
       resultModal = document.createElement("div");
       resultModal.id = "battleResultModal";
       document.body.appendChild(resultModal);
+    } else if (resultModal.parentNode !== document.body) {
+      document.body.appendChild(resultModal);
     }
     if (!resultModal.classList.contains("tka-upgraded")) {
       resultModal.classList.add("tka-upgraded");
@@ -1100,19 +1114,26 @@ import {
     }
 
     // 4. Cancel / Forfeit Confirmation Modal (#battleCancelModal)
+    // Always reparent to document.body and upgrade so it renders above #tkaMatchOverlay & #battleTimerScreen
     let cancelModal = $("battleCancelModal");
     if (!cancelModal) {
       cancelModal = document.createElement("div");
       cancelModal.id = "battleCancelModal";
-      cancelModal.className = "tka-modal-backdrop";
+      document.body.appendChild(cancelModal);
+    } else if (cancelModal.parentNode !== document.body) {
+      document.body.appendChild(cancelModal);
+    }
+    if (!cancelModal.classList.contains("tka-upgraded")) {
+      cancelModal.classList.remove("hidden");
+      cancelModal.classList.add("tka-modal-backdrop", "tka-upgraded");
       cancelModal.innerHTML = `
         <div class="tka-card" style="width:100%;max-width:360px;text-align:center;">
           <div style="width:48px;height:48px;border-radius:14px;background:rgba(255,107,107,0.14);border:1px solid rgba(255,107,107,0.34);color:#fb7185;display:inline-flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:12px;">
             <i class="fa-solid fa-triangle-exclamation"></i>
           </div>
-          <div style="font-size:18px;font-weight:900;color:#fff;">Leave / Cancel Challenge?</div>
-          <p style="font-size:12px;color:#94a3b8;margin:8px 0 20px;line-height:1.5;">
-            If the battle is active, leaving counts as a forfeit and your rival wins the prize pool.
+          <div id="tkaCancelModalTitle" style="font-size:18px;font-weight:900;color:#fff;">Cancel Challenge?</div>
+          <p id="tkaCancelModalDesc" style="font-size:12px;color:#94a3b8;margin:8px 0 20px;line-height:1.5;">
+            Are you sure you want to leave or cancel this challenge?
           </p>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <button id="battleCancelNo" type="button" class="tka-btn tka-btn-ghost">STAY IN</button>
@@ -1120,7 +1141,6 @@ import {
           </div>
         </div>
       `;
-      document.body.appendChild(cancelModal);
     }
 
     // 5. Fallback Points Modal (#chPointsModal) if host HTML doesn't include it
@@ -2899,45 +2919,45 @@ import {
         if (!cur || cur.payoutApplied) return;
         cur.payoutApplied = true;
         cur.payoutAppliedAt = Date.now();
-        return cur;
-      });
-      if (tx.committed) {
-        me.payoutApplied = true;
-        changePoints(Number(ch.stake || 0) * 2);
-        notifyToast("Victory! +" + Number(ch.stake || 0) * 2 + " points added", "success");
-      } else if (!me.payoutApplied) {
-        throw Error("Reward could not be confirmed. Try again.");
-      }
-      $("battleResultModal")?.classList.remove("active");
-      render();
-      syncBodyScrollLock();
-    } catch (e) {
-      showError("Prize claim failed: " + e.message);
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "TRY CLAIM AGAIN";
-      }
-    }
-  };
-
-  window.taskoraConfirmCancel = () =>
+  window.taskoraConfirmCancel = (title, desc, confirmLabel) =>
     new Promise((resolve) => {
       ensureArenaOverlays();
       const modal = $("battleCancelModal");
       const yes = $("battleCancelYes");
       const no = $("battleCancelNo");
       if (!modal || !yes || !no) return resolve(true);
+      if ($("tkaCancelModalTitle")) {
+        $("tkaCancelModalTitle").textContent = title || "Cancel Challenge?";
+      }
+      if ($("tkaCancelModalDesc")) {
+        $("tkaCancelModalDesc").textContent =
+          desc ||
+          "If the battle is active, leaving counts as a forfeit and your rival wins the prize pool.";
+      }
+      yes.textContent = confirmLabel || "CONFIRM";
+      modal.classList.remove("hidden");
       modal.classList.add("active");
       syncBodyScrollLock();
+
+      const onKey = (ev) => {
+        if (ev.key === "Escape") cleanup(false);
+      };
+      const onBackdrop = (ev) => {
+        if (ev.target === modal) cleanup(false);
+      };
       const cleanup = (value) => {
         modal.classList.remove("active");
         yes.onclick = null;
         no.onclick = null;
+        modal.removeEventListener("click", onBackdrop);
+        document.removeEventListener("keydown", onKey);
         syncBodyScrollLock();
         resolve(value);
       };
       yes.onclick = () => cleanup(true);
       no.onclick = () => cleanup(false);
+      modal.addEventListener("click", onBackdrop);
+      document.addEventListener("keydown", onKey);
     });
 
   /* ==========================================================================
@@ -3013,10 +3033,27 @@ import {
 
   window.taskoraLeaveChallenge = async (code) => {
     code = String(code || activeCode || "");
-    if (!(await window.taskoraConfirmCancel())) return;
+    const preCh = allChallenges[code];
+    const isWaitingOpen = preCh && preCh.status === "open" && preCh.createdBy === uid;
+    const isActiveBattle = preCh && preCh.status === "active";
+    const confirmed = await window.taskoraConfirmCancel(
+      isWaitingOpen
+        ? "Cancel Challenge?"
+        : isActiveBattle
+        ? "Forfeit Active Battle?"
+        : "Leave Challenge?",
+      isWaitingOpen
+        ? "Your open challenge will be removed from the public arena immediately."
+        : isActiveBattle
+        ? "Leaving an active battle counts as a forfeit. Your opponent will win the prize pool."
+        : "Leaving before the battle starts will cancel the match and refund paid stakes.",
+      isWaitingOpen ? "YES, CANCEL" : isActiveBattle ? "FORFEIT" : "LEAVE"
+    );
+    if (!confirmed) return;
+
     const ch = allChallenges[code];
     const me = ch?.members?.[uid];
-    if (!ch || !me) {
+    if (!ch || (!me && ch.createdBy !== uid)) {
       showError("Challenge details are unavailable. Reload Taskora and try again.");
       return;
     }
@@ -3026,7 +3063,21 @@ import {
     }
     try {
       if (ch.status === "open" && ch.createdBy === uid) {
-        await remove(ref(db, "challenges/" + code));
+        try {
+          await remove(ref(db, "challenges/" + code));
+        } catch (remErr) {
+          if (/permission[_ ]denied/i.test(String(remErr?.message || remErr))) {
+            await update(ref(db, "challenges/" + code), {
+              status: "cancelled",
+              cancelledBy: uid,
+              cancelReason: "creator_cancelled",
+              endedAt: Date.now(),
+              archived: true,
+            });
+          } else {
+            throw remErr;
+          }
+        }
         try {
           await remove(ref(db, "publicChallenges/" + code));
         } catch (_) {}
@@ -3043,6 +3094,8 @@ import {
         autoOpenTimerCode = "";
         currentView = "lobby";
         $("battleTimerScreen")?.classList.remove("active");
+        $("tkaMatchOverlay")?.classList.remove("active");
+        syncBodyScrollLock();
         notifyToast("Challenge cancelled and removed.", "success");
         render();
         return;
