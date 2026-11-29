@@ -11,10 +11,7 @@
  *  - Crisp inline SVG Victory / Defeat / Expired icons across Lobby & Result screens
  *  - Dedicated top-level Cancel/Forfeit modal (#tkaConfirmCancelModal)
  *  - Zero alert()/confirm()/prompt() calls — themed in-app modals & toasts
- */
-
-import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
+ */ { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js"; { getAuth } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
 import {
   getDatabase,
   ref,
