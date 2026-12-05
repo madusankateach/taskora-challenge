@@ -3,13 +3,12 @@
  * ---------------------------------------------------------------------
  * Drop-in replacement wired directly to Firebase Realtime Database & Auth.
  * Features:
- *  - MODE 1: FOCUS TIMER BATTLE — Full Pomodoro Focus Engine (Work / Short Break / Long Break,
- *            Session counter, Break & Restart section controls, exact work-time accrual).
- *  - MODE 2: FOCUS TIMER + MINI-TASKS BATTLE — Independent private Project/Main Task/Mini-Task
- *            loadout (+10 pts per mini-task), protected countdown, private checklist, and
- *            head-to-head results reveal after both finish or deadline expires.
- *  - Compatible with Firebase Realtime Database security rules (atomic join transaction first,
- *    followed by private selection write under `/challenges/{code}/privateSelections/{uid}`).
+ *  - Startup Tactical Loading Screen while authenticating & loading Firebase profile/battles.
+ *  - MODE 1: FOCUS TIMER BATTLE — Full Pomodoro Focus Engine (25m Work / 5m Short Break /
+ *            15m Long Break after 4 sessions).
+ *  - MODE 2: FOCUS TIMER + MINI-TASKS BATTLE — Full Pomodoro Focus Engine (25m / 5m / 15m after
+ *            4 sessions) + strictly filters available/due projects, main tasks, and incomplete
+ *            mini-tasks (+10 pts per mini-task) with styled custom dropdowns.
  */
 
 import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
@@ -32,6 +31,8 @@ import {
 
   // Core Firebase & Arena state
   let uid = null;
+  let isBootstrapping = true;
+  let bootStatusText = "Connecting to Taskora Arena…";
   let serverTimeOffsetMs = 0;
   let allChallenges = {};
   let publicChallenges = {};
@@ -65,16 +66,12 @@ import {
     projectId: "",
     mainTaskId: "",
     selectedMiniTaskIds: [],
-    customMiniTasks: [],
-    customMiniTaskDraft: "",
   };
 
   const joinTaskForm = {
     projectId: "",
     mainTaskId: "",
     selectedMiniTaskIds: [],
-    customMiniTasks: [],
-    customMiniTaskDraft: "",
   };
 
   let joinInputCode = "";
@@ -146,9 +143,17 @@ import {
 
   function getPomoDefaults() {
     if (typeof window.taskoraGetPomoDefaults === "function") {
-      return window.taskoraGetPomoDefaults() || { work: 25, short: 5, long: 15 };
+      const d = window.taskoraGetPomoDefaults();
+      if (d) {
+        return {
+          work: Number(d.work) || 25,
+          short: Number(d.short) || 5,
+          long: Number(d.long) || 15,
+          every: Number(d.every) || 4,
+        };
+      }
     }
-    return { work: 25, short: 5, long: 15 };
+    return { work: 25, short: 5, long: 15, every: 4 };
   }
 
   function getEffectiveWorkMinutes(ch, task) {
@@ -320,19 +325,49 @@ import {
   }
 
   /* ==========================================================================
-     TASKORA PROJECTS, MAIN TASKS & MINI-TASKS ADAPTER (MODE 2)
+     TASKORA DUE / AVAILABLE TASKS ADAPTER (MODE 2 — STRICTLY AVAILABLE DUE TASKS)
      ========================================================================== */
 
-  function getAvailableProjectsAndTasks() {
+  function isTaskCompletedOrArchived(t) {
+    if (!t) return true;
+    if (t.completed === true || t.done === true || t.isCompleted === true || t.archived === true) return true;
+    const st = String(t.status || "").toLowerCase();
+    return st === "completed" || st === "done" || st === "archived" || st === "cancelled";
+  }
+
+  function formatDueBadge(t) {
+    const rawDue = t?.dueDate || t?.deadline || t?.due || t?.dueAt;
+    if (!rawDue) return "Available";
+    const parsed = typeof rawDue === "number" ? new Date(rawDue) : new Date(String(rawDue));
+    if (Number.isNaN(parsed.getTime())) return String(rawDue);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const dueDay = new Date(parsed);
+    dueDay.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((dueDay.getTime() - today.getTime()) / 86400000);
+    if (diffDays < 0) return `Overdue (${Math.abs(diffDays)}d)`;
+    if (diffDays === 0) return "Due Today";
+    if (diffDays === 1) return "Due Tomorrow";
+    return "Due " + parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  /**
+   * Returns ONLY active/due projects and main tasks that are NOT completed/archived
+   * and have at least one available (incomplete) mini-task.
+   */
+  function getAvailableDueProjectsAndTasks() {
     const s = state() || {};
     const rawProjects = Array.isArray(s.projects) ? s.projects : [];
     const rawTasks = Array.isArray(s.tasks) ? s.tasks : [];
 
-    const validTasks = rawTasks.filter((t) => t && !String(t.id || "").startsWith("__taskora_battle__"));
+    // Filter out battle virtual tasks and already-completed/archived tasks
+    const availableDueTasks = rawTasks.filter(
+      (t) => t && !String(t.id || "").startsWith("__taskora_battle__") && !isTaskCompletedOrArchived(t)
+    );
 
     const projectMap = new Map();
     rawProjects.forEach((p) => {
-      if (!p || !p.id) return;
+      if (!p || !p.id || p.archived || p.completed) return;
       projectMap.set(String(p.id), {
         id: String(p.id),
         name: String(p.name || p.title || "Untitled Project"),
@@ -343,12 +378,12 @@ import {
     if (!projectMap.has("__general__")) {
       projectMap.set("__general__", {
         id: "__general__",
-        name: "General Tasks",
+        name: "General Due Tasks",
         tasks: [],
       });
     }
 
-    validTasks.forEach((t) => {
+    availableDueTasks.forEach((t) => {
       const pid = t.projectId && projectMap.has(String(t.projectId)) ? String(t.projectId) : "__general__";
       const rawSubs = Array.isArray(t.subtasks)
         ? t.subtasks
@@ -357,8 +392,10 @@ import {
         : Array.isArray(t.checklist)
         ? t.checklist
         : [];
-      const miniTasks = rawSubs
-        .filter((st) => st && !st.completed && !st.done)
+
+      // Only include available (incomplete) mini-tasks
+      const availableMiniTasks = rawSubs
+        .filter((st) => st && !st.completed && !st.done && !st.isCompleted)
         .map((st, idx) => ({
           id: String(st.id || `${t.id}_sub_${idx}`),
           title: String(st.title || st.text || st.name || `Mini-task ${idx + 1}`),
@@ -367,62 +404,47 @@ import {
       projectMap.get(pid).tasks.push({
         id: String(t.id),
         title: String(t.title || t.name || "Untitled Task"),
-        miniTasks,
+        dueLabel: formatDueBadge(t),
+        miniTasks: availableMiniTasks,
       });
     });
 
-    const projects = Array.from(projectMap.values()).filter(
-      (p) => p.tasks.length > 0 || p.id !== "__general__"
-    );
-    if (projects.length === 0) {
-      projects.push({
-        id: "__general__",
-        name: "Focus Sprint Project",
-        tasks: [
-          {
-            id: "__default_main_task__",
-            title: "Core Sprint Deliverable",
-            miniTasks: [],
-          },
-        ],
-      });
-    } else {
-      projects.forEach((p) => {
-        if (p.tasks.length === 0) {
-          p.tasks.push({
-            id: `${p.id}_default_task`,
-            title: `${p.name} Sprint`,
-            miniTasks: [],
-          });
-        }
-      });
-    }
-
-    return projects;
+    // Only retain projects that actually have available/due tasks
+    return Array.from(projectMap.values()).filter((p) => p.tasks.length > 0);
   }
 
   function syncTaskSelectionForm(formObj) {
-    const projects = getAvailableProjectsAndTasks();
+    const projects = getAvailableDueProjectsAndTasks();
+    if (projects.length === 0) {
+      formObj.projectId = "";
+      formObj.mainTaskId = "";
+      formObj.selectedMiniTaskIds = [];
+      return { projects: [], proj: null, mainTask: null, availableMiniTasks: [] };
+    }
+
     if (!projects.some((p) => p.id === formObj.projectId)) {
       formObj.projectId = projects[0].id;
     }
     const proj = projects.find((p) => p.id === formObj.projectId) || projects[0];
+
     if (!proj.tasks.some((t) => t.id === formObj.mainTaskId)) {
-      formObj.mainTaskId = proj.tasks[0].id;
+      const withMinis = proj.tasks.find((t) => t.miniTasks.length > 0);
+      formObj.mainTaskId = (withMinis || proj.tasks[0]).id;
     }
     const mainTask = proj.tasks.find((t) => t.id === formObj.mainTaskId) || proj.tasks[0];
-    const combinedMiniTasks = [
-      ...mainTask.miniTasks,
-      ...(Array.isArray(formObj.customMiniTasks) ? formObj.customMiniTasks : []),
-    ];
-    const validIds = new Set(combinedMiniTasks.map((m) => m.id));
+    const availableMiniTasks = mainTask.miniTasks || [];
+    const validIds = new Set(availableMiniTasks.map((m) => m.id));
     formObj.selectedMiniTaskIds = (formObj.selectedMiniTaskIds || []).filter((id) => validIds.has(id));
-    return { projects, proj, mainTask, combinedMiniTasks };
+
+    return { projects, proj, mainTask, availableMiniTasks };
   }
 
   function buildPrivateSelectionPayload(formObj) {
-    const { proj, mainTask, combinedMiniTasks } = syncTaskSelectionForm(formObj);
-    const chosen = combinedMiniTasks
+    const { proj, mainTask, availableMiniTasks } = syncTaskSelectionForm(formObj);
+    if (!proj || !mainTask) {
+      throw Error("No available due tasks found in Taskora. Create a task with mini-tasks first.");
+    }
+    const chosen = availableMiniTasks
       .filter((m) => formObj.selectedMiniTaskIds.includes(m.id))
       .map((m) => ({
         id: m.id,
@@ -445,108 +467,128 @@ import {
   }
 
   function renderTaskSelectorUI(formObj, prefix) {
-    const { projects, proj, mainTask, combinedMiniTasks } = syncTaskSelectionForm(formObj);
+    const { projects, proj, mainTask, availableMiniTasks } = syncTaskSelectionForm(formObj);
     const selectedSet = new Set(formObj.selectedMiniTaskIds || []);
 
+    if (projects.length === 0 || !proj || !mainTask) {
+      return `
+        <div class="tka-subcard" style="padding:16px;margin-bottom:16px;border-color:rgba(251,146,60,0.38);background:rgba(30,18,16,0.65);text-align:center;">
+          <div style="width:36px;height:36px;border-radius:10px;background:rgba(251,146,60,0.16);color:#fb923c;display:inline-flex;align-items:center;justify-content:center;font-size:15px;margin-bottom:8px;">
+            <i class="fa-solid fa-calendar-xmark"></i>
+          </div>
+          <div style="font-size:13px;font-weight:900;color:#fed7aa;">NO AVAILABLE DUE TASKS</div>
+          <p style="font-size:11px;color:#cbd5e1;margin:6px 0 0;line-height:1.45;">
+            Mode 2 only allows selecting active, due tasks and incomplete mini-tasks from your Taskora workspace. Add a due task with mini-tasks first!
+          </p>
+        </div>
+      `;
+    }
+
     return `
-      <div class="tka-subcard" style="padding:14px;margin-bottom:16px;border-color:rgba(167,139,250,0.28);background:rgba(15,20,36,0.92);">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-          <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:#c4b5fd;">
-            <i class="fa-solid fa-lock" style="margin-right:5px;"></i>PRIVATE TASK LOADOUT
+      <div class="tka-subcard" style="padding:15px;margin-bottom:16px;border-color:rgba(167,139,250,0.32);background:linear-gradient(180deg, rgba(20,26,48,0.95) 0%, rgba(12,17,32,0.98) 100%);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
+          <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:#c4b5fd;display:inline-flex;align-items:center;gap:6px;">
+            <i class="fa-solid fa-lock"></i> PRIVATE DUE TASK LOADOUT
           </span>
-          <span style="font-size:10px;font-weight:800;color:#94a3b8;">Hidden from rival until end</span>
+          <span style="font-size:10px;font-weight:800;color:#94a3b8;background:rgba(255,255,255,0.05);padding:3px 8px;border-radius:999px;">Hidden until end</span>
         </div>
 
-        <div style="margin-bottom:10px;">
-          <label class="tka-label" for="${prefix}ProjectSelect">1. SELECT PROJECT</label>
-          <select
-            id="${prefix}ProjectSelect"
-            class="tka-input"
-            onchange="taskoraSelectBattleProject('${prefix}', this.value)"
-          >
-            ${projects
-              .map(
-                (p) =>
-                  `<option value="${esc(p.id)}" ${p.id === proj.id ? "selected" : ""}>${esc(p.name)}</option>`
-              )
-              .join("")}
-          </select>
-        </div>
-
+        <!-- Styled Project Dropdown -->
         <div style="margin-bottom:12px;">
-          <label class="tka-label" for="${prefix}MainTaskSelect">2. SELECT MAIN TASK</label>
-          <select
-            id="${prefix}MainTaskSelect"
-            class="tka-input"
-            onchange="taskoraSelectBattleMainTask('${prefix}', this.value)"
-          >
-            ${proj.tasks
-              .map(
-                (t) =>
-                  `<option value="${esc(t.id)}" ${t.id === mainTask.id ? "selected" : ""}>${esc(t.title)}</option>`
-              )
-              .join("")}
-          </select>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <label class="tka-label" for="${prefix}ProjectSelect" style="margin:0;">1. AVAILABLE PROJECT</label>
+            <span style="font-size:10px;font-weight:800;color:#a78bfa;">${projects.length} active</span>
+          </div>
+          <div class="tka-select-wrap">
+            <span class="tka-select-icon"><i class="fa-solid fa-folder-open"></i></span>
+            <select
+              id="${prefix}ProjectSelect"
+              class="tka-select"
+              onchange="taskoraSelectBattleProject('${prefix}', this.value)"
+            >
+              ${projects
+                .map(
+                  (p) =>
+                    `<option value="${esc(p.id)}" ${p.id === proj.id ? "selected" : ""}>${esc(p.name)} (${p.tasks.length} due)</option>`
+                )
+                .join("")}
+            </select>
+            <span class="tka-select-chevron"><i class="fa-solid fa-chevron-down"></i></span>
+          </div>
         </div>
 
-        <div>
+        <!-- Styled Due Main Task Dropdown -->
+        <div style="margin-bottom:13px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <label class="tka-label" style="margin:0;">3. SELECT MINI-TASKS (+10 PTS EACH)</label>
-            <span style="font-size:11px;font-weight:900;color:#22f59e;">${selectedSet.size} selected</span>
+            <label class="tka-label" for="${prefix}MainTaskSelect" style="margin:0;">2. DUE MAIN TASK</label>
+            <span style="font-size:10px;font-weight:800;color:#34d399;background:rgba(34,245,158,0.12);padding:2px 8px;border-radius:999px;">${esc(mainTask.dueLabel)}</span>
+          </div>
+          <div class="tka-select-wrap">
+            <span class="tka-select-icon"><i class="fa-solid fa-bullseye"></i></span>
+            <select
+              id="${prefix}MainTaskSelect"
+              class="tka-select"
+              onchange="taskoraSelectBattleMainTask('${prefix}', this.value)"
+            >
+              ${proj.tasks
+                .map(
+                  (t) =>
+                    `<option value="${esc(t.id)}" ${t.id === mainTask.id ? "selected" : ""}>${esc(t.title)} · ${esc(t.dueLabel)} (${t.miniTasks.length} mini-tasks)</option>`
+                )
+                .join("")}
+            </select>
+            <span class="tka-select-chevron"><i class="fa-solid fa-chevron-down"></i></span>
+          </div>
+        </div>
+
+        <!-- Available Mini-Tasks Multi-Select -->
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <label class="tka-label" style="margin:0;">3. AVAILABLE MINI-TASKS (+10 PTS EACH)</label>
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${
+                availableMiniTasks.length > 1
+                  ? `<button type="button" onclick="taskoraSelectAllMiniTasks('${prefix}')" style="background:transparent;border:none;color:#a78bfa;font-size:10px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;padding:0;">
+                      ${selectedSet.size === availableMiniTasks.length ? "CLEAR ALL" : "SELECT ALL"}
+                    </button>`
+                  : ""
+              }
+              <span style="font-size:11px;font-weight:900;color:#22f59e;">${selectedSet.size}/${availableMiniTasks.length}</span>
+            </div>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:6px;max-height:165px;overflow-y:auto;margin-bottom:8px;">
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:175px;overflow-y:auto;">
             ${
-              combinedMiniTasks.length
-                ? combinedMiniTasks
+              availableMiniTasks.length
+                ? availableMiniTasks
                     .map((mt) => {
                       const checked = selectedSet.has(mt.id);
                       return `
                         <label
-                          style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;background:${
-                            checked ? "rgba(34,245,158,0.12)" : "#0b111e"
+                          style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:11px;background:${
+                            checked ? "rgba(34,245,158,0.13)" : "#0b111e"
                           };border:1px solid ${
-                            checked ? "rgba(34,245,158,0.45)" : "rgba(255,255,255,0.08)"
-                          };cursor:pointer;font-size:12px;color:#f8fafc;"
+                            checked ? "rgba(34,245,158,0.48)" : "rgba(255,255,255,0.08)"
+                          };cursor:pointer;font-size:12px;color:#f8fafc;transition:all 0.15s ease;"
                         >
                           <input
                             type="checkbox"
                             ${checked ? "checked" : ""}
                             onchange="taskoraToggleBattleMiniTask('${prefix}', '${esc(mt.id)}')"
-                            style="accent-color:#22f59e;width:16px;height:16px;cursor:pointer;"
+                            style="accent-color:#22f59e;width:16px;height:16px;cursor:pointer;flex-shrink:0;"
                           />
                           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;">${esc(
                             mt.title
                           )}</span>
-                          <span style="font-size:10px;font-weight:800;color:#facc15;">+10 PTS</span>
+                          <span style="font-size:10px;font-weight:900;color:#facc15;flex-shrink:0;">+10 PTS</span>
                         </label>
                       `;
                     })
                     .join("")
-                : `<div style="font-size:11px;color:#64748b;padding:8px;text-align:center;background:#0b111e;border-radius:10px;">No mini-tasks under this task yet. Add your battle mini-tasks below:</div>`
+                : `<div style="font-size:11px;color:#fb923c;padding:10px;text-align:center;background:#0b111e;border:1px dashed rgba(251,146,60,0.35);border-radius:10px;">
+                    This due task has no incomplete mini-tasks left. Choose another due task above or add mini-tasks in Taskora first.
+                  </div>`
             }
-          </div>
-
-          <div style="display:flex;gap:6px;">
-            <input
-              id="${prefix}CustomMiniInput"
-              type="text"
-              maxlength="60"
-              value="${esc(formObj.customMiniTaskDraft || "")}"
-              oninput="taskoraUpdateCustomMiniDraft('${prefix}', this.value)"
-              onkeydown="if(event.key==='Enter'){event.preventDefault();taskoraAddCustomBattleMiniTask('${prefix}');}"
-              placeholder="Add a mini-task to your battle checklist..."
-              class="tka-input"
-              style="padding:9px 11px;font-size:12px;"
-            />
-            <button
-              type="button"
-              class="tka-btn tka-btn-ghost"
-              style="min-height:38px;padding:8px 12px;font-size:11px;flex-shrink:0;"
-              onclick="taskoraAddCustomBattleMiniTask('${prefix}')"
-            >
-              <i class="fa-solid fa-plus"></i> ADD
-            </button>
           </div>
         </div>
       </div>
@@ -596,6 +638,121 @@ import {
       @keyframes tkaFadeIn {
         from { opacity: 0; transform: translateY(6px); }
         to { opacity: 1; transform: translateY(0); }
+      }
+
+      /* Startup Loading Screen Spinner & Pulse */
+      .tka-boot-wrap {
+        padding: 36px 20px;
+        text-align: center;
+      }
+      .tka-boot-orb {
+        position: relative;
+        width: 78px;
+        height: 78px;
+        margin: 0 auto 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .tka-boot-ring-outer {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 2.5px solid rgba(34, 245, 158, 0.15);
+        border-top-color: #22f59e;
+        border-right-color: #a78bfa;
+        animation: tkaSpin 1.1s linear infinite;
+      }
+      .tka-boot-ring-inner {
+        position: absolute;
+        inset: 10px;
+        border-radius: 50%;
+        border: 2px solid rgba(250, 204, 21, 0.14);
+        border-bottom-color: #facc15;
+        animation: tkaSpinRev 1.6s linear infinite;
+      }
+      @keyframes tkaSpin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      @keyframes tkaSpinRev {
+        from { transform: rotate(360deg); }
+        to { transform: rotate(0deg); }
+      }
+      .tka-boot-bar {
+        width: 180px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        margin: 14px auto 0;
+        overflow: hidden;
+      }
+      .tka-boot-bar-fill {
+        width: 45%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #22f59e, #a78bfa);
+        animation: tkaSlide 1.3s ease-in-out infinite;
+      }
+      @keyframes tkaSlide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(240%); }
+      }
+
+      /* Custom Styled Tactical Dropdowns */
+      .tka-select-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
+      }
+      .tka-select-icon {
+        position: absolute;
+        left: 13px;
+        color: #a78bfa;
+        font-size: 13px;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+      }
+      .tka-select-chevron {
+        position: absolute;
+        right: 13px;
+        color: #94a3b8;
+        font-size: 11px;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+      }
+      .tka-select {
+        width: 100%;
+        appearance: none;
+        -webkit-appearance: none;
+        -moz-appearance: none;
+        padding: 11px 36px 11px 36px;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #0e1628 0%, #090f1c 100%);
+        border: 1px solid rgba(167, 139, 250, 0.28);
+        color: #f8fafc;
+        font-size: 13px;
+        font-weight: 700;
+        outline: none;
+        cursor: pointer;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+      }
+      .tka-select:hover {
+        border-color: rgba(167, 139, 250, 0.55);
+      }
+      .tka-select:focus {
+        border-color: #a78bfa;
+        box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.16);
+      }
+      .tka-select option {
+        background: #0f172a;
+        color: #f8fafc;
+        font-weight: 600;
+        padding: 8px;
       }
 
       .tka-eyebrow {
@@ -1308,10 +1465,10 @@ import {
 
           <div style="text-align:center;margin-bottom:12px;">
             <div id="battleModeHeaderBadge" style="display:inline-block;font-size:10px;font-weight:900;letter-spacing:0.14em;padding:3px 10px;border-radius:999px;background:rgba(34,245,158,0.14);color:#6ee7b7;margin-bottom:4px;">MODE 1 · POMODORO FOCUS</div>
-            <div id="battleTimerGoal" style="font-size:11px;color:#94a3b8;">Live Arena · Paused &amp; break time excluded</div>
+            <div id="battleTimerGoal" style="font-size:11px;color:#94a3b8;">25m Focus · 5m Break · 15m Break after 4 sessions</div>
           </div>
 
-          <!-- Private Pre-Result VS Header: Only YOUR progress + Opponent Status Pill (Waiting / In Progress / Completed) -->
+          <!-- Private Pre-Result VS Header: Only YOUR progress + Opponent Status Pill -->
           <div class="tka-subcard" style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;">
               <div class="tka-avatar sm"><span id="battleMyAvatar">YO</span></div>
@@ -1345,7 +1502,7 @@ import {
             </div>
           </div>
 
-          <!-- Centerpiece Dual-Gradient Circular Ring -->
+          <!-- Centerpiece Dual-Gradient Circular Pomodoro Ring (Both Mode 1 & Mode 2) -->
           <div style="position:relative;display:flex;align-items:center;justify-content:center;margin:6px 0 12px;">
             <div class="tka-ring-box">
               <svg viewBox="0 0 110 110" style="width:100%;height:100%;transform:rotate(-90deg);filter:drop-shadow(0 0 18px rgba(34,245,158,0.22));">
@@ -1377,13 +1534,13 @@ import {
               <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;">
                 <div id="battleTimerClock" class="tka-tabular" style="font-size:32px;font-weight:900;color:#fff;letter-spacing:-0.02em;line-height:1;">25:00</div>
                 <div id="battlePomodoroPhase" style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:#34d399;margin-top:5px;">POMODORO FOCUS</div>
-                <div id="battlePomodoroSession" style="font-size:10px;color:#94a3b8;margin-top:2px;">Session 1</div>
+                <div id="battlePomodoroSession" style="font-size:10px;color:#94a3b8;margin-top:2px;">Session 1 / 4</div>
               </div>
             </div>
           </div>
 
-          <!-- Mode 1 Pomodoro Controls (Start/Pause + Break + Restart section) -->
-          <div id="battleMode1Controls" class="tka-timer-controls">
+          <!-- Unified Pomodoro Controls (25m Focus / 5m Break / 15m Long Break after 4 sessions) -->
+          <div id="battlePomodoroControls" class="tka-timer-controls">
             <button id="battleTimerToggle" type="button" class="tka-btn tka-btn-emerald" onclick="taskoraToggleBattleTimer()" style="width:100%;">
               <i class="fa-solid fa-play"></i><small style="font-size:11px;">START FOCUS</small>
             </button>
@@ -1395,18 +1552,11 @@ import {
             </button>
           </div>
 
-          <!-- Mode 2 Protected Single Control (Start / Pause / Resume Only — NO Skip, NO Shorten) -->
-          <div id="battleMode2Controls" class="tka-hidden" style="margin-bottom:10px;">
-            <button id="battleMode2Toggle" type="button" class="tka-btn tka-btn-emerald" onclick="taskoraToggleBattleTimer()" style="width:100%;">
-              <i class="fa-solid fa-play"></i><span>START FOCUS TIMER</span>
-            </button>
-          </div>
-
           <!-- Mode 2: Private Mini-Task Checklist -->
           <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
 
           <div id="battlePomodoroHint" style="text-align:center;font-size:11px;color:#94a3b8;margin-bottom:10px;line-height:1.4;">
-            Work time counts toward your battle score. Break time does not.
+            25m focus · 5m short break · 15m long break after 4 sessions. Break time does not count.
           </div>
 
           <!-- Bottom Tactical HUD Bar -->
@@ -1416,8 +1566,8 @@ import {
               <div id="battleTimerDeadline" class="tka-tabular" style="font-size:12px;font-weight:900;color:#e2e8f0;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">--:--</div>
             </div>
             <div style="text-align:center;min-width:0;">
-              <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:#64748b;">ENGINE</div>
-              <div id="battleEngineLabel" style="font-size:11px;font-weight:800;color:#34d399;margin-top:2px;white-space:nowrap;">Pomodoro</div>
+              <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:#64748b;">CYCLE</div>
+              <div id="battleEngineLabel" style="font-size:11px;font-weight:800;color:#34d399;margin-top:2px;white-space:nowrap;">25/5/15m</div>
             </div>
             <div style="text-align:right;min-width:0;">
               <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:#64748b;">PRIZE POOL</div>
@@ -1925,6 +2075,25 @@ import {
      SCREEN RENDERERS
      ========================================================================== */
 
+  /** 1. STARTUP LOADING SCREEN */
+  function renderLoadingView() {
+    return `
+      <div class="tka-card tka-boot-wrap" style="max-width:440px;margin:0 auto;">
+        <div class="tka-boot-orb">
+          <div class="tka-boot-ring-outer"></div>
+          <div class="tka-boot-ring-inner"></div>
+          <i class="fa-solid fa-bolt" style="font-size:24px;color:#22f59e;filter:drop-shadow(0 0 10px rgba(34,245,158,0.65));"></i>
+        </div>
+        <div class="tka-eyebrow">TASKORA ARENA</div>
+        <h2 class="tka-title" style="margin-top:6px;">LOADING FOCUS BATTLE</h2>
+        <p class="tka-subtitle" style="margin-top:6px;">${esc(bootStatusText)}</p>
+        <div class="tka-boot-bar">
+          <div class="tka-boot-bar-fill"></div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderRegistrationView() {
     const initialVal = esc($("challengePlayerName")?.value || "");
     return `
@@ -2174,9 +2343,9 @@ import {
   function renderCreateView() {
     const isMini = createForm.mode === "minitasks";
     const goalQuick = [
-      { label: "15 min", val: 15, unit: "min" },
-      { label: "30 min", val: 30, unit: "min" },
-      { label: "1 hr", val: 1, unit: "hr" },
+      { label: "25 min", val: 25, unit: "min" },
+      { label: "50 min", val: 50, unit: "min" },
+      { label: "100 min", val: 100, unit: "min" },
     ];
     const stakeQuick = [50, 100, 200];
     const deadlineQuick = [
@@ -2213,7 +2382,7 @@ import {
             </div>
             <div style="font-size:13px;font-weight:900;color:#fff;line-height:1.25;">FOCUS TIMER BATTLE</div>
             <p style="font-size:11px;color:#94a3b8;margin:5px 0 0;line-height:1.4;">
-              Compete using your Pomodoro focus timer. Work sessions count toward your goal; breaks do not.
+              Pomodoro cycle (25m focus, 5m break, 15m break after 4 sessions). Valid focus time decides the winner.
             </p>
           </button>
 
@@ -2230,7 +2399,7 @@ import {
             </div>
             <div style="font-size:13px;font-weight:900;color:#fff;line-height:1.25;">TIMER + MINI-TASKS</div>
             <p style="font-size:11px;color:#94a3b8;margin:5px 0 0;line-height:1.4;">
-              Earn +10 battle pts per completed mini-task during the focus timer. Most tasks wins!
+              Pomodoro timer (25m/5m/15m) + available due mini-tasks (+10 pts each). Most mini-tasks wins!
             </p>
           </button>
         </div>
@@ -2510,7 +2679,7 @@ import {
     `;
   }
 
-  /** SCREEN 3: BATTLE JOINING (INCLUDES PRIVATE TASK LOADOUT WHEN MODE 2) */
+  /** SCREEN 3: BATTLE JOINING (INCLUDES PRIVATE DUE TASK LOADOUT WHEN MODE 2) */
   function renderJoinView() {
     const p = joinPreview;
     const codeVal = joinInputCode || p?.code || "";
@@ -2717,7 +2886,7 @@ import {
             <p style="font-size:11px;color:#94a3b8;margin:6px 0 0;line-height:1.45;">
               ${
                 members.length === 2 && members.every((m) => m.stakePaid)
-                  ? "Stakes locked. Launching your Focus Battle Arena automatically…"
+                  ? "Stakes locked. Launching your Pomodoro Focus Battle Arena…"
                   : "Confirming both players’ stakes in Firebase…"
               }
             </p>
@@ -2854,6 +3023,14 @@ import {
     const box = $("challengeLiveContent");
     if (!box) return;
     box.classList.remove("hidden");
+
+    // 1. Show Startup Loading Screen until Firebase Auth & initial profile load complete
+    if (isBootstrapping) {
+      box.innerHTML = `<div class="tka-root">${renderLoadingView()}</div>`;
+      $("tkaMatchOverlay")?.classList.remove("active");
+      syncBodyScrollLock();
+      return;
+    }
 
     if (uid && !playerProfile?.name) {
       box.innerHTML = `<div class="tka-root">${renderRegistrationView()}</div>`;
@@ -3000,7 +3177,6 @@ import {
     formObj.projectId = String(projectId || "");
     formObj.mainTaskId = "";
     formObj.selectedMiniTaskIds = [];
-    formObj.customMiniTasks = [];
     syncTaskSelectionForm(formObj);
     render();
   };
@@ -3009,7 +3185,6 @@ import {
     const formObj = prefix === "join" ? joinTaskForm : createForm;
     formObj.mainTaskId = String(mainTaskId || "");
     formObj.selectedMiniTaskIds = [];
-    formObj.customMiniTasks = [];
     syncTaskSelectionForm(formObj);
     render();
   };
@@ -3024,21 +3199,14 @@ import {
     render();
   };
 
-  window.taskoraUpdateCustomMiniDraft = (prefix, val) => {
+  window.taskoraSelectAllMiniTasks = (prefix) => {
     const formObj = prefix === "join" ? joinTaskForm : createForm;
-    formObj.customMiniTaskDraft = String(val || "").slice(0, 60);
-  };
-
-  window.taskoraAddCustomBattleMiniTask = (prefix) => {
-    const formObj = prefix === "join" ? joinTaskForm : createForm;
-    const input = $(`${prefix}CustomMiniInput`);
-    const text = String(input?.value ?? formObj.customMiniTaskDraft ?? "").trim();
-    if (!text) return;
-    const newId = "mt_" + nowMs() + "_" + Math.floor(Math.random() * 1000);
-    formObj.customMiniTasks = Array.isArray(formObj.customMiniTasks) ? formObj.customMiniTasks : [];
-    formObj.customMiniTasks.push({ id: newId, title: text });
-    formObj.selectedMiniTaskIds = [...(formObj.selectedMiniTaskIds || []), newId];
-    formObj.customMiniTaskDraft = "";
+    const { availableMiniTasks } = syncTaskSelectionForm(formObj);
+    if ((formObj.selectedMiniTaskIds || []).length === availableMiniTasks.length) {
+      formObj.selectedMiniTaskIds = [];
+    } else {
+      formObj.selectedMiniTaskIds = availableMiniTasks.map((m) => m.id);
+    }
     render();
   };
 
@@ -3216,7 +3384,8 @@ import {
   };
 
   /* ==========================================================================
-     MODE 1 POMODORO ENGINE & MODE 2 PROTECTED TIMER ENGINE
+     POMODORO ENGINE (25m FOCUS / 5m SHORT BREAK / 15m LONG BREAK AFTER 4 SESSIONS)
+     SHARED ACROSS BOTH MODE 1 AND MODE 2
      ========================================================================== */
 
   function ensureBattlePomodoro(ch, me) {
@@ -3226,9 +3395,11 @@ import {
       const effWork = getEffectiveWorkMinutes(ch, task);
       const goalMin = Math.max(1, Number(ch?.goalMinutes ?? ch?.goal ?? effWork));
       task.focus.totalMin = goalMin;
-      if (goalMin < Number(task.focus.workMin || 25)) {
-        task.focus.workMin = goalMin;
-      }
+      // Configure Pomodoro cycle: 25m focus (clamped if goal < 25m), 5m short break, 15m long break after 4 sessions
+      task.focus.workMin = Math.min(25, effWork);
+      task.focus.shortMin = Number(task.focus.shortMin) || 5;
+      task.focus.longMin = Number(task.focus.longMin) || 15;
+      task.focus.every = Number(task.focus.every) || 4;
     }
     return task;
   }
@@ -3241,9 +3412,8 @@ import {
       showError("The battle is not active yet.");
       return;
     }
-    if (getBattleMode(ch) === "timer") {
-      ensureBattlePomodoro(ch, me);
-    } else {
+    ensureBattlePomodoro(ch, me);
+    if (getBattleMode(ch) === "minitasks") {
       watchPrivateSelection(code);
     }
     ensureArenaOverlays();
@@ -3326,39 +3496,37 @@ import {
       return;
     }
 
-    // MODE 1: Full Pomodoro Focus Timer Engine
-    if (getBattleMode(ch) === "timer") {
-      const task = ensureBattlePomodoro(ch, me);
-      if (task && typeof window.taskoraBattlePomodoroLocalToggle === "function") {
-        const appState = state();
-        const ft = appState?.focusTimer;
-        if (ft && ft.taskId !== task.id) {
-          notifyToast("Another Pomodoro is already running. Stop it before battling.", "penalty");
-          return;
-        }
-        if (!appState.focusTimer) {
-          const effWork = getEffectiveWorkMinutes(ch, task);
-          const min = Math.min(
-            effWork,
-            Math.max(1, Number(task.focus.totalMin || effWork) - Number(task.focus.doneMin || 0))
-          );
-          task.focus.workMin = effWork;
-          appState.focusTimer = {
-            taskId: task.id,
-            phase: "work",
-            phaseMin: min,
-            endsAt: null,
-            pausedLeft: min * 60000,
-          };
-        }
-        window.taskoraBattlePomodoroLocalToggle(task.id);
-        await window.taskoraBattlePomodoroSync();
-        updateBattleTimerUI();
+    // Use the Pomodoro Focus Engine (25m focus / 5m short break / 15m long break after 4 sessions) for BOTH Mode 1 & Mode 2
+    const task = ensureBattlePomodoro(ch, me);
+    if (task && typeof window.taskoraBattlePomodoroLocalToggle === "function") {
+      const appState = state();
+      const ft = appState?.focusTimer;
+      if (ft && ft.taskId !== task.id) {
+        notifyToast("Another Pomodoro is already running. Stop it before battling.", "penalty");
         return;
       }
+      if (!appState.focusTimer) {
+        const effWork = getEffectiveWorkMinutes(ch, task);
+        const min = Math.min(
+          effWork,
+          Math.max(1, Number(task.focus.totalMin || effWork) - Number(task.focus.doneMin || 0))
+        );
+        task.focus.workMin = effWork;
+        appState.focusTimer = {
+          taskId: task.id,
+          phase: "work",
+          phaseMin: min,
+          endsAt: null,
+          pausedLeft: min * 60000,
+        };
+      }
+      window.taskoraBattlePomodoroLocalToggle(task.id);
+      await window.taskoraBattlePomodoroSync();
+      updateBattleTimerUI();
+      return;
     }
 
-    // MODE 2 (and fallback if host Pomodoro engine is unavailable): Protected Timestamp Start / Pause / Resume
+    // Fallback timestamp toggle if host Pomodoro helper is unavailable
     try {
       await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
         if (!cur || cur.finishedAt) return;
@@ -3390,7 +3558,7 @@ import {
   window.taskoraBattleRestart = async () => {
     const ch = allChallenges[activeCode];
     const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "active" || !me || getBattleMode(ch) !== "timer") return;
+    if (!ch || ch.status !== "active" || !me) return;
     const task = ensureBattlePomodoro(ch, me);
     if (!task) return;
     const appState = state();
@@ -3413,20 +3581,20 @@ import {
         ? Math.min(effWork, Number(window.pomoPhaseMinutes(task, "work")) || effWork)
         : effWork;
     ft.phaseMin =
-      ft.phase === "work" ? workMins : ft.phase === "long" ? task.focus.longMin : task.focus.shortMin;
+      ft.phase === "work" ? workMins : ft.phase === "long" ? task.focus.longMin || 15 : task.focus.shortMin || 5;
     ft.pausedLeft = ft.phaseMin * 60000;
     ft.endsAt = null;
     if (typeof window.holdAwake === "function") window.holdAwake(false);
     save();
     await window.taskoraBattlePomodoroSync?.();
     updateBattleTimerUI();
-    notifyToast("Current section restarted. Press Start to begin.", "info");
+    notifyToast("Current Pomodoro section restarted.", "info");
   };
 
   window.taskoraBattleSkip = async () => {
     const ch = allChallenges[activeCode];
     const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "active" || !me || getBattleMode(ch) !== "timer") return;
+    if (!ch || ch.status !== "active" || !me) return;
     const task = ensureBattlePomodoro(ch, me);
     if (!task) return;
     const appState = state();
@@ -3438,9 +3606,10 @@ import {
     if (ft.phase === "work") {
       if (typeof window.accrueFocus === "function") window.accrueFocus(task, ft, false);
       if (typeof window.flushFocusLog === "function") window.flushFocusLog(task, ft, false);
-      const long = ((task.focus.sessions || 0) + 1) % (task.focus.every || 4) === 0;
+      const every = Number(task.focus.every) || 4;
+      const long = ((task.focus.sessions || 0) + 1) % every === 0;
       const phase = long ? "long" : "short";
-      const mins = long ? task.focus.longMin : task.focus.shortMin;
+      const mins = long ? Number(task.focus.longMin) || 15 : Number(task.focus.shortMin) || 5;
       appState.focusTimer = {
         taskId: task.id,
         phase,
@@ -3448,7 +3617,12 @@ import {
         endsAt: null,
         pausedLeft: mins * 60000,
       };
-      notifyToast("Break is ready. Press Start break when you are ready.", "info");
+      notifyToast(
+        long
+          ? "4 sessions milestone! 15-minute long break is ready."
+          : "5-minute short break is ready. Press Start break when ready.",
+        "info"
+      );
     } else {
       const effWork = getEffectiveWorkMinutes(ch, task);
       const mins =
@@ -3615,7 +3789,6 @@ import {
     const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
     const goalMs = Number(ch.goalMinutes || 30) * 60000;
     const mineMs = getValidElapsedMs(me, goalMs);
-    const remainingMs = Math.max(0, goalMs - mineMs);
     const deadlineLeftMs = Math.max(0, Number(ch.endsAt || 0) - nowMs());
     const isMyDone = !!(me?.finishedAt || mineMs >= goalMs);
     const isMini = getBattleMode(ch) === "minitasks";
@@ -3649,155 +3822,111 @@ import {
     put("battleMyProgressText", myPct + "%");
 
     const modeBadge = $("battleModeHeaderBadge");
-    const m1Controls = $("battleMode1Controls");
-    const m2Controls = $("battleMode2Controls");
-
-    if (!isMini) {
-      // ======================================================================
-      // MODE 1: POMODORO FOCUS TIMER SETTINGS & CONTROLS
-      // ======================================================================
-      if (modeBadge) {
+    if (modeBadge) {
+      if (isMini) {
+        modeBadge.textContent = "MODE 2 · POMODORO + MINI-TASKS";
+        modeBadge.style.background = "rgba(167,139,250,0.18)";
+        modeBadge.style.color = "#c4b5fd";
+      } else {
         modeBadge.textContent = "MODE 1 · POMODORO FOCUS";
         modeBadge.style.background = "rgba(34,245,158,0.14)";
         modeBadge.style.color = "#6ee7b7";
       }
-      if (m1Controls) m1Controls.classList.remove("tka-hidden");
-      if (m2Controls) m2Controls.classList.add("tka-hidden");
-      put("battleEngineLabel", "Pomodoro");
+    }
 
-      const snap = window.taskoraGetBattlePomodoroSnapshot?.() || {};
-      const task = snap.task;
-      const ft = snap.timer;
-      const effWorkMin = getEffectiveWorkMinutes(ch, task);
-      const phase = ft?.phase || "work";
-      const running = !!ft?.endsAt;
+    // Unified Pomodoro Focus Timer UI (25m Focus / 5m Short Break / 15m Long Break after 4 sessions) for BOTH Modes
+    const snap = window.taskoraGetBattlePomodoroSnapshot?.() || {};
+    const task = snap.task;
+    const ft = snap.timer;
+    const effWorkMin = getEffectiveWorkMinutes(ch, task);
+    const shortMin = Number(task?.focus?.shortMin) || 5;
+    const longMin = Number(task?.focus?.longMin) || 15;
+    const everySessions = Number(task?.focus?.every) || 4;
+    const completedSessions = Number(task?.focus?.sessions) || 0;
+    const currentSessionInCycle = (completedSessions % everySessions) + 1;
+    const phase = ft?.phase || "work";
+    const running = !!ft?.endsAt;
 
-      const rawPhaseMin =
-        phase === "work"
-          ? Math.min(effWorkMin, Number(ft?.phaseMin) || effWorkMin)
-          : Number(ft?.phaseMin) || Number(phase === "long" ? task?.focus?.longMin : task?.focus?.shortMin) || 5;
-      const phaseDuration = Math.max(1, rawPhaseMin * 60000);
-      const phaseLeft = Number.isFinite(Number(snap.phaseLeft))
-        ? Math.max(0, Math.min(phase === "work" ? phaseDuration : Number(snap.phaseLeft), Number(snap.phaseLeft)))
-        : phaseDuration;
+    put("battleEngineLabel", `${effWorkMin}/${shortMin}/${longMin}m`);
 
-      const ringProgress = $("battleTimerRingProgress");
-      if (ringProgress) {
-        const circumference = 2 * Math.PI * 45;
-        const remaining = Math.max(0, Math.min(1, phaseLeft / phaseDuration));
-        ringProgress.style.strokeDasharray = String(circumference);
-        ringProgress.style.strokeDashoffset = String(circumference * (1 - remaining));
-        ringProgress.setAttribute("stroke", phase === "work" ? "url(#tkaRingWork)" : "url(#tkaRingBreak)");
-      }
+    const rawPhaseMin =
+      phase === "work"
+        ? Math.min(effWorkMin, Number(ft?.phaseMin) || effWorkMin)
+        : Number(ft?.phaseMin) || (phase === "long" ? longMin : shortMin);
+    const phaseDuration = Math.max(1, rawPhaseMin * 60000);
+    const phaseLeft = Number.isFinite(Number(snap.phaseLeft))
+      ? Math.max(0, Math.min(phase === "work" ? phaseDuration : Number(snap.phaseLeft), Number(snap.phaseLeft)))
+      : phaseDuration;
 
-      put("battleTimerClock", isMyDone ? "00:00" : fmt(phaseLeft));
-      put("battleTimerGoal", (phase === "work" ? "LIVE ARENA · GOAL " : "BREAK · GOAL ") + fmt(goalMs));
-      put(
-        "battlePomodoroPhase",
-        isMyDone
-          ? "GOAL COMPLETED"
-          : phase === "work"
-          ? "POMODORO FOCUS"
-          : phase === "short"
-          ? "SHORT BREAK"
-          : "LONG BREAK"
-      );
-      put(
-        "battlePomodoroSession",
-        isMyDone ? "Waiting for opponent to finish" : "Session " + ((task?.focus?.sessions || 0) + 1) + " · " + effWorkMin + "m work"
-      );
-      put(
-        "battlePomodoroHint",
-        phase === "work"
-          ? "Work time counts toward your battle score. Break time does not."
-          : "Take your break. Your battle focus score is paused."
-      );
+    const ringProgress = $("battleTimerRingProgress");
+    if (ringProgress) {
+      const circumference = 2 * Math.PI * 45;
+      const remaining = Math.max(0, Math.min(1, phaseLeft / phaseDuration));
+      ringProgress.style.strokeDasharray = String(circumference);
+      ringProgress.style.strokeDashoffset = String(circumference * (1 - remaining));
+      ringProgress.setAttribute("stroke", phase === "work" ? "url(#tkaRingWork)" : "url(#tkaRingBreak)");
+    }
 
-      const btn = $("battleTimerToggle");
-      if (btn) {
-        if (isMyDone) {
-          btn.className = "tka-btn tka-btn-ghost";
-          btn.disabled = true;
-          btn.innerHTML = `<i class="fa-solid fa-check"></i><small style="font-size:11px;">COMPLETED</small>`;
-        } else {
-          btn.className = "tka-btn " + (running ? "tka-btn-ghost" : "tka-btn-emerald");
-          btn.style.borderColor = running ? "rgba(34,245,158,0.5)" : "";
-          btn.style.color = running ? "#6ee7b7" : "";
-          btn.innerHTML = `<i class="fa-solid ${running ? "fa-pause" : "fa-play"}"></i><small style="font-size:11px;">${
-            running
-              ? "PAUSE"
-              : phase === "short" || phase === "long"
-              ? "START BREAK"
-              : "START FOCUS"
-          }</small>`;
-          btn.disabled = ch.status !== "active" || !task;
-        }
-      }
+    put("battleTimerClock", isMyDone ? "00:00" : fmt(phaseLeft));
+    put(
+      "battleTimerGoal",
+      isMini
+        ? `Target ${fmt(goalMs)} · Complete mini-tasks (+10 pts each) during focus`
+        : (phase === "work" ? "LIVE ARENA · TARGET " : "BREAK · TARGET ") + fmt(goalMs)
+    );
+    put(
+      "battlePomodoroPhase",
+      isMyDone
+        ? "GOAL COMPLETED"
+        : phase === "work"
+        ? "POMODORO FOCUS"
+        : phase === "short"
+        ? `SHORT BREAK (${shortMin}M)`
+        : `LONG BREAK (${longMin}M)`
+    );
+    put(
+      "battlePomodoroSession",
+      isMyDone
+        ? "Waiting for opponent to finish"
+        : `Session ${currentSessionInCycle}/${everySessions} · ${effWorkMin}m work`
+    );
+    put(
+      "battlePomodoroHint",
+      phase === "work"
+        ? `${effWorkMin}m focus · ${shortMin}m break · ${longMin}m break after ${everySessions} sessions. Break time does not count.`
+        : "Break active — your battle focus clock is paused until you resume work."
+    );
 
-      const restart = $("battleRestartBtn");
-      const skip = $("battleSkipBtn");
-      if (restart) restart.disabled = ch.status !== "active" || !ft || isMyDone;
-      if (skip) {
-        skip.disabled = ch.status !== "active" || !ft || isMyDone;
-        const work = phase === "work";
-        skip.innerHTML = `<i class="fa-solid fa-forward-step"></i><small style="font-size:11px;">${
-          work ? "BREAK" : "SKIP"
+    const btn = $("battleTimerToggle");
+    if (btn) {
+      if (isMyDone) {
+        btn.className = "tka-btn tka-btn-ghost";
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fa-solid fa-check"></i><small style="font-size:11px;">COMPLETED</small>`;
+      } else {
+        btn.className = "tka-btn " + (running ? "tka-btn-ghost" : "tka-btn-emerald");
+        btn.style.borderColor = running ? "rgba(34,245,158,0.5)" : "";
+        btn.style.color = running ? "#6ee7b7" : "";
+        btn.innerHTML = `<i class="fa-solid ${running ? "fa-pause" : "fa-play"}"></i><small style="font-size:11px;">${
+          running
+            ? "PAUSE"
+            : phase === "short" || phase === "long"
+            ? "START BREAK"
+            : "START FOCUS"
         }</small>`;
+        btn.disabled = ch.status !== "active" || !task;
       }
-    } else {
-      // ======================================================================
-      // MODE 2: PROTECTED COUNTDOWN + PRIVATE MINI-TASKS CHECKLIST
-      // ======================================================================
-      if (modeBadge) {
-        modeBadge.textContent = "MODE 2 · TIMER + MINI-TASKS";
-        modeBadge.style.background = "rgba(167,139,250,0.18)";
-        modeBadge.style.color = "#c4b5fd";
-      }
-      if (m1Controls) m1Controls.classList.add("tka-hidden");
-      if (m2Controls) m2Controls.classList.remove("tka-hidden");
-      put("battleEngineLabel", "Timestamp Sync");
+    }
 
-      const isRunning = !!(me?.runningSince && !me?.finishedAt);
-      const ringProgress = $("battleTimerRingProgress");
-      if (ringProgress) {
-        const circumference = 2 * Math.PI * 45;
-        const ratio = Math.max(0, Math.min(1, remainingMs / Math.max(1, goalMs)));
-        ringProgress.style.strokeDasharray = String(circumference);
-        ringProgress.style.strokeDashoffset = String(circumference * (1 - ratio));
-        ringProgress.setAttribute("stroke", "url(#tkaRingWork)");
-      }
-
-      put("battleTimerClock", fmt(remainingMs));
-      put("battleTimerGoal", "Complete mini-tasks (+10 pts each) during your focus session");
-      put(
-        "battlePomodoroPhase",
-        isMyDone ? "FOCUS COMPLETED" : isRunning ? "FOCUS RUNNING" : mineMs > 0 ? "PAUSED" : "READY TO START"
-      );
-      put(
-        "battlePomodoroSession",
-        isMyDone ? "Waiting for opponent to finish" : "Paused time does not count"
-      );
-      put(
-        "battlePomodoroHint",
-        "Opponent tasks and scores remain private until both fighters finish."
-      );
-
-      const m2Btn = $("battleMode2Toggle");
-      if (m2Btn) {
-        if (isMyDone) {
-          m2Btn.className = "tka-btn tka-btn-ghost";
-          m2Btn.disabled = true;
-          m2Btn.innerHTML = `<i class="fa-solid fa-check"></i><span>FOCUS COMPLETED · WAITING FOR RIVAL</span>`;
-        } else {
-          m2Btn.disabled = ch.status !== "active";
-          m2Btn.className = "tka-btn " + (isRunning ? "tka-btn-ghost" : "tka-btn-emerald");
-          m2Btn.style.borderColor = isRunning ? "rgba(34,245,158,0.5)" : "";
-          m2Btn.style.color = isRunning ? "#6ee7b7" : "";
-          m2Btn.innerHTML = `<i class="fa-solid ${isRunning ? "fa-pause" : "fa-play"}"></i><span>${
-            isRunning ? "PAUSE TIMER" : mineMs > 0 ? "RESUME FOCUS" : "START FOCUS TIMER"
-          }</span>`;
-        }
-      }
+    const restart = $("battleRestartBtn");
+    const skip = $("battleSkipBtn");
+    if (restart) restart.disabled = ch.status !== "active" || !ft || isMyDone;
+    if (skip) {
+      skip.disabled = ch.status !== "active" || !ft || isMyDone;
+      const work = phase === "work";
+      skip.innerHTML = `<i class="fa-solid fa-forward-step"></i><small style="font-size:11px;">${
+        work ? "BREAK" : "SKIP"
+      }</small>`;
     }
 
     renderBattlePrivateChecklist(ch, me, goalMs);
@@ -4186,7 +4315,7 @@ import {
     if (mode === "minitasks") {
       privateSelection = buildPrivateSelectionPayload(createForm);
       if (!privateSelection.miniTasks || privateSelection.miniTasks.length === 0) {
-        throw Error("Select or add at least 1 mini-task for Mode 2.");
+        throw Error("Select at least 1 available mini-task from a due task for Mode 2.");
       }
     }
 
@@ -4319,11 +4448,10 @@ import {
     if (mode === "minitasks") {
       privateSelection = buildPrivateSelectionPayload(joinTaskForm);
       if (!privateSelection.miniTasks || privateSelection.miniTasks.length === 0) {
-        throw Error("Select or add at least 1 mini-task before joining Mode 2.");
+        throw Error("Select at least 1 available mini-task from a due task before joining Mode 2.");
       }
     }
 
-    // 1. Join the battle atomically FIRST so the opponent becomes a registered member in Firebase
     let result;
     try {
       result = await runTransaction(ref(db, "challenges/" + code), (cur) => {
@@ -4350,7 +4478,6 @@ import {
 
     if (!result.committed) throw Error("This challenge has already been accepted.");
 
-    // 2. Now that uid is a confirmed member of /challenges/{code}, write their private task selection
     if (mode === "minitasks" && privateSelection) {
       try {
         await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privateSelection);
@@ -4512,39 +4639,37 @@ import {
   };
 
   /* ==========================================================================
-     1-SECOND PROTECTED TIMER, POMODORO SYNC & SETTLEMENT TICKER
+     1-SECOND PROTECTED POMODORO & SETTLEMENT TICKER (BOTH MODES)
      ========================================================================== */
 
   async function tick() {
     for (const [code, ch] of Object.entries(allChallenges)) {
       if (!ch || ch.status !== "active") continue;
 
-      if (getBattleMode(ch) === "timer") {
-        const m = ch.members?.[uid];
-        const local = state();
-        const battleTask = local?.battlePomodoroTask;
-        const localTimer = local?.focusTimer;
-        const isThisBattle = battleTask?.id === "__taskora_battle__" + code;
-        const battleWorkRunning =
-          isThisBattle && localTimer?.taskId === battleTask.id && localTimer.phase === "work" && !!localTimer.endsAt;
+      const m = ch.members?.[uid];
+      const local = state();
+      const battleTask = local?.battlePomodoroTask;
+      const localTimer = local?.focusTimer;
+      const isThisBattle = battleTask?.id === "__taskora_battle__" + code;
+      const battleWorkRunning =
+        isThisBattle && localTimer?.taskId === battleTask.id && localTimer.phase === "work" && !!localTimer.endsAt;
 
-        if (isThisBattle && !battleWorkRunning && m?.runningSince) {
-          const goalMs = Number(ch.goalMinutes || 30) * 60000;
-          await update(ref(db, "challenges/" + code + "/members/" + uid), {
-            elapsedMs: getValidElapsedMs(m, goalMs),
-            runningSince: null,
+      if (isThisBattle && !battleWorkRunning && m?.runningSince) {
+        const goalMs = Number(ch.goalMinutes || 30) * 60000;
+        await update(ref(db, "challenges/" + code + "/members/" + uid), {
+          elapsedMs: getValidElapsedMs(m, goalMs),
+          runningSince: null,
+          updatedAt: nowMs(),
+        }).catch(() => {});
+      } else if (m?.runningSince && !m?.finishedAt) {
+        const goalMs = Number(ch.goalMinutes || 30) * 60000;
+        const ms = getValidElapsedMs(m, goalMs);
+        if (ms < goalMs) {
+          update(ref(db, "challenges/" + code + "/members/" + uid), {
+            elapsedMs: ms,
+            runningSince: nowMs(),
             updatedAt: nowMs(),
           }).catch(() => {});
-        } else if (m?.runningSince && !m?.finishedAt) {
-          const goalMs = Number(ch.goalMinutes || 30) * 60000;
-          const ms = getValidElapsedMs(m, goalMs);
-          if (ms < goalMs) {
-            update(ref(db, "challenges/" + code + "/members/" + uid), {
-              elapsedMs: ms,
-              runningSince: nowMs(),
-              updatedAt: nowMs(),
-            }).catch(() => {});
-          }
         }
       }
 
@@ -4585,6 +4710,8 @@ import {
 
   async function loadPlayerProfile() {
     ensureArenaOverlays();
+    bootStatusText = "Loading fighter profile…";
+    render();
     const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
     playerProfile = snap.exists() ? snap.val() : null;
     if (playerProfile && playerProfile.name) {
@@ -4597,7 +4724,6 @@ import {
       }
       if (typeof window.chUpdateAvatar === "function") window.chUpdateAvatar();
     }
-    render();
   }
 
   async function registerPlayer() {
@@ -4700,20 +4826,34 @@ import {
 
   async function bootForUser(userUid) {
     uid = userUid;
+    isBootstrapping = true;
+    bootStatusText = "Syncing arena & player profile…";
+    render();
     try {
       await loadPlayerProfile();
     } catch (e) {
       console.warn("Player profile load failed:", e);
       showError("Could not load player profile: " + e.message);
+    } finally {
+      isBootstrapping = false;
     }
     watchAll();
+    render();
     if (ticker) clearInterval(ticker);
     ticker = setInterval(tick, 1000);
   }
 
+  // Render startup loading screen immediately on initial script evaluation
+  render();
+
   if (typeof auth.onAuthStateChanged === "function") {
     auth.onAuthStateChanged(async (u) => {
-      if (u) await bootForUser(u.uid);
+      if (u) {
+        await bootForUser(u.uid);
+      } else {
+        bootStatusText = "Waiting for player sign-in…";
+        render();
+      }
     });
   } else {
     setTimeout(async () => {
