@@ -1,15 +1,15 @@
 /**
- * Taskora Focus Battle 2.0 — Full Live Firebase Module (challenge.js)
- * ---------------------------------------------------------------------
- * Drop-in replacement wired directly to Firebase Realtime Database & Auth.
- * Features:
- *  - Startup Tactical Loading Screen while authenticating & loading Firebase profile/battles.
- *  - Dynamic theme token synchronization with the host Taskora app (light & dark mode).
- *  - MODE 1: FOCUS TIMER BATTLE — Full Pomodoro Focus Engine (25m Work / 5m Short Break /
- *            15m Long Break after 4 sessions).
- *  - MODE 2: FOCUS TIMER + MINI-TASKS BATTLE — Full Pomodoro Focus Engine (25m / 5m / 15m after
- *            4 sessions) + strictly filters available/due projects, main tasks, and incomplete
- *            mini-tasks (+10 pts per mini-task) with styled custom dropdowns.
+ * Taskora Focus Battle 2.0 — Unified Full-Screen Arena Module (challenge.js)
+ * --------------------------------------------------------------------------
+ * Integrated directly into the main Taskora application & Firebase Realtime Database:
+ *  - Full-Screen Arena Shell (#tkaFullArena) covering all Challenge screens:
+ *    Loading, Fighter Registration, Lobby, Create Battle, Available Battles,
+ *    Join Preview, Matchmaking Radar, Active Pomodoro Duel, and Results.
+ *  - Persistent "Back to Taskora" navigation button to return seamlessly to the
+ *    main Taskora screen from any Challenge view.
+ *  - Unified Taskora Integration: live theme/color token synchronization (Light & Dark),
+ *    shared Taskora Points balance, shared Pomodoro engine (25m / 5m / 15m after 4),
+ *    and two-way mini-task completion sync with Taskora's main task list.
  */
 
 import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
@@ -44,7 +44,8 @@ import {
   let playerProfile = null;
   window.taskoraFullHistory = false;
 
-  // UI view & interaction state
+  // Full-screen Arena visibility & navigation state
+  let isChallengeOpen = false;
   let currentView = "lobby"; // 'lobby' | 'create' | 'find' | 'join' | 'match'
   let findLayout = "grid"; // 'grid' | 'list'
   let expandedHistoryCode = null;
@@ -54,7 +55,7 @@ import {
   let joinLookupPending = false;
   let joinLookupError = "";
   let autoOpenTimerCode = "";
-  let openCustomDropdown = null; // e.g. 'create-project' | 'create-task' | 'join-project' | 'join-task'
+  let openCustomDropdown = null;
   let lastRenderSignature = "";
 
   // Battle Mode & Task Selection Form State
@@ -239,7 +240,7 @@ import {
   }
 
   function getMyDisplayName() {
-    return safe(playerProfile?.name || $("challengePlayerName")?.value || "Player");
+    return safe(playerProfile?.name || $("challengePlayerName")?.value || state()?.profile?.name || "Player");
   }
 
   function permHint(e) {
@@ -332,7 +333,7 @@ import {
   }
 
   /* ==========================================================================
-     TASKORA DUE / AVAILABLE TASKS ADAPTER (MODE 2 — STRICTLY AVAILABLE DUE TASKS)
+     TASKORA DUE / AVAILABLE TASKS ADAPTER & TWO-WAY SYNC (MODE 2)
      ========================================================================== */
 
   function isTaskCompletedOrArchived(t) {
@@ -358,9 +359,6 @@ import {
     return "Due " + parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
 
-  /**
-   * Returns ONLY active/due projects and main tasks that are NOT completed/archived.
-   */
   function getAvailableDueProjectsAndTasks() {
     const s = state() || {};
     const rawProjects = Array.isArray(s.projects) ? s.projects : [];
@@ -414,6 +412,37 @@ import {
     });
 
     return Array.from(projectMap.values()).filter((p) => p.tasks.length > 0);
+  }
+
+  /**
+   * Keeps main Taskora subtasks synchronized when checked off during a Focus Battle.
+   */
+  function syncMiniTaskCompletionToMainTaskora(mainTaskId, miniTaskId, isCompleted) {
+    try {
+      const s = state();
+      if (!s || !Array.isArray(s.tasks)) return;
+      const task = s.tasks.find((t) => t && String(t.id) === String(mainTaskId));
+      if (!task) return;
+      const lists = [task.subtasks, task.miniTasks, task.checklist].filter(Array.isArray);
+      let updated = false;
+      lists.forEach((arr) => {
+        arr.forEach((st, idx) => {
+          const sid = String(st?.id || `${task.id}_sub_${idx}`);
+          if (sid === String(miniTaskId)) {
+            if ("completed" in st) st.completed = !!isCompleted;
+            if ("done" in st) st.done = !!isCompleted;
+            if ("isCompleted" in st) st.isCompleted = !!isCompleted;
+            if (!("completed" in st) && !("done" in st)) st.completed = !!isCompleted;
+            updated = true;
+          }
+        });
+      });
+      if (updated) {
+        save();
+        if (typeof window.renderTasks === "function") window.renderTasks();
+        if (typeof window.renderAll === "function") window.renderAll();
+      }
+    } catch (_) {}
   }
 
   function syncTaskSelectionForm(formObj) {
@@ -521,11 +550,14 @@ import {
 
     if (projects.length === 0 || !proj || !mainTask) {
       return `
-        <div class="tka-subcard" style="padding:14px;margin-bottom:16px;border-color:rgba(251,146,60,0.35);">
+        <div class="tka-subcard" style="padding:14px;margin-bottom:16px;border-color:rgba(251,146,60,0.4);">
           <div style="font-size:12px;font-weight:800;color:#fb923c;">No Available Due Tasks Found</div>
-          <p style="font-size:11px;color:var(--tka-muted);margin:4px 0 0;line-height:1.45;">
-            Mode 2 requires an incomplete due task with mini-tasks. Add a due task with mini-tasks in Taskora first, or switch to Mode 1.
+          <p style="font-size:11px;color:var(--tka-muted);margin:4px 0 10px;line-height:1.45;">
+            Mode 2 pulls directly from your active Taskora projects &amp; due tasks. Add a due task with mini-tasks in Taskora first, or switch to Mode 1.
           </p>
+          <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;min-height:36px;font-size:11px;" onclick="taskoraExitChallengeToMain()">
+            <i class="fa-solid fa-arrow-left"></i> GO TO TASKORA TO ADD TASKS
+          </button>
         </div>
       `;
     }
@@ -534,14 +566,14 @@ import {
       <div class="tka-subcard" style="padding:15px;margin-bottom:16px;border-color:var(--tka-accent-soft-border);background:var(--tka-surface-elevated);">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
           <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:var(--tka-accent-text);display:inline-flex;align-items:center;gap:6px;">
-            <i class="fa-solid fa-lock"></i> PRIVATE DUE TASK LOADOUT
+            <i class="fa-solid fa-lock"></i> TASKORA DUE TASK LOADOUT
           </span>
           <span style="font-size:10px;font-weight:800;color:var(--tka-muted);background:var(--tka-chip-bg);padding:3px 8px;border-radius:999px;">Hidden until end</span>
         </div>
 
         <div style="margin-bottom:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <label class="tka-label" style="margin:0;">1. AVAILABLE PROJECT</label>
+            <label class="tka-label" style="margin:0;">1. TASKORA PROJECT</label>
             <span style="font-size:10px;font-weight:800;color:var(--tka-accent-text);">${projects.length} active</span>
           </div>
           ${renderCustomDropdown({
@@ -611,7 +643,7 @@ import {
                           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;">${esc(
                             mt.title
                           )}</span>
-                          <span style="font-size:10px;font-weight:900;color:#facc15;flex-shrink:0;">+10 PTS</span>
+                          <span style="font-size:10px;font-weight:900;color:var(--tka-gold-text);flex-shrink:0;">+10 PTS</span>
                         </label>
                       `;
                     })
@@ -627,23 +659,35 @@ import {
   }
 
   /* ==========================================================================
-     MAIN TASKORA THEME SYNC & SCOPED ARENA STYLES
+     MAIN TASKORA THEME SYNC & FULL-SCREEN SCOPED STYLES
      ========================================================================== */
 
   function syncTaskoraThemeTokens() {
     const root = document.documentElement;
     const body = document.body;
+    if (!root) return;
+
     const isLight =
       body?.classList.contains("light-mode") ||
       body?.classList.contains("theme-light") ||
+      root?.classList.contains("light") ||
       root?.getAttribute("data-theme") === "light" ||
       body?.getAttribute("data-theme") === "light";
 
     root.classList.toggle("tka-theme-light", !!isLight);
 
     const cs = getComputedStyle(body || root);
+    const hostBg = (cs.getPropertyValue("--bg") || cs.getPropertyValue("--bg-primary") || "").trim();
+    const hostCard = (cs.getPropertyValue("--card") || cs.getPropertyValue("--surface") || "").trim();
     const hostAccent = (cs.getPropertyValue("--accent") || cs.getPropertyValue("--primary") || "").trim();
     const hostFont = (cs.getPropertyValue("font-family") || "").trim();
+
+    if (hostBg && /^#|^rgb|^hsl/.test(hostBg)) {
+      root.style.setProperty("--tka-host-bg", hostBg);
+    }
+    if (hostCard && /^#|^rgb|^hsl/.test(hostCard)) {
+      root.style.setProperty("--tka-host-card", hostCard);
+    }
     if (hostAccent && /^#|^rgb|^hsl/.test(hostAccent)) {
       root.style.setProperty("--tka-host-accent", hostAccent);
     }
@@ -659,9 +703,10 @@ import {
     style.id = "tkaArenaStyles";
     style.textContent = `
       :root {
-        --tka-bg: var(--bg, #070b14);
+        --tka-bg: var(--tka-host-bg, #070b14);
+        --tka-topbar-bg: rgba(10, 15, 26, 0.88);
         --tka-card-bg: linear-gradient(180deg, rgba(21, 29, 46, 0.97) 0%, rgba(12, 18, 30, 0.99) 100%);
-        --tka-surface: rgba(13, 19, 32, 0.9);
+        --tka-surface: rgba(13, 19, 32, 0.92);
         --tka-surface-elevated: linear-gradient(180deg, rgba(22, 31, 52, 0.96) 0%, rgba(13, 19, 34, 0.98) 100%);
         --tka-input-bg: #0b111e;
         --tka-border: rgba(255, 255, 255, 0.09);
@@ -672,13 +717,15 @@ import {
         --tka-emerald: var(--tka-host-accent, #22f59e);
         --tka-emerald-text: #34d399;
         --tka-emerald-soft: rgba(34, 245, 158, 0.14);
+        --tka-gold-text: #facc15;
         --tka-accent-text: #c4b5fd;
         --tka-accent-soft-border: rgba(167, 139, 250, 0.34);
         --tka-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
       }
 
       :root.tka-theme-light {
-        --tka-bg: var(--bg, #f1f5f9);
+        --tka-bg: var(--tka-host-bg, #f1f5f9);
+        --tka-topbar-bg: rgba(255, 255, 255, 0.9);
         --tka-card-bg: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
         --tka-surface: #f1f5f9;
         --tka-surface-elevated: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
@@ -691,14 +738,123 @@ import {
         --tka-emerald: var(--tka-host-accent, #10b981);
         --tka-emerald-text: #059669;
         --tka-emerald-soft: rgba(16, 185, 129, 0.14);
+        --tka-gold-text: #d97706;
         --tka-accent-text: #6d28d9;
         --tka-accent-soft-border: rgba(109, 40, 217, 0.28);
-        --tka-shadow: 0 18px 38px -16px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        --tka-shadow: 0 18px 38px -16px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
       }
 
       .ch-hero.tka-legacy-hidden,
       #challengeEntryPanel.tka-legacy-hidden {
         display: none !important;
+      }
+
+      body.tka-no-scroll {
+        overflow: hidden !important;
+      }
+
+      /* FULL-SCREEN UNIFIED TASKORA ARENA SHELL */
+      #tkaFullArena {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw;
+        width: 100dvw;
+        height: 100vh;
+        height: 100dvh;
+        z-index: 9980 !important;
+        background:
+          radial-gradient(circle at 15% 8%, rgba(34, 245, 158, 0.10), transparent 40%),
+          radial-gradient(circle at 85% 12%, rgba(167, 139, 250, 0.11), transparent 42%),
+          var(--tka-bg) !important;
+        color: var(--tka-text);
+        font-family: var(--tka-host-font, 'Inter', system-ui, -apple-system, sans-serif);
+        display: none;
+        flex-direction: column;
+        overflow-y: auto;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+      }
+      #tkaFullArena.active {
+        display: flex !important;
+      }
+
+      .tka-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        width: 100%;
+        background: var(--tka-topbar-bg);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border-bottom: 1px solid var(--tka-border);
+        padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+      }
+      .tka-topbar-inner {
+        max-width: 780px;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .tka-main-back-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 13px;
+        border-radius: 12px;
+        background: var(--tka-chip-bg);
+        border: 1px solid var(--tka-border);
+        color: var(--tka-text);
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        cursor: pointer;
+        transition: all 0.16s ease;
+        flex-shrink: 0;
+      }
+      .tka-main-back-btn:hover {
+        border-color: var(--tka-emerald);
+        color: var(--tka-emerald-text);
+        transform: translateX(-1px);
+      }
+      .tka-brand-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: var(--tka-emerald-soft);
+        border: 1px solid rgba(34, 245, 158, 0.28);
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.12em;
+        color: var(--tka-emerald-text);
+        white-space: nowrap;
+      }
+      .tka-wallet-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 12px;
+        border-radius: 12px;
+        background: var(--tka-surface);
+        border: 1px solid var(--tka-border);
+        font-size: 12px;
+        font-weight: 900;
+        color: var(--tka-text);
+        flex-shrink: 0;
+      }
+
+      .tka-arena-body {
+        width: 100%;
+        max-width: 780px;
+        margin: 0 auto;
+        padding: 16px max(14px, env(safe-area-inset-right)) calc(34px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left));
+        flex: 1;
+        display: flex;
+        flex-direction: column;
       }
 
       .tka-root {
@@ -707,7 +863,7 @@ import {
         width: 100%;
         box-sizing: border-box;
       }
-      .tka-root *, .tka-root *::before, .tka-root *::after,
+      #tkaFullArena *, #tkaFullArena *::before, #tkaFullArena *::after,
       #tkaMatchOverlay *, #battleTimerScreen *, #battleResultModal *, #tkaConfirmCancelModal * {
         box-sizing: border-box;
       }
@@ -800,7 +956,7 @@ import {
         border-radius: 14px;
         background: var(--tka-input-bg);
         border: 1px solid rgba(167, 139, 250, 0.45);
-        box-shadow: 0 18px 38px rgba(0, 0, 0, 0.65);
+        box-shadow: 0 18px 38px rgba(0, 0, 0, 0.45);
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -824,7 +980,7 @@ import {
         background: rgba(167, 139, 250, 0.12);
       }
       .tka-dd-item.selected {
-        background: rgba(34, 245, 158, 0.14);
+        background: var(--tka-emerald-soft);
         border-color: rgba(34, 245, 158, 0.4);
       }
       .tka-dd-item-title {
@@ -871,13 +1027,14 @@ import {
         transition: all 0.15s ease;
       }
       .tka-mini-opt.checked {
-        background: rgba(34, 245, 158, 0.13);
+        background: var(--tka-emerald-soft);
         border-color: rgba(34, 245, 158, 0.48);
       }
 
       .tka-boot-wrap {
-        padding: 36px 20px;
+        padding: 40px 20px;
         text-align: center;
+        margin: auto 0;
       }
       .tka-boot-orb {
         position: relative;
@@ -917,7 +1074,7 @@ import {
         width: 180px;
         height: 4px;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.08);
+        background: var(--tka-chip-bg);
         margin: 14px auto 0;
         overflow: hidden;
       }
@@ -937,20 +1094,20 @@ import {
         font-size: 10px;
         font-weight: 900;
         letter-spacing: 0.24em;
-        color: #34d399;
+        color: var(--tka-emerald-text);
         text-transform: uppercase;
       }
       .tka-title {
         font-size: 23px;
         font-weight: 900;
         letter-spacing: -0.02em;
-        color: #ffffff;
+        color: var(--tka-text);
         margin: 4px 0 0;
         line-height: 1.15;
       }
       .tka-subtitle {
         font-size: 12px;
-        color: #94a3b8;
+        color: var(--tka-muted);
         margin-top: 4px;
       }
       .tka-label {
@@ -958,7 +1115,7 @@ import {
         font-size: 11px;
         font-weight: 800;
         letter-spacing: 0.14em;
-        color: #cbd5e1;
+        color: var(--tka-text-soft);
         text-transform: uppercase;
         margin-bottom: 8px;
       }
@@ -976,27 +1133,27 @@ import {
         text-align: left;
         padding: 14px;
         border-radius: 16px;
-        background: #0b111e;
-        border: 1.5px solid rgba(255, 255, 255, 0.09);
-        color: #e2e8f0;
+        background: var(--tka-input-bg);
+        border: 1.5px solid var(--tka-border);
+        color: var(--tka-text);
         cursor: pointer;
         transition: all 0.18s ease;
         position: relative;
         overflow: hidden;
       }
       .tka-mode-card:hover {
-        border-color: rgba(255, 255, 255, 0.24);
+        border-color: rgba(148, 163, 184, 0.45);
         transform: translateY(-1px);
       }
       .tka-mode-card.active-timer {
-        background: linear-gradient(160deg, rgba(34, 245, 158, 0.14) 0%, rgba(11, 17, 30, 0.96) 100%);
+        background: linear-gradient(160deg, rgba(34, 245, 158, 0.15) 0%, var(--tka-input-bg) 100%);
         border-color: #22f59e;
-        box-shadow: 0 0 22px rgba(34, 245, 158, 0.2);
+        box-shadow: 0 0 22px rgba(34, 245, 158, 0.18);
       }
       .tka-mode-card.active-minitasks {
-        background: linear-gradient(160deg, rgba(167, 139, 250, 0.18) 0%, rgba(11, 17, 30, 0.96) 100%);
+        background: linear-gradient(160deg, rgba(167, 139, 250, 0.18) 0%, var(--tka-input-bg) 100%);
         border-color: #a78bfa;
-        box-shadow: 0 0 22px rgba(167, 139, 250, 0.22);
+        box-shadow: 0 0 22px rgba(167, 139, 250, 0.2);
       }
 
       .tka-status-bar {
@@ -1007,16 +1164,16 @@ import {
         padding: 10px 14px;
         margin-bottom: 12px;
         border-radius: 12px;
-        background: rgba(34, 245, 158, 0.1);
-        border: 1px solid rgba(34, 245, 158, 0.28);
-        color: #a7f3d0;
+        background: var(--tka-emerald-soft);
+        border: 1px solid rgba(34, 245, 158, 0.3);
+        color: var(--tka-emerald-text);
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 700;
       }
       .tka-status-close {
         background: transparent;
         border: none;
-        color: #94a3b8;
+        color: var(--tka-muted);
         cursor: pointer;
         padding: 2px 6px;
         font-size: 13px;
@@ -1053,49 +1210,49 @@ import {
       .tka-btn-emerald {
         background: linear-gradient(135deg, #27f7a1 0%, #10d884 100%);
         color: #051811;
-        box-shadow: 0 0 22px rgba(34, 245, 158, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+        box-shadow: 0 0 22px rgba(34, 245, 158, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.4);
       }
       .tka-btn-violet {
         background: linear-gradient(135deg, #c4b5fd 0%, #8b5cf6 100%);
         color: #13072c;
-        box-shadow: 0 0 22px rgba(139, 92, 246, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+        box-shadow: 0 0 22px rgba(139, 92, 246, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.4);
       }
       .tka-btn-gold {
         background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
         color: #1c1303;
-        box-shadow: 0 0 22px rgba(250, 204, 21, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+        box-shadow: 0 0 22px rgba(250, 204, 21, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
       }
       .tka-btn-warm {
         background: linear-gradient(135deg, #facc15 0%, #fb923c 55%, #ff6b6b 100%);
         color: #1d0c04;
-        box-shadow: 0 0 22px rgba(251, 146, 60, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+        box-shadow: 0 0 22px rgba(251, 146, 60, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.38);
       }
       .tka-btn-coral {
         background: linear-gradient(135deg, #fb923c 0%, #ff6363 100%);
         color: #1e0808;
-        box-shadow: 0 0 20px rgba(255, 107, 107, 0.3);
+        box-shadow: 0 0 20px rgba(255, 107, 107, 0.28);
       }
       .tka-btn-outline-coral {
-        background: rgba(255, 107, 107, 0.06);
+        background: rgba(255, 107, 107, 0.08);
         border: 1px solid rgba(251, 146, 60, 0.58);
-        color: #fb923c;
+        color: #f97316;
       }
       .tka-btn-outline-coral:hover:not(:disabled) {
-        background: rgba(251, 146, 60, 0.14);
+        background: rgba(251, 146, 60, 0.16);
         border-color: #fb923c;
       }
       .tka-btn-ghost {
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        color: #e2e8f0;
+        background: var(--tka-chip-bg);
+        border: 1px solid var(--tka-border);
+        color: var(--tka-text);
       }
       .tka-btn-ghost:hover:not(:disabled) {
-        background: rgba(255, 255, 255, 0.1);
+        border-color: rgba(148, 163, 184, 0.45);
       }
       .tka-back-btn {
         background: transparent;
         border: none;
-        color: #94a3b8;
+        color: var(--tka-muted);
         font-size: 11px;
         font-weight: 800;
         letter-spacing: 0.1em;
@@ -1106,15 +1263,15 @@ import {
         cursor: pointer;
         padding: 6px 4px;
       }
-      .tka-back-btn:hover { color: #ffffff; }
+      .tka-back-btn:hover { color: var(--tka-text); }
 
       .tka-input {
         width: 100%;
         padding: 12px 14px;
         border-radius: 12px;
-        background: #0b111e;
-        border: 1px solid rgba(255, 255, 255, 0.11);
-        color: #ffffff;
+        background: var(--tka-input-bg);
+        border: 1px solid var(--tka-border);
+        color: var(--tka-text);
         font-size: 14px;
         font-weight: 600;
         outline: none;
@@ -1124,7 +1281,7 @@ import {
         border-color: rgba(34, 245, 158, 0.72);
         box-shadow: 0 0 0 3px rgba(34, 245, 158, 0.12);
       }
-      .tka-input::placeholder { color: #64748b; }
+      .tka-input::placeholder { color: var(--tka-muted); }
 
       .tka-grid-2 {
         display: grid;
@@ -1143,9 +1300,9 @@ import {
       .tka-stake-pill {
         padding: 9px 8px;
         border-radius: 11px;
-        background: #0b111e;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        color: #cbd5e1;
+        background: var(--tka-input-bg);
+        border: 1px solid var(--tka-border);
+        color: var(--tka-text-soft);
         font-size: 12px;
         font-weight: 800;
         cursor: pointer;
@@ -1153,10 +1310,10 @@ import {
         white-space: nowrap;
       }
       .tka-stake-pill.active {
-        background: rgba(34, 245, 158, 0.15);
-        border-color: #22f59e;
-        color: #6ee7b7;
-        box-shadow: 0 0 14px rgba(34, 245, 158, 0.22);
+        background: var(--tka-emerald-soft);
+        border-color: var(--tka-emerald);
+        color: var(--tka-emerald-text);
+        box-shadow: 0 0 14px rgba(34, 245, 158, 0.18);
       }
 
       .tka-field-row {
@@ -1168,8 +1325,8 @@ import {
         display: inline-flex;
         padding: 3px;
         border-radius: 12px;
-        background: #0b111e;
-        border: 1px solid rgba(255, 255, 255, 0.11);
+        background: var(--tka-input-bg);
+        border: 1px solid var(--tka-border);
         flex-shrink: 0;
       }
       .tka-unit-btn {
@@ -1178,7 +1335,7 @@ import {
         padding: 0 12px;
         min-height: 36px;
         background: transparent;
-        color: #94a3b8;
+        color: var(--tka-muted);
         font-size: 11px;
         font-weight: 900;
         letter-spacing: 0.06em;
@@ -1187,8 +1344,8 @@ import {
         transition: all 0.15s ease;
       }
       .tka-unit-btn.active {
-        background: rgba(34, 245, 158, 0.18);
-        color: #6ee7b7;
+        background: var(--tka-emerald-soft);
+        color: var(--tka-emerald-text);
       }
 
       .tka-avatar {
@@ -1197,7 +1354,7 @@ import {
         border-radius: 50%;
         border: 2px solid #22f59e;
         background: radial-gradient(circle at 30% 25%, rgba(34, 245, 158, 0.35), #0c1724 72%);
-        box-shadow: 0 0 16px rgba(34, 245, 158, 0.32);
+        box-shadow: 0 0 16px rgba(34, 245, 158, 0.28);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1210,12 +1367,12 @@ import {
       .tka-avatar.rival {
         border-color: #ff6b6b;
         background: radial-gradient(circle at 30% 25%, rgba(255, 107, 107, 0.35), #1c0f18 72%);
-        box-shadow: 0 0 16px rgba(255, 107, 107, 0.32);
+        box-shadow: 0 0 16px rgba(255, 107, 107, 0.28);
       }
       .tka-avatar.amber {
         border-color: #facc15;
         background: radial-gradient(circle at 30% 25%, rgba(250, 204, 21, 0.32), #1c160b 72%);
-        box-shadow: 0 0 14px rgba(250, 204, 21, 0.28);
+        box-shadow: 0 0 14px rgba(250, 204, 21, 0.24);
       }
       .tka-avatar.sm { width: 38px; height: 38px; font-size: 11px; }
       .tka-avatar.lg { width: 56px; height: 56px; font-size: 16px; }
@@ -1292,27 +1449,31 @@ import {
       .tka-prog-track {
         height: 8px;
         border-radius: 999px;
-        background: rgba(148, 163, 184, 0.16);
+        background: rgba(148, 163, 184, 0.18);
         overflow: hidden;
       }
       .tka-prog-fill {
         height: 100%;
         border-radius: 999px;
         background: linear-gradient(90deg, #10b981, #22f59e);
-        box-shadow: 0 0 12px rgba(34, 245, 158, 0.6);
+        box-shadow: 0 0 12px rgba(34, 245, 158, 0.5);
         transition: width 0.45s ease;
       }
 
       #tkaMatchOverlay {
         position: fixed !important;
         inset: 0 !important;
-        width: 100%;
-        height: 100%;
+        width: 100vw;
+        width: 100dvw;
+        height: 100vh;
+        height: 100dvh;
         z-index: 9985 !important;
-        background: radial-gradient(circle at 18% 12%, rgba(34, 245, 158, 0.11), transparent 42%),
-                    radial-gradient(circle at 82% 14%, rgba(250, 204, 21, 0.08), transparent 40%),
-                    radial-gradient(circle at 50% 90%, rgba(255, 107, 107, 0.08), transparent 44%),
-                    #070b14 !important;
+        background:
+          radial-gradient(circle at 18% 12%, rgba(34, 245, 158, 0.11), transparent 42%),
+          radial-gradient(circle at 82% 14%, rgba(250, 204, 21, 0.08), transparent 40%),
+          var(--tka-bg) !important;
+        color: var(--tka-text);
+        font-family: var(--tka-host-font, 'Inter', system-ui, -apple-system, sans-serif);
         display: none;
         flex-direction: column;
         align-items: center;
@@ -1342,9 +1503,12 @@ import {
         min-height: 100dvh;
         height: 100dvh;
         z-index: 9990 !important;
-        background: radial-gradient(circle at 20% 10%, rgba(34, 245, 158, 0.12), transparent 42%),
-                    radial-gradient(circle at 80% 15%, rgba(167, 139, 250, 0.14), transparent 42%),
-                    var(--tka-bg) !important;
+        background:
+          radial-gradient(circle at 20% 10%, rgba(34, 245, 158, 0.12), transparent 42%),
+          radial-gradient(circle at 80% 15%, rgba(167, 139, 250, 0.14), transparent 42%),
+          var(--tka-bg) !important;
+        color: var(--tka-text);
+        font-family: var(--tka-host-font, 'Inter', system-ui, -apple-system, sans-serif);
         backdrop-filter: blur(14px);
         display: none;
         flex-direction: column;
@@ -1361,7 +1525,7 @@ import {
       }
       #battleTimerScreen.tka-upgraded > .tka-card {
         width: 100%;
-        max-width: 540px;
+        max-width: 560px;
         min-height: 100dvh;
         border-radius: 0;
         border-left: none;
@@ -1421,17 +1585,17 @@ import {
       .tka-opp-pill.waiting {
         background: rgba(250, 204, 21, 0.14);
         border: 1px solid rgba(250, 204, 21, 0.35);
-        color: #fde047;
+        color: #f59e0b;
       }
       .tka-opp-pill.in_progress {
         background: rgba(56, 189, 248, 0.14);
         border: 1px solid rgba(56, 189, 248, 0.35);
-        color: #7dd3fc;
+        color: #0284c7;
       }
       .tka-opp-pill.completed {
-        background: rgba(34, 245, 158, 0.15);
+        background: var(--tka-emerald-soft);
         border: 1px solid rgba(34, 245, 158, 0.38);
-        color: #6ee7b7;
+        color: var(--tka-emerald-text);
       }
 
       @media (max-width: 440px) {
@@ -1439,6 +1603,7 @@ import {
         .tka-radar-wrap { width: 158px; height: 158px; margin: 14px auto; }
         .tka-btn { padding: 10px 11px; font-size: 11px; min-height: 40px; }
         #battleTimerClock { font-size: 28px !important; }
+        .tka-brand-pill { display: none; }
       }
 
       .tka-modal-backdrop,
@@ -1513,6 +1678,15 @@ import {
     `;
     document.head.appendChild(style);
 
+    // Watch main Taskora theme changes continuously so Challenge stays unified
+    try {
+      const themeObs = new MutationObserver(() => syncTaskoraThemeTokens());
+      themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
+      if (document.body) {
+        themeObs.observe(document.body, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
+      }
+    } catch (_) {}
+
     document.addEventListener("click", (ev) => {
       if (!openCustomDropdown) return;
       if (!ev.target?.closest?.(".tka-dd")) {
@@ -1524,6 +1698,7 @@ import {
 
   function syncBodyScrollLock() {
     const overlayOpen =
+      $("tkaFullArena")?.classList.contains("active") ||
       $("tkaMatchOverlay")?.classList.contains("active") ||
       $("battleTimerScreen")?.classList.contains("active") ||
       $("battleResultModal")?.classList.contains("active") ||
@@ -1623,11 +1798,36 @@ import {
   }
 
   /* ==========================================================================
-     OVERLAY & MODAL DOM BOOTSTRAP
+     FULL-SCREEN ARENA, OVERLAY & MODAL DOM BOOTSTRAP
      ========================================================================== */
 
   function ensureArenaOverlays() {
     injectArenaStyles();
+
+    if (!$("tkaFullArena")) {
+      const full = document.createElement("div");
+      full.id = "tkaFullArena";
+      full.innerHTML = `
+        <header class="tka-topbar">
+          <div class="tka-topbar-inner">
+            <button type="button" class="tka-main-back-btn" onclick="taskoraExitChallengeToMain()" title="Return to Main Taskora Screen">
+              <i class="fa-solid fa-arrow-left"></i>
+              <span>Back to Taskora</span>
+            </button>
+            <div class="tka-brand-pill">
+              <i class="fa-solid fa-bolt"></i>
+              <span>TASKORA · FOCUS ARENA</span>
+            </div>
+            <div class="tka-wallet-pill tka-tabular" title="Your Taskora Points">
+              <i class="fa-solid fa-coins" style="color:var(--tka-gold-text);"></i>
+              <span id="tkaTopbarPoints">0 PTS</span>
+            </div>
+          </div>
+        </header>
+        <main id="tkaFullArenaBody" class="tka-arena-body"></main>
+      `;
+      document.body.appendChild(full);
+    }
 
     if (!$("tkaMatchOverlay")) {
       const ov = document.createElement("div");
@@ -1647,12 +1847,18 @@ import {
       timerScreen.innerHTML = `
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-            <button type="button" class="tka-back-btn" onclick="taskoraCloseBattleTimer()">
-              <i class="fa-solid fa-chevron-left"></i> LOBBY
-            </button>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="tka-back-btn" onclick="taskoraExitChallengeToMain()" title="Back to Main Taskora">
+                <i class="fa-solid fa-house"></i> TASKORA
+              </button>
+              <span style="color:var(--tka-border);">|</span>
+              <button type="button" class="tka-back-btn" onclick="taskoraCloseBattleTimer()">
+                <i class="fa-solid fa-chevron-left"></i> LOBBY
+              </button>
+            </div>
             <div style="display:flex;align-items:center;gap:6px;min-width:0;">
               <span style="width:8px;height:8px;border-radius:50%;background:#22f59e;box-shadow:0 0 10px #22f59e;flex-shrink:0;"></span>
-              <span id="battleTimerTitle" style="font-size:11px;font-weight:900;letter-spacing:0.14em;text-transform:uppercase;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">FOCUS BATTLE</span>
+              <span id="battleTimerTitle" style="font-size:11px;font-weight:900;letter-spacing:0.14em;text-transform:uppercase;color:var(--tka-text-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">FOCUS BATTLE</span>
             </div>
             <button type="button" onclick="taskoraLeaveBattleFromTimer()" style="background:transparent;border:none;color:#fb7185;font-size:11px;font-weight:800;letter-spacing:0.08em;cursor:pointer;padding:6px 4px;flex-shrink:0;">
               FORFEIT
@@ -1660,20 +1866,20 @@ import {
           </div>
 
           <div style="text-align:center;margin-bottom:12px;">
-            <div id="battleModeHeaderBadge" style="display:inline-block;font-size:10px;font-weight:900;letter-spacing:0.14em;padding:3px 10px;border-radius:999px;background:rgba(34,245,158,0.14);color:#6ee7b7;margin-bottom:4px;">MODE 1 · POMODORO FOCUS</div>
-            <div id="battleTimerGoal" style="font-size:11px;color:#94a3b8;">25m Focus · 5m Break · 15m Break after 4 sessions</div>
+            <div id="battleModeHeaderBadge" style="display:inline-block;font-size:10px;font-weight:900;letter-spacing:0.14em;padding:3px 10px;border-radius:999px;background:var(--tka-emerald-soft);color:var(--tka-emerald-text);margin-bottom:4px;">MODE 1 · POMODORO FOCUS</div>
+            <div id="battleTimerGoal" style="font-size:11px;color:var(--tka-muted);">25m Focus · 5m Break · 15m Break after 4 sessions</div>
           </div>
 
           <div class="tka-subcard" style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
             <div style="display:flex;align-items:center;gap:10px;min-width:0;">
               <div class="tka-avatar sm"><span id="battleMyAvatar">YO</span></div>
               <div style="min-width:0;">
-                <div id="battleMyName" style="font-size:13px;font-weight:900;color:#34d399;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">YOU</div>
-                <div id="battleMyProgressLabel" class="tka-tabular" style="font-size:11px;color:#cbd5e1;">00:00 focused</div>
+                <div id="battleMyName" style="font-size:13px;font-weight:900;color:var(--tka-emerald-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">YOU</div>
+                <div id="battleMyProgressLabel" class="tka-tabular" style="font-size:11px;color:var(--tka-text-soft);">00:00 focused</div>
               </div>
             </div>
 
-            <div style="font-size:13px;font-weight:900;font-style:italic;color:#64748b;">VS</div>
+            <div style="font-size:13px;font-weight:900;font-style:italic;color:var(--tka-muted);">VS</div>
 
             <div style="display:flex;align-items:center;gap:10px;min-width:0;text-align:right;">
               <div style="min-width:0;">
@@ -1688,8 +1894,8 @@ import {
 
           <div style="margin-bottom:10px;">
             <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:800;margin-bottom:5px;">
-              <span style="color:#94a3b8;">YOUR FOCUS PROGRESS</span>
-              <span id="battleMyProgressText" class="tka-tabular" style="color:#22f59e;">0%</span>
+              <span style="color:var(--tka-muted);">YOUR FOCUS PROGRESS</span>
+              <span id="battleMyProgressText" class="tka-tabular" style="color:var(--tka-emerald-text);">0%</span>
             </div>
             <div class="tka-prog-track">
               <div id="battleMyProgress" class="tka-prog-fill" style="width:0%"></div>
@@ -1710,8 +1916,8 @@ import {
                     <stop offset="100%" stop-color="#a78bfa" />
                   </linearGradient>
                 </defs>
-                <circle cx="55" cy="55" r="51" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1.2" />
-                <circle cx="55" cy="55" r="45" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="6.5" />
+                <circle cx="55" cy="55" r="51" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="1.2" />
+                <circle cx="55" cy="55" r="45" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="6.5" />
                 <circle
                   id="battleTimerRingProgress"
                   cx="55"
@@ -1725,9 +1931,9 @@ import {
                 />
               </svg>
               <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;">
-                <div id="battleTimerClock" class="tka-tabular" style="font-size:32px;font-weight:900;color:#fff;letter-spacing:-0.02em;line-height:1;">25:00</div>
-                <div id="battlePomodoroPhase" style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:#34d399;margin-top:5px;">POMODORO FOCUS</div>
-                <div id="battlePomodoroSession" style="font-size:10px;color:#94a3b8;margin-top:2px;">Session 1 / 4</div>
+                <div id="battleTimerClock" class="tka-tabular" style="font-size:32px;font-weight:900;color:var(--tka-text);letter-spacing:-0.02em;line-height:1;">25:00</div>
+                <div id="battlePomodoroPhase" style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:var(--tka-emerald-text);margin-top:5px;">POMODORO FOCUS</div>
+                <div id="battlePomodoroSession" style="font-size:10px;color:var(--tka-muted);margin-top:2px;">Session 1 / 4</div>
               </div>
             </div>
           </div>
@@ -1746,22 +1952,22 @@ import {
 
           <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
 
-          <div id="battlePomodoroHint" style="text-align:center;font-size:11px;color:#94a3b8;margin-bottom:10px;line-height:1.4;">
+          <div id="battlePomodoroHint" style="text-align:center;font-size:11px;color:var(--tka-muted);margin-bottom:10px;line-height:1.4;">
             25m focus · 5m short break · 15m long break after 4 sessions. Break time does not count.
           </div>
 
           <div class="tka-subcard tka-timer-hud">
             <div style="min-width:0;">
-              <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:#64748b;">DEADLINE</div>
-              <div id="battleTimerDeadline" class="tka-tabular" style="font-size:12px;font-weight:900;color:#e2e8f0;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">--:--</div>
+              <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:var(--tka-muted);">DEADLINE</div>
+              <div id="battleTimerDeadline" class="tka-tabular" style="font-size:12px;font-weight:900;color:var(--tka-text);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">--:--</div>
             </div>
             <div style="text-align:center;min-width:0;">
-              <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:#64748b;">CYCLE</div>
-              <div id="battleEngineLabel" style="font-size:11px;font-weight:800;color:#34d399;margin-top:2px;white-space:nowrap;">25/5/15m</div>
+              <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:var(--tka-muted);">CYCLE</div>
+              <div id="battleEngineLabel" style="font-size:11px;font-weight:800;color:var(--tka-emerald-text);margin-top:2px;white-space:nowrap;">25/5/15m</div>
             </div>
             <div style="text-align:right;min-width:0;">
-              <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:#64748b;">PRIZE POOL</div>
-              <div class="tka-tabular" style="font-size:12px;font-weight:900;color:#facc15;margin-top:2px;white-space:nowrap;"><span id="battleTimerStake">0</span> PTS</div>
+              <div style="font-size:9px;font-weight:800;letter-spacing:0.12em;color:var(--tka-muted);">PRIZE POOL</div>
+              <div class="tka-tabular" style="font-size:12px;font-weight:900;color:var(--tka-gold-text);margin-top:2px;white-space:nowrap;"><span id="battleTimerStake">0</span> PTS</div>
             </div>
           </div>
         </div>
@@ -1782,15 +1988,18 @@ import {
           <div id="battleResultTitle" style="font-size:28px;font-weight:900;margin-top:4px;letter-spacing:-0.01em;color:#22f59e;">VICTORY!</div>
           <div id="battleResultIcon" style="margin:12px 0;"></div>
           <div id="battlePrizeAmount" class="tka-tabular" style="font-size:30px;font-weight:900;color:#22f59e;">+0 PTS</div>
-          <p id="battleResultText" style="font-size:12px;color:#cbd5e1;margin:6px 0 12px;line-height:1.45;"></p>
+          <p id="battleResultText" style="font-size:12px;color:var(--tka-text-soft);margin:6px 0 12px;line-height:1.45;"></p>
           <div id="battleResultComparison" style="text-align:left;margin-bottom:14px;"></div>
-          <p id="battlePrizeStatus" style="font-size:11px;color:#94a3b8;margin:0 0 14px;"></p>
+          <p id="battlePrizeStatus" style="font-size:11px;color:var(--tka-muted);margin:0 0 14px;"></p>
           <div style="display:flex;flex-direction:column;gap:9px;">
             <button id="battleClaimButton" type="button" class="tka-btn tka-btn-emerald" style="width:100%;" onclick="taskoraClaimPrize()">
               CLAIM PRIZE
             </button>
-            <button type="button" class="tka-btn tka-btn-outline-coral" style="width:100%;" onclick="taskoraCloseResult()">
-              RETURN TO LOBBY
+            <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;" onclick="taskoraCloseResult()">
+              RETURN TO ARENA LOBBY
+            </button>
+            <button type="button" class="tka-btn tka-btn-outline-coral" style="width:100%;" onclick="taskoraExitChallengeToMain()">
+              <i class="fa-solid fa-arrow-left"></i> BACK TO TASKORA
             </button>
           </div>
         </div>
@@ -1805,8 +2014,8 @@ import {
           <div style="width:48px;height:48px;border-radius:14px;background:rgba(255,107,107,0.14);border:1px solid rgba(255,107,107,0.34);color:#fb7185;display:inline-flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:12px;">
             <i class="fa-solid fa-triangle-exclamation"></i>
           </div>
-          <div id="tkaConfirmTitle" style="font-size:18px;font-weight:900;color:#fff;">Cancel Challenge?</div>
-          <p id="tkaConfirmDesc" style="font-size:12px;color:#94a3b8;margin:8px 0 20px;line-height:1.5;">
+          <div id="tkaConfirmTitle" style="font-size:18px;font-weight:900;color:var(--tka-text);">Cancel Challenge?</div>
+          <p id="tkaConfirmDesc" style="font-size:12px;color:var(--tka-muted);margin:8px 0 20px;line-height:1.5;">
             Are you sure you want to leave or cancel this challenge?
           </p>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -1824,19 +2033,19 @@ import {
       pm.className = "tka-modal-backdrop hidden";
       pm.innerHTML = `
         <div class="tka-card" style="width:100%;max-width:370px;text-align:center;">
-          <div style="width:48px;height:48px;border-radius:14px;background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.34);color:#facc15;display:inline-flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:12px;">
+          <div style="width:48px;height:48px;border-radius:14px;background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.34);color:var(--tka-gold-text);display:inline-flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:12px;">
             <i class="fa-solid fa-coins"></i>
           </div>
-          <div id="chPointsTitle" style="font-size:18px;font-weight:900;color:#fff;">Not Enough Points</div>
-          <p id="chPointsMessage" style="font-size:12px;color:#94a3b8;margin:8px 0 16px;line-height:1.5;"></p>
+          <div id="chPointsTitle" style="font-size:18px;font-weight:900;color:var(--tka-text);">Not Enough Points</div>
+          <p id="chPointsMessage" style="font-size:12px;color:var(--tka-muted);margin:8px 0 16px;line-height:1.5;"></p>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px;">
             <div class="tka-subcard" style="padding:10px;">
-              <div style="font-size:10px;font-weight:800;color:#94a3b8;">YOUR POINTS</div>
-              <div id="chPointsCurrent" class="tka-tabular" style="font-size:18px;font-weight:900;color:#fff;margin-top:2px;">0</div>
+              <div style="font-size:10px;font-weight:800;color:var(--tka-muted);">YOUR POINTS</div>
+              <div id="chPointsCurrent" class="tka-tabular" style="font-size:18px;font-weight:900;color:var(--tka-text);margin-top:2px;">0</div>
             </div>
             <div class="tka-subcard" style="padding:10px;">
-              <div style="font-size:10px;font-weight:800;color:#facc15;">REQUIRED</div>
-              <div id="chPointsNeeded" class="tka-tabular" style="font-size:18px;font-weight:900;color:#fde047;margin-top:2px;">0</div>
+              <div style="font-size:10px;font-weight:800;color:var(--tka-gold-text);">REQUIRED</div>
+              <div id="chPointsNeeded" class="tka-tabular" style="font-size:18px;font-weight:900;color:var(--tka-gold-text);margin-top:2px;">0</div>
             </div>
           </div>
           <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;" onclick="taskoraClosePointsModal()">CLOSE</button>
@@ -1852,8 +2061,8 @@ import {
       nm.innerHTML = `
         <div class="tka-card" style="width:100%;max-width:360px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-            <div style="font-size:16px;font-weight:900;color:#fff;">EDIT FIGHTER NAME</div>
-            <button type="button" onclick="taskoraCloseNameEdit()" style="background:transparent;border:none;color:#94a3b8;font-size:16px;cursor:pointer;">
+            <div style="font-size:16px;font-weight:900;color:var(--tka-text);">EDIT FIGHTER NAME</div>
+            <button type="button" onclick="taskoraCloseNameEdit()" style="background:transparent;border:none;color:var(--tka-muted);font-size:16px;cursor:pointer;">
               <i class="fa-solid fa-xmark"></i>
             </button>
           </div>
@@ -1914,6 +2123,7 @@ import {
             ch.status === "active" &&
             (previousStatus === "ready" || previousStatus === "open" || autoOpenTimerCode === code)
           ) {
+            isChallengeOpen = true;
             activeCode = code;
             currentView = "match";
             autoOpenTimerCode = "";
@@ -2260,12 +2470,12 @@ import {
   }
 
   /* ==========================================================================
-     SCREEN RENDERERS
+     FULL-SCREEN SCREEN RENDERERS
      ========================================================================== */
 
   function renderLoadingView() {
     return `
-      <div class="tka-card tka-boot-wrap" style="max-width:440px;margin:0 auto;">
+      <div class="tka-card tka-boot-wrap" style="max-width:440px;width:100%;margin:auto;">
         <div class="tka-boot-orb">
           <div class="tka-boot-ring-outer"></div>
           <div class="tka-boot-ring-inner"></div>
@@ -2282,12 +2492,12 @@ import {
   }
 
   function renderRegistrationView() {
-    const initialVal = esc($("challengePlayerName")?.value || "");
+    const initialVal = esc($("challengePlayerName")?.value || state()?.profile?.name || "");
     return `
-      <div class="tka-card" style="max-width:440px;margin:0 auto;text-align:center;">
+      <div class="tka-card" style="max-width:440px;width:100%;margin:auto;text-align:center;">
         <div class="tka-eyebrow">TASKORA ARENA</div>
         <h2 class="tka-title">FOCUS BATTLE 2.0</h2>
-        <p class="tka-subtitle" style="margin-bottom:18px;">Create your Fighter Profile to enter 1v1 Focus Battles</p>
+        <p class="tka-subtitle" style="margin-bottom:18px;">Create your Fighter Profile inside Taskora to enter 1v1 Focus Battles</p>
         <div style="text-align:left;margin-bottom:14px;">
           <label class="tka-label" for="tkaRegNameInput">FIGHTER NAME</label>
           <input
@@ -2300,9 +2510,9 @@ import {
           />
         </div>
         <button id="tkaRegSaveBtn" type="button" class="tka-btn tka-btn-emerald" style="width:100%;" onclick="taskoraRegisterPlayer()">
-          <i class="fa-solid fa-shield-halved"></i> SAVE NAME &amp; CREATE PLAYER ID
+          <i class="fa-solid fa-shield-halved"></i> SAVE NAME &amp; ENTER ARENA
         </button>
-        <div id="chRegistrationMessage" style="font-size:11px;color:#fde047;margin-top:10px;min-height:16px;" role="status" aria-live="polite"></div>
+        <div id="chRegistrationMessage" style="font-size:11px;color:var(--tka-gold-text);margin-top:10px;min-height:16px;" role="status" aria-live="polite"></div>
       </div>
     `;
   }
@@ -2325,7 +2535,7 @@ import {
         <div style="text-align:center;margin-bottom:18px;">
           <div class="tka-eyebrow">TASKORA ARENA · BATTLE LOBBY</div>
           <h2 class="tka-title">FOCUS BATTLE 2.0</h2>
-          <p class="tka-subtitle">Pomodoro Timer Duels &amp; Mini-Task Sprint Battles</p>
+          <p class="tka-subtitle">Pomodoro Timer Duels &amp; Taskora Mini-Task Sprint Battles</p>
         </div>
 
         <div class="tka-subcard" style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
@@ -2333,19 +2543,19 @@ import {
             ${avatarHTML(displayName, "", "")}
             <div style="min-width:0;">
               <div style="display:flex;align-items:center;gap:6px;">
-                <span style="font-size:15px;font-weight:900;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(displayName)}</span>
-                <button type="button" onclick="taskoraEditPlayerName()" title="Edit Fighter Name" style="background:transparent;border:none;color:#94a3b8;cursor:pointer;padding:4px;">
+                <span style="font-size:15px;font-weight:900;color:var(--tka-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(displayName)}</span>
+                <button type="button" onclick="taskoraEditPlayerName()" title="Edit Fighter Name" style="background:transparent;border:none;color:var(--tka-muted);cursor:pointer;padding:4px;">
                   <i class="fa-solid fa-pen-to-square" style="font-size:12px;"></i>
                 </button>
               </div>
-              <div style="font-size:11px;font-family:ui-monospace,monospace;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pid)}</div>
+              <div style="font-size:11px;font-family:ui-monospace,monospace;color:var(--tka-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pid)}</div>
             </div>
           </div>
           <div style="text-align:right;flex-shrink:0;">
-            <div style="font-size:10px;font-weight:800;letter-spacing:0.14em;color:#94a3b8;">POINTS</div>
+            <div style="font-size:10px;font-weight:800;letter-spacing:0.14em;color:var(--tka-muted);">TASKORA WALLET</div>
             <div class="tka-tabular" style="display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:2px;">
-              <span style="font-size:20px;font-weight:900;color:#fff;">${points().toLocaleString()}</span>
-              <i class="fa-solid fa-coins" style="color:#facc15;font-size:14px;"></i>
+              <span style="font-size:20px;font-weight:900;color:var(--tka-text);">${points().toLocaleString()}</span>
+              <i class="fa-solid fa-coins" style="color:var(--tka-gold-text);font-size:14px;"></i>
             </div>
           </div>
         </div>
@@ -2357,8 +2567,8 @@ import {
             <div style="display:flex;align-items:center;gap:10px;min-width:0;">
               <span class="tka-outcome-badge tka-outcome-win" style="width:36px;height:36px;">${miniTrophySVG(20)}</span>
               <div style="min-width:0;">
-                <div style="font-size:12px;font-weight:900;color:#fde047;">VICTORY REWARD READY!</div>
-                <div style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(unclaimedWins[0][1].title || "Focus Battle")} · +${Number(unclaimedWins[0][1].stake || 0) * 2} PTS</div>
+                <div style="font-size:12px;font-weight:900;color:var(--tka-gold-text);">VICTORY REWARD READY!</div>
+                <div style="font-size:11px;color:var(--tka-text-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(unclaimedWins[0][1].title || "Focus Battle")} · +${Number(unclaimedWins[0][1].stake || 0) * 2} PTS</div>
               </div>
             </div>
             <button type="button" class="tka-btn tka-btn-emerald" style="min-height:36px;padding:8px 14px;font-size:11px;" onclick="taskoraOpenBet('${escJsAttr(unclaimedWins[0][0])}')">
@@ -2381,8 +2591,8 @@ import {
         <div class="tka-grid-2">
           <div style="display:flex;flex-direction:column;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding:0 2px;">
-              <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:#cbd5e1;">YOUR ACTIVE MATCHES</span>
-              <span style="font-size:11px;font-weight:800;color:#34d399;">${mine.length} active</span>
+              <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:var(--tka-text-soft);">YOUR ACTIVE MATCHES</span>
+              <span style="font-size:11px;font-weight:800;color:var(--tka-emerald-text);">${mine.length} active</span>
             </div>
             <div style="display:flex;flex-direction:column;gap:9px;flex:1;">
               ${
@@ -2393,33 +2603,33 @@ import {
                         const isLive = ch.status === "active";
                         const isMini = getBattleMode(ch) === "minitasks";
                         const badgeBg = isLive
-                          ? "rgba(34,245,158,0.16);color:#6ee7b7;"
-                          : "rgba(250,204,21,0.15);color:#fde047;";
+                          ? "var(--tka-emerald-soft);color:var(--tka-emerald-text);"
+                          : "rgba(250,204,21,0.15);color:var(--tka-gold-text);";
                         return `
                           <button type="button" onclick="taskoraOpenBet('${escJsAttr(code)}')" class="tka-subcard" style="width:100%;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;transition:border-color 0.16s;">
                             <div style="display:flex;align-items:center;gap:10px;min-width:0;">
                               ${avatarHTML(opp ? opp.name : ch.title, isLive ? "" : "amber", "sm")}
                               <div style="min-width:0;">
                                 <div style="display:flex;align-items:center;gap:6px;">
-                                  <span style="font-size:13px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</span>
+                                  <span style="font-size:13px;font-weight:800;color:var(--tka-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</span>
                                 </div>
-                                <div style="font-size:11px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                  <span style="color:${isMini ? "#c4b5fd" : "#34d399"};font-weight:800;">${isMini ? "TASKS" : "POMODORO"}</span>
-                                  <span style="color:#facc15;font-weight:700;">${Number(ch.stake || 0) * 2} pts</span>
+                                <div style="font-size:11px;color:var(--tka-muted);margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                  <span style="color:${isMini ? "var(--tka-accent-text)" : "var(--tka-emerald-text)"};font-weight:800;">${isMini ? "TASKS" : "POMODORO"}</span>
+                                  <span style="color:var(--tka-gold-text);font-weight:700;">${Number(ch.stake || 0) * 2} pts</span>
                                   <span>· ${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
                                   <span style="font-size:9px;font-weight:900;padding:2px 6px;border-radius:6px;text-transform:uppercase;background:${badgeBg}">${esc(ch.status || "open")}</span>
                                 </div>
                               </div>
                             </div>
-                            <i class="fa-solid fa-chevron-right" style="font-size:11px;color:#64748b;"></i>
+                            <i class="fa-solid fa-chevron-right" style="font-size:11px;color:var(--tka-muted);"></i>
                           </button>
                         `;
                       })
                       .join("")
                   : `
                     <div class="tka-subcard" style="padding:22px 14px;text-align:center;">
-                      <div style="font-size:12px;color:#94a3b8;">No active matches yet.</div>
-                      <button type="button" onclick="taskoraSetArenaView('create')" style="margin-top:8px;background:transparent;border:none;color:#34d399;font-size:12px;font-weight:800;cursor:pointer;">
+                      <div style="font-size:12px;color:var(--tka-muted);">No active matches yet.</div>
+                      <button type="button" onclick="taskoraSetArenaView('create')" style="margin-top:8px;background:transparent;border:none;color:var(--tka-emerald-text);font-size:12px;font-weight:800;cursor:pointer;">
                         Create a battle or join an invite code →
                       </button>
                     </div>
@@ -2430,22 +2640,22 @@ import {
 
           <div style="display:flex;flex-direction:column;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding:0 2px;">
-              <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:#cbd5e1;">YOUR RECORD</span>
-              <span style="font-size:11px;color:#64748b;font-weight:700;">${history.length} matches</span>
+              <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:var(--tka-text-soft);">YOUR RECORD</span>
+              <span style="font-size:11px;color:var(--tka-muted);font-weight:700;">${history.length} matches</span>
             </div>
             <div class="tka-subcard" style="padding:14px;flex:1;display:flex;flex-direction:column;">
-              <div style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.07);">
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding-bottom:12px;border-bottom:1px solid var(--tka-border);">
                 <div>
-                  <div style="font-size:11px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniTrophySVG(14)}<span>Won</span></div>
-                  <div class="tka-tabular" style="font-size:22px;font-weight:900;color:#22f59e;margin-top:2px;">${wins}</div>
+                  <div style="font-size:11px;color:var(--tka-muted);font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniTrophySVG(14)}<span>Won</span></div>
+                  <div class="tka-tabular" style="font-size:22px;font-weight:900;color:var(--tka-emerald-text);margin-top:2px;">${wins}</div>
                 </div>
-                <div style="border-left:1px solid rgba(255,255,255,0.07);border-right:1px solid rgba(255,255,255,0.07);">
-                  <div style="font-size:11px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniSwordsSVG(14)}<span>Lost</span></div>
+                <div style="border-left:1px solid var(--tka-border);border-right:1px solid var(--tka-border);">
+                  <div style="font-size:11px;color:var(--tka-muted);font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniSwordsSVG(14)}<span>Lost</span></div>
                   <div class="tka-tabular" style="font-size:22px;font-weight:900;color:#ff6b6b;margin-top:2px;">${losses}</div>
                 </div>
                 <div>
-                  <div style="font-size:11px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniClockSVG(14)}<span>Draw/End</span></div>
-                  <div class="tka-tabular" style="font-size:22px;font-weight:900;color:#fbbf24;margin-top:2px;">${drawsOrExp}</div>
+                  <div style="font-size:11px;color:var(--tka-muted);font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniClockSVG(14)}<span>Draw/End</span></div>
+                  <div class="tka-tabular" style="font-size:22px;font-weight:900;color:var(--tka-gold-text);margin-top:2px;">${drawsOrExp}</div>
                 </div>
               </div>
 
@@ -2467,34 +2677,34 @@ import {
                             ? "CANCELLED"
                             : "EXPIRED";
                           const outcomeColor = isWin
-                            ? "#22f59e"
+                            ? "var(--tka-emerald-text)"
                             : isLoss
                             ? "#ff6b6b"
                             : isDraw
-                            ? "#38bdf8"
-                            : "#94a3b8";
+                            ? "#0284c7"
+                            : "var(--tka-muted)";
                           const badgeCls = isWin ? "tka-outcome-win" : isLoss ? "tka-outcome-loss" : "tka-outcome-exp";
                           const badgeIcon = isWin ? miniTrophySVG(15) : isLoss ? miniSwordsSVG(15) : miniClockSVG(15);
                           const isOpen = expandedHistoryCode === code;
                           const opp = Object.values(h.members || {}).find((m) => m.uid !== uid);
                           const myRes = h.results?.[uid];
                           return `
-                            <div style="border-radius:11px;background:#0b111e;border:1px solid rgba(255,255,255,0.06);overflow:hidden;">
+                            <div style="border-radius:11px;background:var(--tka-input-bg);border:1px solid var(--tka-border);overflow:hidden;">
                               <button type="button" onclick="taskoraToggleHistoryRow('${escJsAttr(code)}')" style="width:100%;padding:8px 10px;background:transparent;border:none;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left;">
                                 <span style="display:flex;align-items:center;gap:8px;min-width:0;">
                                   <span class="tka-outcome-badge ${badgeCls}">${badgeIcon}</span>
-                                  <span style="font-size:12px;font-weight:700;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.title || code)}</span>
+                                  <span style="font-size:12px;font-weight:700;color:var(--tka-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.title || code)}</span>
                                 </span>
                                 <span style="display:flex;align-items:center;gap:7px;flex-shrink:0;">
                                   <span style="font-size:10px;font-weight:900;color:${outcomeColor};">${outcomeLabel}</span>
-                                  <i class="fa-solid fa-chevron-down" style="font-size:9px;color:#64748b;transform:${isOpen ? "rotate(180deg)" : "none"};transition:transform 0.16s;"></i>
+                                  <i class="fa-solid fa-chevron-down" style="font-size:9px;color:var(--tka-muted);transform:${isOpen ? "rotate(180deg)" : "none"};transition:transform 0.16s;"></i>
                                 </span>
                               </button>
                               ${
                                 isOpen
                                   ? `
-                                <div style="padding:7px 11px 9px;border-top:1px solid rgba(255,255,255,0.05);font-size:11px;color:#94a3b8;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                                  <span>${isWin ? "Victory" : isLoss ? "Defeat" : isDraw ? "Draw" : "Ended"} vs <strong style="color:#e2e8f0;">${esc(opp?.name || "Rival")}</strong> · ${
+                                <div style="padding:7px 11px 9px;border-top:1px solid var(--tka-border);font-size:11px;color:var(--tka-muted);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                                  <span>${isWin ? "Victory" : isLoss ? "Defeat" : isDraw ? "Draw" : "Ended"} vs <strong style="color:var(--tka-text);">${esc(opp?.name || "Rival")}</strong> · ${
                                       getBattleMode(h) === "minitasks" && myRes
                                         ? `${myRes.completedMiniTasksCount} tasks (${myRes.miniTaskScore} pts)`
                                         : fmtMinutesLabel(h.goalMinutes || 0)
@@ -2508,7 +2718,7 @@ import {
                           `;
                         })
                         .join("")
-                    : `<div style="font-size:11px;color:#64748b;text-align:center;padding:12px 0;">No completed matches yet.</div>`
+                    : `<div style="font-size:11px;color:var(--tka-muted);text-align:center;padding:12px 0;">No completed matches yet.</div>`
                 }
               </div>
 
@@ -2543,12 +2753,12 @@ import {
     const deadlineTotalMin = getCreateDeadlineMinutes();
 
     return `
-      <div class="tka-card" style="max-width:500px;margin:0 auto;">
+      <div class="tka-card" style="max-width:520px;width:100%;margin:0 auto;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
           <button type="button" class="tka-back-btn" onclick="taskoraSetArenaView('lobby')">
-            <i class="fa-solid fa-chevron-left"></i> LOBBY
+            <i class="fa-solid fa-chevron-left"></i> ARENA LOBBY
           </button>
-          <span style="font-size:10px;font-weight:900;letter-spacing:0.18em;color:#facc15;background:rgba(250,204,21,0.12);border:1px solid rgba(250,204,21,0.28);padding:4px 10px;border-radius:999px;">CHOOSE MODE</span>
+          <span style="font-size:10px;font-weight:900;letter-spacing:0.18em;color:var(--tka-gold-text);background:rgba(250,204,21,0.12);border:1px solid rgba(250,204,21,0.28);padding:4px 10px;border-radius:999px;">CHOOSE MODE</span>
         </div>
 
         <h2 class="tka-title" style="text-align:center;margin-bottom:16px;">CREATE BATTLE</h2>
@@ -2560,13 +2770,13 @@ import {
             onclick="taskoraSetCreateMode('timer')"
           >
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-              <div style="width:34px;height:34px;border-radius:10px;background:rgba(34,245,158,0.16);color:#22f59e;display:flex;align-items:center;justify-content:center;font-size:15px;">
+              <div style="width:34px;height:34px;border-radius:10px;background:var(--tka-emerald-soft);color:var(--tka-emerald-text);display:flex;align-items:center;justify-content:center;font-size:15px;">
                 <i class="fa-solid fa-stopwatch"></i>
               </div>
-              <span style="font-size:9px;font-weight:900;letter-spacing:0.12em;color:${!isMini ? "#22f59e" : "#64748b"};">MODE 1</span>
+              <span style="font-size:9px;font-weight:900;letter-spacing:0.12em;color:${!isMini ? "var(--tka-emerald-text)" : "var(--tka-muted)"};">MODE 1</span>
             </div>
-            <div style="font-size:13px;font-weight:900;color:#fff;line-height:1.25;">FOCUS TIMER BATTLE</div>
-            <p style="font-size:11px;color:#94a3b8;margin:5px 0 0;line-height:1.4;">
+            <div style="font-size:13px;font-weight:900;color:var(--tka-text);line-height:1.25;">FOCUS TIMER BATTLE</div>
+            <p style="font-size:11px;color:var(--tka-muted);margin:5px 0 0;line-height:1.4;">
               Pomodoro cycle (25m focus, 5m break, 15m break after 4 sessions). Valid focus time decides the winner.
             </p>
           </button>
@@ -2577,14 +2787,14 @@ import {
             onclick="taskoraSetCreateMode('minitasks')"
           >
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-              <div style="width:34px;height:34px;border-radius:10px;background:rgba(167,139,250,0.18);color:#c4b5fd;display:flex;align-items:center;justify-content:center;font-size:15px;">
+              <div style="width:34px;height:34px;border-radius:10px;background:rgba(167,139,250,0.18);color:var(--tka-accent-text);display:flex;align-items:center;justify-content:center;font-size:15px;">
                 <i class="fa-solid fa-list-check"></i>
               </div>
-              <span style="font-size:9px;font-weight:900;letter-spacing:0.12em;color:${isMini ? "#c4b5fd" : "#64748b"};">MODE 2</span>
+              <span style="font-size:9px;font-weight:900;letter-spacing:0.12em;color:${isMini ? "var(--tka-accent-text)" : "var(--tka-muted)"};">MODE 2</span>
             </div>
-            <div style="font-size:13px;font-weight:900;color:#fff;line-height:1.25;">TIMER + MINI-TASKS</div>
-            <p style="font-size:11px;color:#94a3b8;margin:5px 0 0;line-height:1.4;">
-              Pomodoro timer (25m/5m/15m) + available due mini-tasks (+10 pts each). Most mini-tasks wins!
+            <div style="font-size:13px;font-weight:900;color:var(--tka-text);line-height:1.25;">TIMER + MINI-TASKS</div>
+            <p style="font-size:11px;color:var(--tka-muted);margin:5px 0 0;line-height:1.4;">
+              Pomodoro timer (25m/5m/15m) + your Taskora due mini-tasks (+10 pts each). Most mini-tasks wins!
             </p>
           </button>
         </div>
@@ -2607,7 +2817,7 @@ import {
         <div style="margin-bottom:15px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
             <label class="tka-label" for="tkaCreateGoalInput" style="margin:0;">FOCUS TIMER DURATION</label>
-            <span id="tkaGoalBadge" class="tka-tabular" style="font-size:12px;font-weight:900;color:#22f59e;">${fmtMinutesLabel(goalTotalMin)}</span>
+            <span id="tkaGoalBadge" class="tka-tabular" style="font-size:12px;font-weight:900;color:var(--tka-emerald-text);">${fmtMinutesLabel(goalTotalMin)}</span>
           </div>
           <div class="tka-field-row">
             <input
@@ -2640,7 +2850,7 @@ import {
         <div style="margin-bottom:15px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
             <label class="tka-label" for="tkaCreateStakeInput" style="margin:0;">STAKE POINTS</label>
-            <span style="font-size:11px;color:#94a3b8;">Winner Pool: <strong id="tkaPrizeBadge" class="tka-tabular" style="color:#facc15;">${createForm.stake * 2} pts</strong></span>
+            <span style="font-size:11px;color:var(--tka-muted);">Winner Pool: <strong id="tkaPrizeBadge" class="tka-tabular" style="color:var(--tka-gold-text);">${createForm.stake * 2} pts</strong></span>
           </div>
           <input
             id="tkaCreateStakeInput"
@@ -2671,7 +2881,7 @@ import {
         <div style="margin-bottom:18px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
             <label class="tka-label" for="tkaCreateDeadlineInput" style="margin:0;">BATTLE DEADLINE</label>
-            <span id="tkaDeadlineBadge" class="tka-tabular" style="font-size:12px;font-weight:900;color:#cbd5e1;">${fmtMinutesLabel(deadlineTotalMin)}</span>
+            <span id="tkaDeadlineBadge" class="tka-tabular" style="font-size:12px;font-weight:900;color:var(--tka-text-soft);">${fmtMinutesLabel(deadlineTotalMin)}</span>
           </div>
           <div class="tka-field-row">
             <input
@@ -2705,9 +2915,9 @@ import {
           <i class="fa-solid fa-fire"></i> GENERATE ${isMini ? "MINI-TASK" : "POMODORO"} BATTLE
         </button>
 
-        <div style="margin-top:12px;text-align:center;font-size:12px;color:#94a3b8;display:flex;align-items:center;justify-content:center;gap:6px;">
-          <i class="fa-solid fa-coins" style="color:#facc15;font-size:11px;"></i>
-          <span>Available user points: <strong class="tka-tabular" style="color:#fde047;">${points().toLocaleString()} pts</strong></span>
+        <div style="margin-top:12px;text-align:center;font-size:12px;color:var(--tka-muted);display:flex;align-items:center;justify-content:center;gap:6px;">
+          <i class="fa-solid fa-coins" style="color:var(--tka-gold-text);font-size:11px;"></i>
+          <span>Available Taskora points: <strong class="tka-tabular" style="color:var(--tka-gold-text);">${points().toLocaleString()} pts</strong></span>
         </div>
       </div>
     `;
@@ -2723,18 +2933,18 @@ import {
       <div class="tka-card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
           <button type="button" class="tka-back-btn" onclick="taskoraSetArenaView('lobby')">
-            <i class="fa-solid fa-chevron-left"></i> LOBBY
+            <i class="fa-solid fa-chevron-left"></i> ARENA LOBBY
           </button>
           <div style="display:flex;align-items:center;gap:6px;">
-            <div style="display:inline-flex;background:#0b111e;border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:3px;">
-              <button type="button" onclick="taskoraSetFindLayout('grid')" style="border:none;border-radius:7px;padding:5px 9px;font-size:11px;font-weight:800;cursor:pointer;background:${isGrid ? "rgba(34,245,158,0.18)" : "transparent"};color:${isGrid ? "#6ee7b7" : "#94a3b8"};">
+            <div style="display:inline-flex;background:var(--tka-input-bg);border:1px solid var(--tka-border);border-radius:10px;padding:3px;">
+              <button type="button" onclick="taskoraSetFindLayout('grid')" style="border:none;border-radius:7px;padding:5px 9px;font-size:11px;font-weight:800;cursor:pointer;background:${isGrid ? "var(--tka-emerald-soft)" : "transparent"};color:${isGrid ? "var(--tka-emerald-text)" : "var(--tka-muted)"};">
                 <i class="fa-solid fa-grip"></i> Grid
               </button>
-              <button type="button" onclick="taskoraSetFindLayout('list')" style="border:none;border-radius:7px;padding:5px 9px;font-size:11px;font-weight:800;cursor:pointer;background:${!isGrid ? "rgba(34,245,158,0.18)" : "transparent"};color:${!isGrid ? "#6ee7b7" : "#94a3b8"};">
+              <button type="button" onclick="taskoraSetFindLayout('list')" style="border:none;border-radius:7px;padding:5px 9px;font-size:11px;font-weight:800;cursor:pointer;background:${!isGrid ? "var(--tka-emerald-soft)" : "transparent"};color:${!isGrid ? "var(--tka-emerald-text)" : "var(--tka-muted)"};">
                 <i class="fa-solid fa-list"></i> List
               </button>
             </div>
-            <button type="button" onclick="taskoraToggleDiagnostics()" title="Firebase Diagnostics" style="width:32px;height:32px;border-radius:10px;background:#0b111e;border:1px solid rgba(255,255,255,0.1);color:#94a3b8;cursor:pointer;">
+            <button type="button" onclick="taskoraToggleDiagnostics()" title="Firebase Diagnostics" style="width:32px;height:32px;border-radius:10px;background:var(--tka-input-bg);border:1px solid var(--tka-border);color:var(--tka-muted);cursor:pointer;">
               <i class="fa-solid fa-gear"></i>
             </button>
           </div>
@@ -2742,12 +2952,12 @@ import {
 
         <div style="text-align:center;margin-bottom:16px;">
           <h2 class="tka-title">${isGrid ? "AVAILABLE BATTLES" : "FIND A BATTLE"}</h2>
-          <p class="tka-subtitle">Public matchmaking · Join live open challenges</p>
+          <p class="tka-subtitle">Public matchmaking · Join live open Taskora challenges</p>
         </div>
 
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
-          <div style="flex:1;min-width:200px;display:flex;align-items:center;gap:6px;background:#0b111e;border:1px solid rgba(255,255,255,0.11);border-radius:12px;padding:4px 6px 4px 12px;">
-            <i class="fa-solid fa-key" style="color:#64748b;font-size:12px;"></i>
+          <div style="flex:1;min-width:200px;display:flex;align-items:center;gap:6px;background:var(--tka-input-bg);border:1px solid var(--tka-border);border-radius:12px;padding:4px 6px 4px 12px;">
+            <i class="fa-solid fa-key" style="color:var(--tka-muted);font-size:12px;"></i>
             <input
               id="tkaQuickCodeInput"
               type="text"
@@ -2755,13 +2965,13 @@ import {
               value="${esc(joinInputCode)}"
               oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6)"
               placeholder="ENTER INVITE CODE"
-              style="flex:1;background:transparent;border:none;color:#fff;font-family:ui-monospace,monospace;font-size:13px;font-weight:800;letter-spacing:0.16em;outline:none;padding:8px 0;"
+              style="flex:1;background:transparent;border:none;color:var(--tka-text);font-family:ui-monospace,monospace;font-size:13px;font-weight:800;letter-spacing:0.16em;outline:none;padding:8px 0;"
             />
             <button type="button" onclick="taskoraOpenJoinCode(document.getElementById('tkaQuickCodeInput').value)" class="tka-btn tka-btn-emerald" style="min-height:34px;padding:6px 12px;font-size:11px;">
               GO
             </button>
           </div>
-          <button type="button" onclick="taskoraRefreshPublicChallenges()" class="tka-btn" style="background:rgba(34,245,158,0.1);border:1px solid rgba(34,245,158,0.42);color:#6ee7b7;">
+          <button type="button" onclick="taskoraRefreshPublicChallenges()" class="tka-btn" style="background:var(--tka-emerald-soft);border:1px solid rgba(34,245,158,0.42);color:var(--tka-emerald-text);">
             <i class="fa-solid fa-rotate"></i> Refresh Arena
           </button>
         </div>
@@ -2771,10 +2981,10 @@ import {
             ? `
           <div class="tka-subcard" style="padding:12px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-              <span style="font-size:11px;font-weight:900;color:#cbd5e1;letter-spacing:0.1em;">FIREBASE DIAGNOSTICS</span>
+              <span style="font-size:11px;font-weight:900;color:var(--tka-text-soft);letter-spacing:0.1em;">FIREBASE DIAGNOSTICS</span>
               <button type="button" onclick="taskoraFirebaseCheck()" class="tka-btn tka-btn-ghost" style="min-height:30px;padding:4px 10px;font-size:10px;">RUN CHECK</button>
             </div>
-            <pre id="chDiagOut" class="hidden" style="margin:0;white-space:pre-wrap;font-size:11px;color:#a7f3d0;font-family:ui-monospace,monospace;background:#080d17;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);"></pre>
+            <pre id="chDiagOut" class="hidden" style="margin:0;white-space:pre-wrap;font-size:11px;color:var(--tka-emerald-text);font-family:ui-monospace,monospace;background:var(--tka-input-bg);padding:10px;border-radius:10px;border:1px solid var(--tka-border);"></pre>
           </div>
         `
             : ""
@@ -2795,21 +3005,21 @@ import {
                         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
                           <div style="min-width:0;">
                             <span style="display:inline-block;font-size:9px;font-weight:900;letter-spacing:0.12em;padding:2px 7px;border-radius:6px;margin-bottom:4px;background:${
-                              isMini ? "rgba(167,139,250,0.16);color:#c4b5fd;" : "rgba(34,245,158,0.14);color:#6ee7b7;"
+                              isMini ? "rgba(167,139,250,0.16);color:var(--tka-accent-text);" : "var(--tka-emerald-soft);color:var(--tka-emerald-text);"
                             }">${isMini ? "MODE 2 · MINI-TASKS" : "MODE 1 · POMODORO"}</span>
-                            <div style="font-size:14px;font-weight:900;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
-                            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Host ${esc(ch.creatorName || "Taskora Player")}</div>
+                            <div style="font-size:14px;font-weight:900;color:var(--tka-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
+                            <div style="font-size:11px;color:var(--tka-muted);margin-top:2px;">Host ${esc(ch.creatorName || "Taskora Player")}</div>
                           </div>
-                          <span style="font-size:10px;font-family:ui-monospace,monospace;font-weight:800;color:#64748b;background:rgba(255,255,255,0.05);padding:3px 7px;border-radius:6px;">${esc(code)}</span>
+                          <span style="font-size:10px;font-family:ui-monospace,monospace;font-weight:800;color:var(--tka-muted);background:var(--tka-chip-bg);padding:3px 7px;border-radius:6px;">${esc(code)}</span>
                         </div>
                         <div style="margin-top:12px;display:flex;flex-direction:column;gap:5px;font-size:12px;">
                           <div style="display:flex;justify-content:space-between;">
-                            <span style="color:#94a3b8;">Focus Timer</span>
-                            <span class="tka-tabular" style="font-weight:800;color:#fff;">${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
+                            <span style="color:var(--tka-muted);">Focus Timer</span>
+                            <span class="tka-tabular" style="font-weight:800;color:var(--tka-text);">${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
                           </div>
                           <div style="display:flex;justify-content:space-between;">
-                            <span style="color:#94a3b8;">Stake</span>
-                            <span class="tka-tabular" style="font-weight:800;color:#facc15;">${Number(ch.stake || 0)} pts</span>
+                            <span style="color:var(--tka-muted);">Stake</span>
+                            <span class="tka-tabular" style="font-weight:800;color:var(--tka-gold-text);">${Number(ch.stake || 0)} pts</span>
                           </div>
                         </div>
                       </div>
@@ -2832,10 +3042,10 @@ import {
                     <div style="display:flex;align-items:center;gap:11px;min-width:0;">
                       ${avatarHTML(ch.creatorName || "Host", "rival", "sm")}
                       <div style="min-width:0;">
-                        <div style="font-size:14px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.creatorName || "Taskora Player")}</div>
-                        <div style="font-size:11px;color:#94a3b8;margin-top:2px;display:flex;gap:8px;flex-wrap:wrap;">
-                          <span style="color:${isMini ? "#c4b5fd" : "#34d399"};font-weight:800;">${isMini ? "MINI-TASKS" : "POMODORO"}</span>
-                          <span style="color:#facc15;font-weight:800;">${Number(ch.stake || 0)} pts</span>
+                        <div style="font-size:14px;font-weight:800;color:var(--tka-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.creatorName || "Taskora Player")}</div>
+                        <div style="font-size:11px;color:var(--tka-muted);margin-top:2px;display:flex;gap:8px;flex-wrap:wrap;">
+                          <span style="color:${isMini ? "var(--tka-accent-text)" : "var(--tka-emerald-text)"};font-weight:800;">${isMini ? "MINI-TASKS" : "POMODORO"}</span>
+                          <span style="color:var(--tka-gold-text);font-weight:800;">${Number(ch.stake || 0)} pts</span>
                           <span>${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
                         </div>
                       </div>
@@ -2851,8 +3061,8 @@ import {
           `
             : `
           <div class="tka-subcard" style="padding:28px 16px;text-align:center;">
-            <div style="font-size:13px;font-weight:800;color:#cbd5e1;">No open public battles right now.</div>
-            <p style="font-size:11px;color:#64748b;margin:6px 0 14px;">Enter a friend's 6-character code above or create your own duel.</p>
+            <div style="font-size:13px;font-weight:800;color:var(--tka-text-soft);">No open public battles right now.</div>
+            <p style="font-size:11px;color:var(--tka-muted);margin:6px 0 14px;">Enter a friend's 6-character code above or create your own duel.</p>
             <button type="button" class="tka-btn tka-btn-gold" onclick="taskoraSetArenaView('create')">
               CREATE BATTLE
             </button>
@@ -2871,19 +3081,19 @@ import {
     const isMini = p?.mode === "minitasks";
 
     return `
-      <div class="tka-card" style="max-width:480px;margin:0 auto;">
+      <div class="tka-card" style="max-width:500px;width:100%;margin:0 auto;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
           <button type="button" class="tka-back-btn" onclick="taskoraSetArenaView('find')">
             <i class="fa-solid fa-chevron-left"></i> AVAILABLE BATTLES
           </button>
-          <span style="font-size:11px;font-family:ui-monospace,monospace;font-weight:800;color:#34d399;">${esc(codeVal || "------")}</span>
+          <span style="font-size:11px;font-family:ui-monospace,monospace;font-weight:800;color:var(--tka-emerald-text);">${esc(codeVal || "------")}</span>
         </div>
 
         <div style="text-align:center;margin-bottom:16px;">
           ${
             p
               ? `<span style="display:inline-block;font-size:10px;font-weight:900;letter-spacing:0.14em;padding:3px 10px;border-radius:999px;margin-bottom:5px;background:${
-                  isMini ? "rgba(167,139,250,0.18);color:#c4b5fd;" : "rgba(34,245,158,0.15);color:#6ee7b7;"
+                  isMini ? "rgba(167,139,250,0.18);color:var(--tka-accent-text);" : "var(--tka-emerald-soft);color:var(--tka-emerald-text);"
                 }">${isMini ? "MODE 2 · FOCUS TIMER + MINI-TASKS" : "MODE 1 · POMODORO FOCUS BATTLE"}</span>`
               : ""
           }
@@ -2908,22 +3118,22 @@ import {
               <i class="fa-solid fa-magnifying-glass"></i>
             </button>
           </div>
-          ${joinLookupPending ? `<div style="font-size:11px;color:#34d399;margin-top:6px;">Searching Firebase arena…</div>` : ""}
+          ${joinLookupPending ? `<div style="font-size:11px;color:var(--tka-emerald-text);margin-top:6px;">Searching Firebase arena…</div>` : ""}
           ${joinLookupError ? `<div style="font-size:11px;color:#fb7185;margin-top:6px;">${esc(joinLookupError)}</div>` : ""}
         </div>
 
         <div class="tka-subcard" style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:14px 8px;margin-bottom:18px;">
           <div>
-            <div style="font-size:10px;font-weight:800;letter-spacing:0.12em;color:#64748b;">STAKE</div>
-            <div class="tka-tabular" style="font-size:15px;font-weight:900;color:#facc15;margin-top:4px;">${p ? p.stake + " pts" : "--"}</div>
+            <div style="font-size:10px;font-weight:800;letter-spacing:0.12em;color:var(--tka-muted);">STAKE</div>
+            <div class="tka-tabular" style="font-size:15px;font-weight:900;color:var(--tka-gold-text);margin-top:4px;">${p ? p.stake + " pts" : "--"}</div>
           </div>
-          <div style="border-left:1px solid rgba(255,255,255,0.07);border-right:1px solid rgba(255,255,255,0.07);">
-            <div style="font-size:10px;font-weight:800;letter-spacing:0.12em;color:#64748b;">FOCUS TIME</div>
-            <div class="tka-tabular" style="font-size:15px;font-weight:900;color:#fff;margin-top:4px;">${p ? fmtMinutesLabel(p.goalMinutes) : "--"}</div>
+          <div style="border-left:1px solid var(--tka-border);border-right:1px solid var(--tka-border);">
+            <div style="font-size:10px;font-weight:800;letter-spacing:0.12em;color:var(--tka-muted);">FOCUS TIME</div>
+            <div class="tka-tabular" style="font-size:15px;font-weight:900;color:var(--tka-text);margin-top:4px;">${p ? fmtMinutesLabel(p.goalMinutes) : "--"}</div>
           </div>
           <div>
-            <div style="font-size:10px;font-weight:800;letter-spacing:0.12em;color:#64748b;">DEADLINE</div>
-            <div class="tka-tabular" style="font-size:15px;font-weight:900;color:#fff;margin-top:4px;">${p ? fmtChallengeDeadline(p) : "--"}</div>
+            <div style="font-size:10px;font-weight:800;letter-spacing:0.12em;color:var(--tka-muted);">DEADLINE</div>
+            <div class="tka-tabular" style="font-size:15px;font-weight:900;color:var(--tka-text);margin-top:4px;">${p ? fmtChallengeDeadline(p) : "--"}</div>
           </div>
         </div>
 
@@ -2931,19 +3141,19 @@ import {
 
         <div style="text-align:center;margin-bottom:18px;">
           <div style="font-size:12px;font-weight:900;letter-spacing:0.16em;margin-bottom:12px;">
-            <span style="color:#22f59e;">YOU</span>
-            <span style="color:#64748b;margin:0 8px;">VS</span>
+            <span style="color:var(--tka-emerald-text);">YOU</span>
+            <span style="color:var(--tka-muted);margin:0 8px;">VS</span>
             <span style="color:#ff6b6b;">RIVAL</span>
           </div>
           <div style="display:flex;align-items:center;justify-content:center;gap:22px;">
             <div style="display:flex;flex-direction:column;align-items:center;gap:6px;max-width:110px;">
               ${avatarHTML(myName, "", "lg")}
-              <span style="font-size:11px;font-weight:800;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(myName)}</span>
+              <span style="font-size:11px;font-weight:800;color:var(--tka-text-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(myName)}</span>
             </div>
-            <span style="font-size:18px;font-weight:900;font-style:italic;color:#64748b;">VS</span>
+            <span style="font-size:18px;font-weight:900;font-style:italic;color:var(--tka-muted);">VS</span>
             <div style="display:flex;flex-direction:column;align-items:center;gap:6px;max-width:110px;">
               ${avatarHTML(p ? rivalName : "?", "rival", "lg")}
-              <span style="font-size:11px;font-weight:800;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(rivalName)}</span>
+              <span style="font-size:11px;font-weight:800;color:var(--tka-text-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(rivalName)}</span>
             </div>
           </div>
         </div>
@@ -2957,8 +3167,8 @@ import {
           <i class="fa-solid fa-swords"></i> ACCEPT BATTLE &amp; PAY STAKE
         </button>
 
-        <div style="margin-top:11px;text-align:center;font-size:11px;color:#64748b;">
-          ${p ? `Prize pool: <strong style="color:#facc15;">${p.stake * 2} PTS</strong> · ` : ""}Your points: <strong style="color:#cbd5e1;">${points().toLocaleString()} pts</strong>
+        <div style="margin-top:11px;text-align:center;font-size:11px;color:var(--tka-muted);">
+          ${p ? `Prize pool: <strong style="color:var(--tka-gold-text);">${p.stake * 2} PTS</strong> · ` : ""}Your Taskora points: <strong style="color:var(--tka-text-soft);">${points().toLocaleString()} pts</strong>
         </div>
       </div>
     `;
@@ -2975,27 +3185,33 @@ import {
 
     if (ch.status === "open") {
       return `
-        <div class="tka-card" style="max-width:460px;margin:0 auto;text-align:center;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-            <button type="button" class="tka-back-btn" onclick="taskoraBackToChallengeList()">
-              <i class="fa-solid fa-chevron-left"></i> LOBBY
-            </button>
-            <span style="font-size:10px;font-weight:900;letter-spacing:0.14em;color:${isMini ? "#c4b5fd" : "#6ee7b7"};background:${
-              isMini ? "rgba(167,139,250,0.16)" : "rgba(34,245,158,0.14)"
+        <div class="tka-card" style="max-width:460px;width:100%;margin:0 auto;text-align:center;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="tka-back-btn" onclick="taskoraExitChallengeToMain()">
+                <i class="fa-solid fa-house"></i> TASKORA
+              </button>
+              <span style="color:var(--tka-border);">|</span>
+              <button type="button" class="tka-back-btn" onclick="taskoraBackToChallengeList()">
+                <i class="fa-solid fa-chevron-left"></i> LOBBY
+              </button>
+            </div>
+            <span style="font-size:10px;font-weight:900;letter-spacing:0.14em;color:${isMini ? "var(--tka-accent-text)" : "var(--tka-emerald-text)"};background:${
+              isMini ? "rgba(167,139,250,0.16)" : "var(--tka-emerald-soft)"
             };padding:4px 10px;border-radius:999px;">${isMini ? "MODE 2 · MINI-TASKS" : "MODE 1 · POMODORO"}</span>
           </div>
 
           <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:16px;">
             ${avatarHTML(me?.name || getMyDisplayName(), "", "")}
             <div style="text-align:left;">
-              <div style="font-size:15px;font-weight:900;color:#fff;">${esc(me?.name || getMyDisplayName())}</div>
-              <div style="font-size:12px;color:#94a3b8;">Waiting for opponent…</div>
+              <div style="font-size:15px;font-weight:900;color:var(--tka-text);">${esc(me?.name || getMyDisplayName())}</div>
+              <div style="font-size:12px;color:var(--tka-muted);">Waiting for opponent…</div>
             </div>
           </div>
 
-          <div style="font-size:10px;font-weight:800;letter-spacing:0.2em;color:#64748b;margin-bottom:8px;">INVITE CODE</div>
+          <div style="font-size:10px;font-weight:800;letter-spacing:0.2em;color:var(--tka-muted);margin-bottom:8px;">INVITE CODE</div>
           <div style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;">
-            <div style="padding:11px 18px;border-radius:12px;background:#0b111e;border:1px solid rgba(255,255,255,0.12);font-family:ui-monospace,monospace;font-size:20px;font-weight:900;letter-spacing:0.22em;color:#fff;">
+            <div style="padding:11px 18px;border-radius:12px;background:var(--tka-input-bg);border:1px solid var(--tka-border);font-family:ui-monospace,monospace;font-size:20px;font-weight:900;letter-spacing:0.22em;color:var(--tka-text);">
               ${esc(code)}
             </div>
             <button type="button" class="tka-btn tka-btn-gold" onclick="copyChallengeCode()">
@@ -3020,9 +3236,9 @@ import {
             </div>
           </div>
 
-          <div style="font-size:15px;font-weight:900;letter-spacing:0.14em;color:#fff;">SEARCHING FOR A RIVAL</div>
-          <p style="font-size:12px;color:#94a3b8;margin:6px 0 18px;">
-            ${esc(ch.title || "Focus Battle")} · ${fmtMinutesLabel(ch.goalMinutes || 30)} · <strong style="color:#facc15;">${stakeValue * 2} PTS prize</strong>
+          <div style="font-size:15px;font-weight:900;letter-spacing:0.14em;color:var(--tka-text);">SEARCHING FOR A RIVAL</div>
+          <p style="font-size:12px;color:var(--tka-muted);margin:6px 0 18px;">
+            ${esc(ch.title || "Focus Battle")} · ${fmtMinutesLabel(ch.goalMinutes || 30)} · <strong style="color:var(--tka-gold-text);">${stakeValue * 2} PTS prize</strong>
           </p>
 
           ${
@@ -3040,23 +3256,29 @@ import {
 
     if (ch.status === "ready") {
       return `
-        <div class="tka-card" style="max-width:460px;margin:0 auto;text-align:center;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-            <button type="button" class="tka-back-btn" onclick="taskoraBackToChallengeList()">
-              <i class="fa-solid fa-chevron-left"></i> LOBBY
-            </button>
-            <span style="font-size:10px;font-weight:900;letter-spacing:0.16em;color:#6ee7b7;background:rgba(34,245,158,0.14);border:1px solid rgba(34,245,158,0.3);padding:4px 10px;border-radius:999px;">FIGHTERS READY</span>
+        <div class="tka-card" style="max-width:460px;width:100%;margin:0 auto;text-align:center;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="tka-back-btn" onclick="taskoraExitChallengeToMain()">
+                <i class="fa-solid fa-house"></i> TASKORA
+              </button>
+              <span style="color:var(--tka-border);">|</span>
+              <button type="button" class="tka-back-btn" onclick="taskoraBackToChallengeList()">
+                <i class="fa-solid fa-chevron-left"></i> LOBBY
+              </button>
+            </div>
+            <span style="font-size:10px;font-weight:900;letter-spacing:0.16em;color:var(--tka-emerald-text);background:var(--tka-emerald-soft);border:1px solid rgba(34,245,158,0.3);padding:4px 10px;border-radius:999px;">FIGHTERS READY</span>
           </div>
 
-          <div style="font-size:20px;font-weight:900;color:#fff;">${esc(ch.title || "Focus Battle")}</div>
-          <div style="font-size:11px;color:#94a3b8;margin-top:4px;">Match ${esc(code)} · Focus ${fmt(goalMs)} · Prize ${stakeValue * 2} PTS</div>
+          <div style="font-size:20px;font-weight:900;color:var(--tka-text);">${esc(ch.title || "Focus Battle")}</div>
+          <div style="font-size:11px;color:var(--tka-muted);margin-top:4px;">Match ${esc(code)} · Focus ${fmt(goalMs)} · Prize ${stakeValue * 2} PTS</div>
 
           <div style="display:flex;align-items:center;justify-content:center;gap:22px;margin:22px 0;">
             <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
               ${avatarHTML(me?.name || "You", "", "lg")}
-              <span style="font-size:12px;font-weight:800;color:#34d399;">${esc(me?.name || "You")}</span>
+              <span style="font-size:12px;font-weight:800;color:var(--tka-emerald-text);">${esc(me?.name || "You")}</span>
             </div>
-            <span style="font-size:18px;font-weight:900;font-style:italic;color:#64748b;">VS</span>
+            <span style="font-size:18px;font-weight:900;font-style:italic;color:var(--tka-muted);">VS</span>
             <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
               ${avatarHTML(opp?.name || "Rival", "rival", "lg")}
               <span style="font-size:12px;font-weight:800;color:#fb7185;">${esc(opp?.name || "Rival")}</span>
@@ -3064,8 +3286,8 @@ import {
           </div>
 
           <div class="tka-subcard" style="padding:16px;margin-bottom:14px;">
-            <div style="font-size:13px;font-weight:900;color:#fde047;">LOCKING SELECTIONS &amp; STAKES</div>
-            <p style="font-size:11px;color:#94a3b8;margin:6px 0 0;line-height:1.45;">
+            <div style="font-size:13px;font-weight:900;color:var(--tka-gold-text);">LOCKING SELECTIONS &amp; STAKES</div>
+            <p style="font-size:11px;color:var(--tka-muted);margin:6px 0 0;line-height:1.45;">
               ${
                 members.length === 2 && members.every((m) => m.stakePaid)
                   ? "Stakes locked. Launching your Pomodoro Focus Battle Arena…"
@@ -3093,17 +3315,23 @@ import {
     const amount = stakeValue * 2;
 
     return `
-      <div class="tka-card" style="max-width:460px;margin:0 auto;text-align:center;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-          <button type="button" class="tka-back-btn" onclick="taskoraBackToChallengeList()">
-            <i class="fa-solid fa-chevron-left"></i> LOBBY
-          </button>
-          <span style="font-size:10px;font-family:ui-monospace,monospace;color:#64748b;">${esc(code)}</span>
+      <div class="tka-card" style="max-width:460px;width:100%;margin:0 auto;text-align:center;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="tka-back-btn" onclick="taskoraExitChallengeToMain()">
+              <i class="fa-solid fa-house"></i> TASKORA
+            </button>
+            <span style="color:var(--tka-border);">|</span>
+            <button type="button" class="tka-back-btn" onclick="taskoraBackToChallengeList()">
+              <i class="fa-solid fa-chevron-left"></i> LOBBY
+            </button>
+          </div>
+          <span style="font-size:10px;font-family:ui-monospace,monospace;color:var(--tka-muted);">${esc(code)}</span>
         </div>
 
         <div class="tka-eyebrow">${esc(ch.title || "FOCUS BATTLE")}</div>
         <div style="font-size:28px;font-weight:900;margin-top:6px;color:${
-          isWin ? "#22f59e" : isDraw ? "#38bdf8" : isCancelled || isFailed ? "#fbbf24" : "#ff6b6b"
+          isWin ? "var(--tka-emerald-text)" : isDraw ? "#0284c7" : isCancelled || isFailed ? "var(--tka-gold-text)" : "#ff6b6b"
         };">
           ${isWin ? "VICTORY!" : isDraw ? "DRAW!" : isCancelled ? "CANCELLED" : isFailed ? "TIME EXPIRED" : "DEFEAT"}
         </div>
@@ -3115,7 +3343,7 @@ import {
         ${
           !isCancelled && !isFailed
             ? `<div class="tka-tabular" style="font-size:28px;font-weight:900;color:${
-                isWin ? "#22f59e" : isDraw ? "#38bdf8" : "#ff6b6b"
+                isWin ? "var(--tka-emerald-text)" : isDraw ? "#0284c7" : "#ff6b6b"
               };">
                 ${isWin ? "+" + amount + " PTS" : isDraw ? "STAKE REFUNDED" : "−" + stakeValue + " PTS"}
               </div>`
@@ -3150,36 +3378,36 @@ import {
 
     return `
       <div class="tka-subcard" style="padding:12px;margin-top:10px;text-align:left;">
-        <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:900;letter-spacing:0.12em;color:#94a3b8;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:900;letter-spacing:0.12em;color:var(--tka-muted);margin-bottom:8px;">
           <span>${isMini ? "MODE 2 · MINI-TASKS SCORE" : "MODE 1 · FOCUS TIME"}</span>
           <span>TARGET: ${esc(goalLabel)}</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <div style="padding:10px;border-radius:11px;background:#0b111e;border:1px solid rgba(34,245,158,0.28);">
-            <div style="font-size:12px;font-weight:900;color:#34d399;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(meRes.name || "You")}</div>
-            <div style="font-size:11px;color:#cbd5e1;margin-top:5px;">Focus: <strong>${fmtFocusedMinutes(meRes.validFocusMs)}</strong></div>
+          <div style="padding:10px;border-radius:11px;background:var(--tka-input-bg);border:1px solid rgba(34,245,158,0.28);">
+            <div style="font-size:12px;font-weight:900;color:var(--tka-emerald-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(meRes.name || "You")}</div>
+            <div style="font-size:11px;color:var(--tka-text-soft);margin-top:5px;">Focus: <strong>${fmtFocusedMinutes(meRes.validFocusMs)}</strong></div>
             ${
               isMini
                 ? `
-              <div style="font-size:11px;color:#cbd5e1;margin-top:3px;">Selected: <strong>${Number(meRes.selectedMiniTasksCount || 0)}</strong></div>
-              <div style="font-size:11px;color:#cbd5e1;margin-top:3px;">Completed: <strong style="color:#22f59e;">${Number(meRes.completedMiniTasksCount || 0)}</strong></div>
-              <div style="font-size:13px;font-weight:900;color:#facc15;margin-top:5px;">${Number(meRes.miniTaskScore || 0)} PTS</div>
+              <div style="font-size:11px;color:var(--tka-text-soft);margin-top:3px;">Selected: <strong>${Number(meRes.selectedMiniTasksCount || 0)}</strong></div>
+              <div style="font-size:11px;color:var(--tka-text-soft);margin-top:3px;">Completed: <strong style="color:var(--tka-emerald-text);">${Number(meRes.completedMiniTasksCount || 0)}</strong></div>
+              <div style="font-size:13px;font-weight:900;color:var(--tka-gold-text);margin-top:5px;">${Number(meRes.miniTaskScore || 0)} PTS</div>
             `
                 : `
-              <div style="font-size:13px;font-weight:900;color:#22f59e;margin-top:5px;">${fmt(meRes.validFocusMs)}</div>
+              <div style="font-size:13px;font-weight:900;color:var(--tka-emerald-text);margin-top:5px;">${fmt(meRes.validFocusMs)}</div>
             `
             }
           </div>
 
-          <div style="padding:10px;border-radius:11px;background:#0b111e;border:1px solid rgba(255,107,107,0.28);">
+          <div style="padding:10px;border-radius:11px;background:var(--tka-input-bg);border:1px solid rgba(255,107,107,0.28);">
             <div style="font-size:12px;font-weight:900;color:#fb7185;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(oppRes.name || "Rival")}</div>
-            <div style="font-size:11px;color:#cbd5e1;margin-top:5px;">Focus: <strong>${fmtFocusedMinutes(oppRes.validFocusMs)}</strong></div>
+            <div style="font-size:11px;color:var(--tka-text-soft);margin-top:5px;">Focus: <strong>${fmtFocusedMinutes(oppRes.validFocusMs)}</strong></div>
             ${
               isMini
                 ? `
-              <div style="font-size:11px;color:#cbd5e1;margin-top:3px;">Selected: <strong>${Number(oppRes.selectedMiniTasksCount || 0)}</strong></div>
-              <div style="font-size:11px;color:#cbd5e1;margin-top:3px;">Completed: <strong style="color:#22f59e;">${Number(oppRes.completedMiniTasksCount || 0)}</strong></div>
-              <div style="font-size:13px;font-weight:900;color:#facc15;margin-top:5px;">${Number(oppRes.miniTaskScore || 0)} PTS</div>
+              <div style="font-size:11px;color:var(--tka-text-soft);margin-top:3px;">Selected: <strong>${Number(oppRes.selectedMiniTasksCount || 0)}</strong></div>
+              <div style="font-size:11px;color:var(--tka-text-soft);margin-top:3px;">Completed: <strong style="color:var(--tka-emerald-text);">${Number(oppRes.completedMiniTasksCount || 0)}</strong></div>
+              <div style="font-size:13px;font-weight:900;color:var(--tka-gold-text);margin-top:5px;">${Number(oppRes.miniTaskScore || 0)} PTS</div>
             `
                 : `
               <div style="font-size:13px;font-weight:900;color:#fb7185;margin-top:5px;">${fmt(oppRes.validFocusMs)}</div>
@@ -3192,7 +3420,7 @@ import {
   }
 
   /* ==========================================================================
-     MASTER RENDER PIPELINE (WITH ANTI-FLICKER GUARD)
+     MASTER RENDER PIPELINE (FULL-SCREEN ARENA + ANTI-FLICKER GUARD)
      ========================================================================== */
 
   function computeRenderSignature() {
@@ -3205,6 +3433,7 @@ import {
       .map(([k, v]) => `${k}:${v.status}`)
       .join("|");
     return JSON.stringify({
+      isChallengeOpen,
       isBootstrapping,
       bootStatusText,
       uid,
@@ -3236,31 +3465,52 @@ import {
 
   function render(force = false) {
     ensureArenaOverlays();
+    syncTaskoraThemeTokens();
 
     document.querySelectorAll(".ch-hero").forEach((el) => el.classList.add("tka-legacy-hidden"));
     const legacyEntry = $("challengeEntryPanel");
     if (legacyEntry) legacyEntry.classList.add("tka-legacy-hidden");
 
+    const fullArena = $("tkaFullArena");
+    const fullArenaBody = $("tkaFullArenaBody");
+    const topWallet = $("tkaTopbarPoints");
+    if (topWallet) {
+      topWallet.textContent = points().toLocaleString() + " PTS";
+    }
+
+    // Keep host #challengeLiveContent updated too in case host checks it
     const box = $("challengeLiveContent");
-    if (!box) return;
-    box.classList.remove("hidden");
+    if (box) box.classList.remove("hidden");
+
+    if (!isChallengeOpen) {
+      fullArena?.classList.remove("active");
+      $("tkaMatchOverlay")?.classList.remove("active");
+      syncBodyScrollLock();
+      return;
+    }
 
     const sig = computeRenderSignature();
-    if (!force && sig === lastRenderSignature && box.innerHTML.trim() !== "") {
+    if (!force && sig === lastRenderSignature && fullArenaBody && fullArenaBody.innerHTML.trim() !== "") {
       updateBattleTimerUI();
       return;
     }
     lastRenderSignature = sig;
 
+    fullArena?.classList.add("active");
+
     if (isBootstrapping) {
-      box.innerHTML = `<div class="tka-root">${renderLoadingView()}</div>`;
+      const html = `<div class="tka-root" style="flex:1;display:flex;align-items:center;justify-content:center;">${renderLoadingView()}</div>`;
+      if (fullArenaBody) fullArenaBody.innerHTML = html;
+      if (box) box.innerHTML = "";
       $("tkaMatchOverlay")?.classList.remove("active");
       syncBodyScrollLock();
       return;
     }
 
     if (uid && !playerProfile?.name) {
-      box.innerHTML = `<div class="tka-root">${renderRegistrationView()}</div>`;
+      const html = `<div class="tka-root" style="flex:1;display:flex;align-items:center;justify-content:center;">${renderRegistrationView()}</div>`;
+      if (fullArenaBody) fullArenaBody.innerHTML = html;
+      if (box) box.innerHTML = "";
       $("tkaMatchOverlay")?.classList.remove("active");
       syncBodyScrollLock();
       return;
@@ -3319,7 +3569,7 @@ import {
     else if (currentView === "join") viewHtml = renderJoinView();
     else viewHtml = renderLobbyView(mine, history);
 
-    box.innerHTML = `
+    const renderedShell = `
       <div class="tka-root">
         <div class="tka-status-bar ${statusBannerMsg && !isMatchFullscreen ? "" : "tka-hidden"}">
           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;">${esc(statusBannerMsg)}</span>
@@ -3328,6 +3578,9 @@ import {
         ${viewHtml}
       </div>
     `;
+
+    if (fullArenaBody) fullArenaBody.innerHTML = renderedShell;
+    if (box) box.innerHTML = "";
 
     renderPublicChallenges();
 
@@ -3366,10 +3619,10 @@ import {
         <div class="tka-subcard" style="padding:12px;margin-bottom:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <div>
-              <div style="font-size:13px;font-weight:800;color:#fff;">${esc(ch.title || "Focus Battle")}</div>
-              <div style="font-size:11px;color:#94a3b8;">Hosted by ${esc(ch.creatorName || "Taskora Player")}</div>
+              <div style="font-size:13px;font-weight:800;color:var(--tka-text);">${esc(ch.title || "Focus Battle")}</div>
+              <div style="font-size:11px;color:var(--tka-muted);">Hosted by ${esc(ch.creatorName || "Taskora Player")}</div>
             </div>
-            <span style="font-size:10px;font-weight:900;color:#6ee7b7;">OPEN</span>
+            <span style="font-size:10px;font-weight:900;color:var(--tka-emerald-text);">OPEN</span>
           </div>
           <button type="button" class="tka-btn tka-btn-emerald" style="width:100%;margin-top:10px;min-height:36px;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
             JOIN BATTLE
@@ -3377,12 +3630,52 @@ import {
         </div>`
           )
           .join("")
-      : '<div style="text-align:center;font-size:12px;color:#94a3b8;padding:12px;">No open challenges right now.</div>';
+      : '<div style="text-align:center;font-size:12px;color:var(--tka-muted);padding:12px;">No open challenges right now.</div>';
   }
 
   /* ==========================================================================
-     UI NAVIGATION, MODE & TASK SELECTION HANDLERS
+     NAVIGATION: BACK TO MAIN TASKORA & IN-ARENA VIEW SWITCHING
      ========================================================================== */
+
+  window.taskoraExitChallengeToMain = () => {
+    isChallengeOpen = false;
+    openCustomDropdown = null;
+    $("tkaFullArena")?.classList.remove("active");
+    $("tkaMatchOverlay")?.classList.remove("active");
+    $("battleTimerScreen")?.classList.remove("active");
+    $("battleResultModal")?.classList.remove("active");
+    $("tkaConfirmCancelModal")?.classList.remove("active");
+    $("chPointsModal")?.classList.remove("active", "flex");
+    $("taskoraNameEditModal")?.classList.remove("active", "flex");
+    syncBodyScrollLock();
+
+    if (typeof window.closeChallenges === "function") {
+      try {
+        window.closeChallenges();
+      } catch (_) {}
+    } else if (typeof window.taskoraCloseChallenges === "function") {
+      try {
+        window.taskoraCloseChallenges();
+      } catch (_) {}
+    } else if (typeof window.switchTab === "function") {
+      try {
+        window.switchTab("tasks");
+      } catch (_) {}
+    } else if (typeof window.showView === "function") {
+      try {
+        window.showView("main");
+      } catch (_) {}
+    } else {
+      const mainNavBtn = document.querySelector(
+        '[data-tab="tasks"], [data-view="tasks"], [data-view="main"], #navTasksBtn, #tasksTabBtn'
+      );
+      if (mainNavBtn && typeof mainNavBtn.click === "function") {
+        try {
+          mainNavBtn.click();
+        } catch (_) {}
+      }
+    }
+  };
 
   window.taskoraToggleCustomDropdown = (id, ev) => {
     if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
@@ -3391,6 +3684,7 @@ import {
   };
 
   window.taskoraSetArenaView = (view) => {
+    isChallengeOpen = true;
     currentView = view || "lobby";
     openCustomDropdown = null;
     if (view !== "match") activeCode = "";
@@ -3553,6 +3847,7 @@ import {
   };
 
   window.taskoraOpenJoinCode = (code) => {
+    isChallengeOpen = true;
     const clean = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
     joinInputCode = clean;
     currentView = "join";
@@ -3626,7 +3921,6 @@ import {
 
   /* ==========================================================================
      POMODORO ENGINE (25m FOCUS / 5m SHORT BREAK / 15m LONG BREAK AFTER 4 SESSIONS)
-     SHARED ACROSS BOTH MODE 1 AND MODE 2
      ========================================================================== */
 
   function ensureBattlePomodoro(ch, me) {
@@ -3678,6 +3972,7 @@ import {
     autoOpenTimerCode = "";
     activeCode = "";
     currentView = "lobby";
+    isChallengeOpen = true;
     render(true);
     syncBodyScrollLock();
   };
@@ -3936,6 +4231,10 @@ import {
       if (tx.committed && tx.snapshot?.exists()) {
         const updatedPriv = tx.snapshot.val();
         myPrivateSelections[code] = updatedPriv;
+        const toggledItem = (updatedPriv.miniTasks || []).find((m) => String(m.id) === id);
+        if (toggledItem && updatedPriv.mainTaskId) {
+          syncMiniTaskCompletionToMainTaskora(updatedPriv.mainTaskId, id, !!toggledItem.completed);
+        }
         await update(ref(db, "challenges/" + code + "/members/" + uid), {
           completedMiniTasksCount: Number(updatedPriv.completedCount || 0),
           updatedAt: nowMs(),
@@ -3967,14 +4266,14 @@ import {
       <div class="tka-subcard" style="padding:12px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
           <div style="min-width:0;">
-            <div style="font-size:10px;font-weight:900;letter-spacing:0.12em;color:#c4b5fd;">YOUR PRIVATE MINI-TASKS</div>
-            <div style="font-size:11px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            <div style="font-size:10px;font-weight:900;letter-spacing:0.12em;color:var(--tka-accent-text);">YOUR TASKORA MINI-TASKS</div>
+            <div style="font-size:11px;color:var(--tka-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
               ${esc(priv.projectName || "Project")} · ${esc(priv.mainTaskTitle || "Main Task")}
             </div>
           </div>
           <div style="text-align:right;flex-shrink:0;">
-            <div class="tka-tabular" style="font-size:14px;font-weight:900;color:#facc15;">${battlePts} PTS</div>
-            <div style="font-size:10px;color:#94a3b8;">${completedCount}/${items.length} done</div>
+            <div class="tka-tabular" style="font-size:14px;font-weight:900;color:var(--tka-gold-text);">${battlePts} PTS</div>
+            <div style="font-size:10px;color:var(--tka-muted);">${completedCount}/${items.length} done</div>
           </div>
         </div>
 
@@ -3990,27 +4289,27 @@ import {
                         ${isMyTimerDone ? "disabled" : ""}
                         onclick="taskoraToggleBattleChecklistItem('${escJsAttr(mt.id)}')"
                         style="width:100%;display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;background:${
-                          done ? "rgba(34,245,158,0.14)" : "#0b111e"
+                          done ? "var(--tka-emerald-soft)" : "var(--tka-input-bg)"
                         };border:1px solid ${
-                          done ? "rgba(34,245,158,0.45)" : "rgba(255,255,255,0.08)"
-                        };color:#f8fafc;text-align:left;cursor:${isMyTimerDone ? "default" : "pointer"};"
+                          done ? "rgba(34,245,158,0.45)" : "var(--tka-border)"
+                        };color:var(--tka-text);text-align:left;cursor:${isMyTimerDone ? "default" : "pointer"};"
                       >
                         <i class="fa-solid ${done ? "fa-square-check" : "fa-square"}" style="color:${
-                          done ? "#22f59e" : "#64748b"
+                          done ? "var(--tka-emerald-text)" : "var(--tka-muted)"
                         };font-size:15px;"></i>
                         <span style="flex:1;min-width:0;font-size:12px;font-weight:600;text-decoration:${
                           done ? "line-through" : "none"
-                        };color:${done ? "#94a3b8" : "#f8fafc"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+                        };color:${done ? "var(--tka-muted)" : "var(--tka-text)"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
                           mt.title
                         )}</span>
-                        <span style="font-size:10px;font-weight:900;color:${done ? "#22f59e" : "#facc15"};">${
+                        <span style="font-size:10px;font-weight:900;color:${done ? "var(--tka-emerald-text)" : "var(--tka-gold-text)"};">${
                           done ? "+10" : "+10 PTS"
                         }</span>
                       </button>
                     `;
                   })
                   .join("")
-              : `<div style="font-size:11px;color:#64748b;text-align:center;padding:8px;">No mini-tasks selected for this sprint.</div>`
+              : `<div style="font-size:11px;color:var(--tka-muted);text-align:center;padding:8px;">No mini-tasks selected for this sprint.</div>`
           }
         </div>
       </div>
@@ -4059,11 +4358,11 @@ import {
       if (isMini) {
         modeBadge.textContent = "MODE 2 · POMODORO + MINI-TASKS";
         modeBadge.style.background = "rgba(167,139,250,0.18)";
-        modeBadge.style.color = "#c4b5fd";
+        modeBadge.style.color = "var(--tka-accent-text)";
       } else {
         modeBadge.textContent = "MODE 1 · POMODORO FOCUS";
-        modeBadge.style.background = "rgba(34,245,158,0.14)";
-        modeBadge.style.color = "#6ee7b7";
+        modeBadge.style.background = "var(--tka-emerald-soft)";
+        modeBadge.style.color = "var(--tka-emerald-text)";
       }
     }
 
@@ -4103,7 +4402,7 @@ import {
     put(
       "battleTimerGoal",
       isMini
-        ? `Target ${fmt(goalMs)} · Complete mini-tasks (+10 pts each) during focus`
+        ? `Target ${fmt(goalMs)} · Complete Taskora mini-tasks (+10 pts each) during focus`
         : (phase === "work" ? "LIVE ARENA · TARGET " : "BREAK · TARGET ") + fmt(goalMs)
     );
     put(
@@ -4138,7 +4437,7 @@ import {
       } else {
         btn.className = "tka-btn " + (running ? "tka-btn-ghost" : "tka-btn-emerald");
         btn.style.borderColor = running ? "rgba(34,245,158,0.5)" : "";
-        btn.style.color = running ? "#6ee7b7" : "";
+        btn.style.color = running ? "var(--tka-emerald-text)" : "";
         btn.innerHTML = `<i class="fa-solid ${running ? "fa-pause" : "fa-play"}"></i><small style="font-size:11px;">${
           running
             ? "PAUSE"
@@ -4190,11 +4489,11 @@ import {
     put("battleResultTitle", isFailed ? "TIME EXPIRED" : isDraw ? "DRAW!" : isWin ? "VICTORY!" : "DEFEAT");
     if ($("battleResultTitle")) {
       $("battleResultTitle").style.color = isFailed
-        ? "#fbbf24"
+        ? "var(--tka-gold-text)"
         : isDraw
-        ? "#38bdf8"
+        ? "#0284c7"
         : isWin
-        ? "#22f59e"
+        ? "var(--tka-emerald-text)"
         : "#ff6b6b";
     }
 
@@ -4227,11 +4526,11 @@ import {
     );
     if ($("battlePrizeAmount")) {
       $("battlePrizeAmount").style.color = isFailed
-        ? "#fbbf24"
+        ? "var(--tka-gold-text)"
         : isDraw
-        ? "#38bdf8"
+        ? "#0284c7"
         : isWin
-        ? "#22f59e"
+        ? "var(--tka-emerald-text)"
         : "#ff6b6b";
     }
 
@@ -4244,7 +4543,7 @@ import {
       isFailed
         ? "No points awarded."
         : isDraw
-        ? "Your stake has been returned to your wallet."
+        ? "Your stake has been returned to your Taskora wallet."
         : isWin
         ? claimed
           ? "Reward already added to your Taskora balance."
@@ -4277,6 +4576,7 @@ import {
     resultShownCode = activeCode;
     activeCode = "";
     currentView = "lobby";
+    isChallengeOpen = true;
     render(true);
     syncBodyScrollLock();
   };
@@ -4301,7 +4601,7 @@ import {
         me.payoutApplied = true;
         const reward = Number(ch.stake || 0) * 2;
         changePoints(reward);
-        notifyToast("Victory! " + reward + " points added.", "success");
+        notifyToast("Victory! " + reward + " points added to Taskora.", "success");
       } else if (!me.payoutApplied) {
         throw Error("Reward could not be confirmed. Try again.");
       }
@@ -4362,6 +4662,7 @@ import {
     activeCode = "";
     autoOpenTimerCode = "";
     currentView = "lobby";
+    isChallengeOpen = true;
     render(true);
   };
 
@@ -4371,6 +4672,7 @@ import {
   };
 
   window.taskoraOpenBet = (code) => {
+    isChallengeOpen = true;
     activeCode = code;
     currentView = "match";
     resultShownCode = "";
@@ -4618,6 +4920,7 @@ import {
     activeCode = code;
     autoOpenTimerCode = code;
     currentView = "match";
+    isChallengeOpen = true;
     await indexCode(code);
 
     const pubPayload = {
@@ -4666,6 +4969,7 @@ import {
       activeCode = code;
       autoOpenTimerCode = code;
       currentView = "match";
+      isChallengeOpen = true;
       render(true);
       return code;
     }
@@ -4726,6 +5030,7 @@ import {
     activeCode = code;
     autoOpenTimerCode = code;
     currentView = "match";
+    isChallengeOpen = true;
     render(true);
     return code;
   };
@@ -4871,7 +5176,7 @@ import {
   };
 
   /* ==========================================================================
-     1-SECOND PROTECTED POMODORO & SETTLEMENT TICKER (BOTH MODES)
+     1-SECOND PROTECTED POMODORO & SETTLEMENT TICKER
      ========================================================================== */
 
   async function tick() {
@@ -4907,6 +5212,9 @@ import {
 
       await checkBattleCompletionOrDeadline(code, ch);
     }
+    if ($("tkaTopbarPoints")) {
+      $("tkaTopbarPoints").textContent = points().toLocaleString() + " PTS";
+    }
     updateBattleTimerUI();
     window.taskoraRenderBattlePomodoroUI?.();
   }
@@ -4915,13 +5223,51 @@ import {
      HOST HOOKS & PLAYER REGISTRATION
      ========================================================================== */
 
+  function openChallengeArena(targetView) {
+    isChallengeOpen = true;
+    if (targetView) {
+      currentView = targetView;
+      if (targetView !== "match") activeCode = "";
+    }
+    render(true);
+  }
+
   const oldOpen = window.openChallenges;
-  window.openChallenges = () => {
-    if (oldOpen) oldOpen();
+  window.openChallenges = (...args) => {
+    if (oldOpen) {
+      try {
+        oldOpen(...args);
+      } catch (_) {}
+    }
+    openChallengeArena();
     setTimeout(() => {
-      render(true);
-    }, 250);
+      openChallengeArena();
+    }, 120);
   };
+
+  window.taskoraOpenChallengeArena = openChallengeArena;
+
+  // Detect if host Taskora reveals #challengeLiveContent directly via tabs/views
+  function watchHostChallengeContainerVisibility() {
+    const checkVisibility = () => {
+      const box = $("challengeLiveContent");
+      if (!box) return;
+      const visible = !!(box.offsetParent !== null || box.getClientRects().length > 0);
+      if (visible && !isChallengeOpen) {
+        isChallengeOpen = true;
+        render(true);
+      }
+    };
+    try {
+      const visObs = new MutationObserver(checkVisibility);
+      visObs.observe(document.body, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ["class", "style", "hidden"],
+      });
+    } catch (_) {}
+    setTimeout(checkVisibility, 300);
+  }
 
   window.shareTaskoraChallenge = async () => {
     const code = activeCode;
@@ -5075,6 +5421,8 @@ import {
     ticker = setInterval(tick, 1000);
   }
 
+  ensureArenaOverlays();
+  watchHostChallengeContainerVisibility();
   render(true);
 
   if (typeof auth.onAuthStateChanged === "function") {
