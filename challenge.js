@@ -520,6 +520,16 @@ import {
 
     if (projects.length === 0 || !proj || !mainTask) {
       return `
+        <div class="tka-subcard" style="padding:14px;margin-bottom:16px;border-color:rgba(251,146,60,0.35);">
+          <div style="font-size:12px;font-weight:800;color:#fb923c;">No Available Due Tasks Found</div>
+          <p style="font-size:11px;color:var(--tka-muted);margin:4px 0 0;line-height:1.45;">
+            Mode 2 requires an incomplete due task with mini-tasks. Add a due task with mini-tasks in Taskora first, or switch to Mode 1.
+          </p>
+        </div>
+      `;
+    }
+
+    return `
       <div class="tka-subcard" style="padding:15px;margin-bottom:16px;border-color:var(--tka-accent-soft-border);background:var(--tka-surface-elevated);">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
           <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:var(--tka-accent-text);display:inline-flex;align-items:center;gap:6px;">
@@ -1375,6 +1385,18 @@ import {
         overflow-x: hidden;
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
+        padding: max(14px, env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom, 0px));
+      }
+      #tkaMatchOverlay.active {
+        display: flex !important;
+      }
+      .tka-fullscreen-inner {
+        width: 100%;
+        max-width: 540px;
+        margin: auto 0;
+        flex-shrink: 0;
+      }
+
       /* Full-screen Protected Focus Battle Arena (#battleTimerScreen) — Responsive Edge-to-Edge on Mobile, Centered Card on Desktop */
       #battleTimerScreen.tka-upgraded {
         position: fixed !important;
