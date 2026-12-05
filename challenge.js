@@ -4764,7 +4764,7 @@ import {
   async function loadPlayerProfile(user) {
     if (!user) return;
     uid = user.uid;
-    const snap = await get(ref(db, "players/" + uid));
+    const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
     playerProfile = snap.exists() ? snap.val() : null;
     if (playerProfile?.name) {
       const inp = $("challengePlayerName");
@@ -4813,7 +4813,7 @@ import {
       updatedAt: nowMs(),
     };
     try {
-      await set(ref(db, "players/" + uid), profile);
+      await set(ref(db, "users/" + uid + "/playerProfile"), profile);
       playerProfile = profile;
       const hiddenInput = $("challengePlayerName");
       if (hiddenInput) hiddenInput.value = name;
@@ -4853,7 +4853,7 @@ import {
       updatedAt: nowMs(),
     };
     try {
-      await set(ref(db, "players/" + uid), profile);
+      await set(ref(db, "users/" + uid + "/playerProfile"), profile);
       playerProfile = profile;
       if ($("challengePlayerName")) $("challengePlayerName").value = name;
       if (state()?.profile) {
