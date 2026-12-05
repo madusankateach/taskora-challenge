@@ -53,6 +53,8 @@ import {
   let joinLookupPending = false;
   let joinLookupError = "";
   let autoOpenTimerCode = "";
+  let openCustomDropdown = null; // e.g. 'create-project' | 'create-task' | 'join-project' | 'join-task'
+  let lastRenderSignature = "";
 
   // Battle Mode & Task Selection Form State
   const createForm = {
@@ -439,6 +441,52 @@ import {
     return { projects, proj, mainTask, availableMiniTasks };
   }
 
+  function renderCustomDropdown({ id, icon, selectedTitle, badgeText, items, onSelectFn }) {
+    const isOpen = openCustomDropdown === id;
+    return `
+      <div class="tka-dd" data-dd-id="${esc(id)}">
+        <button
+          type="button"
+          class="tka-dd-trigger ${isOpen ? "open" : ""}"
+          aria-expanded="${isOpen ? "true" : "false"}"
+          onclick="taskoraToggleCustomDropdown('${esc(id)}', event)"
+        >
+          <span class="tka-dd-icon"><i class="fa-solid ${esc(icon)}"></i></span>
+          <span class="tka-dd-val">${esc(selectedTitle)}</span>
+          ${badgeText ? `<span class="tka-dd-pill">${esc(badgeText)}</span>` : ""}
+          <span class="tka-dd-chev"><i class="fa-solid fa-chevron-down"></i></span>
+        </button>
+        ${
+          isOpen
+            ? `
+          <div class="tka-dd-menu" role="listbox">
+            ${items
+              .map(
+                (it) => `
+              <button
+                type="button"
+                role="option"
+                aria-selected="${it.selected ? "true" : "false"}"
+                class="tka-dd-item ${it.selected ? "selected" : ""}"
+                onclick="${onSelectFn}('${esc(it.value)}')"
+              >
+                <div style="min-width:0;flex:1;">
+                  <div class="tka-dd-item-title">${esc(it.title)}</div>
+                  ${it.subtitle ? `<div class="tka-dd-item-sub">${esc(it.subtitle)}</div>` : ""}
+                </div>
+                <span class="tka-dd-radio">${it.selected ? '<i class="fa-solid fa-check"></i>' : ""}</span>
+              </button>
+            `
+              )
+              .join("")}
+          </div>
+        `
+            : ""
+        }
+      </div>
+    `;
+  }
+
   function buildPrivateSelectionPayload(formObj) {
     const { proj, mainTask, availableMiniTasks } = syncTaskSelectionForm(formObj);
     if (!proj || !mainTask) {
@@ -472,73 +520,54 @@ import {
 
     if (projects.length === 0 || !proj || !mainTask) {
       return `
-        <div class="tka-subcard" style="padding:16px;margin-bottom:16px;border-color:rgba(251,146,60,0.38);background:rgba(30,18,16,0.65);text-align:center;">
-          <div style="width:36px;height:36px;border-radius:10px;background:rgba(251,146,60,0.16);color:#fb923c;display:inline-flex;align-items:center;justify-content:center;font-size:15px;margin-bottom:8px;">
-            <i class="fa-solid fa-calendar-xmark"></i>
-          </div>
-          <div style="font-size:13px;font-weight:900;color:#fed7aa;">NO AVAILABLE DUE TASKS</div>
-          <p style="font-size:11px;color:#cbd5e1;margin:6px 0 0;line-height:1.45;">
-            Mode 2 only allows selecting active, due tasks and incomplete mini-tasks from your Taskora workspace. Add a due task with mini-tasks first!
-          </p>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="tka-subcard" style="padding:15px;margin-bottom:16px;border-color:rgba(167,139,250,0.32);background:linear-gradient(180deg, rgba(20,26,48,0.95) 0%, rgba(12,17,32,0.98) 100%);">
+      <div class="tka-subcard" style="padding:15px;margin-bottom:16px;border-color:var(--tka-accent-soft-border);background:var(--tka-surface-elevated);">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
-          <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:#c4b5fd;display:inline-flex;align-items:center;gap:6px;">
+          <span style="font-size:11px;font-weight:900;letter-spacing:0.14em;color:var(--tka-accent-text);display:inline-flex;align-items:center;gap:6px;">
             <i class="fa-solid fa-lock"></i> PRIVATE DUE TASK LOADOUT
           </span>
-          <span style="font-size:10px;font-weight:800;color:#94a3b8;background:rgba(255,255,255,0.05);padding:3px 8px;border-radius:999px;">Hidden until end</span>
+          <span style="font-size:10px;font-weight:800;color:var(--tka-muted);background:var(--tka-chip-bg);padding:3px 8px;border-radius:999px;">Hidden until end</span>
         </div>
 
-        <!-- Styled Project Dropdown -->
+        <!-- Custom Styled Project Dropdown (Replaces Native Browser Popup) -->
         <div style="margin-bottom:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <label class="tka-label" for="${prefix}ProjectSelect" style="margin:0;">1. AVAILABLE PROJECT</label>
-            <span style="font-size:10px;font-weight:800;color:#a78bfa;">${projects.length} active</span>
+            <label class="tka-label" style="margin:0;">1. AVAILABLE PROJECT</label>
+            <span style="font-size:10px;font-weight:800;color:var(--tka-accent-text);">${projects.length} active</span>
           </div>
-          <div class="tka-select-wrap">
-            <span class="tka-select-icon"><i class="fa-solid fa-folder-open"></i></span>
-            <select
-              id="${prefix}ProjectSelect"
-              class="tka-select"
-              onchange="taskoraSelectBattleProject('${prefix}', this.value)"
-            >
-              ${projects
-                .map(
-                  (p) =>
-                    `<option value="${esc(p.id)}" ${p.id === proj.id ? "selected" : ""}>${esc(p.name)} (${p.tasks.length} due)</option>`
-                )
-                .join("")}
-            </select>
-            <span class="tka-select-chevron"><i class="fa-solid fa-chevron-down"></i></span>
-          </div>
+          ${renderCustomDropdown({
+            id: `${prefix}-project`,
+            icon: "fa-folder-open",
+            selectedTitle: proj.name,
+            badgeText: `${proj.tasks.length} due`,
+            items: projects.map((p) => ({
+              value: p.id,
+              title: p.name,
+              subtitle: `${p.tasks.length} due task${p.tasks.length === 1 ? "" : "s"}`,
+              selected: p.id === proj.id,
+            })),
+            onSelectFn: `taskoraSelectBattleProject_${prefix}`,
+          })}
         </div>
 
-        <!-- Styled Due Main Task Dropdown -->
+        <!-- Custom Styled Due Main Task Dropdown (Replaces Native Browser Popup) -->
         <div style="margin-bottom:13px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <label class="tka-label" for="${prefix}MainTaskSelect" style="margin:0;">2. DUE MAIN TASK</label>
-            <span style="font-size:10px;font-weight:800;color:#34d399;background:rgba(34,245,158,0.12);padding:2px 8px;border-radius:999px;">${esc(mainTask.dueLabel)}</span>
+            <label class="tka-label" style="margin:0;">2. DUE MAIN TASK</label>
+            <span style="font-size:10px;font-weight:800;color:var(--tka-emerald-text);background:var(--tka-emerald-soft);padding:2px 8px;border-radius:999px;">${esc(mainTask.dueLabel)}</span>
           </div>
-          <div class="tka-select-wrap">
-            <span class="tka-select-icon"><i class="fa-solid fa-bullseye"></i></span>
-            <select
-              id="${prefix}MainTaskSelect"
-              class="tka-select"
-              onchange="taskoraSelectBattleMainTask('${prefix}', this.value)"
-            >
-              ${proj.tasks
-                .map(
-                  (t) =>
-                    `<option value="${esc(t.id)}" ${t.id === mainTask.id ? "selected" : ""}>${esc(t.title)} · ${esc(t.dueLabel)} (${t.miniTasks.length} mini-tasks)</option>`
-                )
-                .join("")}
-            </select>
-            <span class="tka-select-chevron"><i class="fa-solid fa-chevron-down"></i></span>
-          </div>
+          ${renderCustomDropdown({
+            id: `${prefix}-task`,
+            icon: "fa-bullseye",
+            selectedTitle: mainTask.title,
+            badgeText: `${mainTask.miniTasks.length} mini`,
+            items: proj.tasks.map((t) => ({
+              value: t.id,
+              title: t.title,
+              subtitle: `${t.dueLabel} · ${t.miniTasks.length} mini-task${t.miniTasks.length === 1 ? "" : "s"}`,
+              selected: t.id === mainTask.id,
+            })),
+            onSelectFn: `taskoraSelectBattleMainTask_${prefix}`,
+          })}
         </div>
 
         <!-- Available Mini-Tasks Multi-Select -->
@@ -548,12 +577,12 @@ import {
             <div style="display:flex;align-items:center;gap:8px;">
               ${
                 availableMiniTasks.length > 1
-                  ? `<button type="button" onclick="taskoraSelectAllMiniTasks('${prefix}')" style="background:transparent;border:none;color:#a78bfa;font-size:10px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;padding:0;">
+                  ? `<button type="button" onclick="taskoraSelectAllMiniTasks('${prefix}')" style="background:transparent;border:none;color:var(--tka-accent-text);font-size:10px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;padding:0;">
                       ${selectedSet.size === availableMiniTasks.length ? "CLEAR ALL" : "SELECT ALL"}
                     </button>`
                   : ""
               }
-              <span style="font-size:11px;font-weight:900;color:#22f59e;">${selectedSet.size}/${availableMiniTasks.length}</span>
+              <span style="font-size:11px;font-weight:900;color:var(--tka-emerald-text);">${selectedSet.size}/${availableMiniTasks.length}</span>
             </div>
           </div>
 
@@ -565,17 +594,13 @@ import {
                       const checked = selectedSet.has(mt.id);
                       return `
                         <label
-                          style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:11px;background:${
-                            checked ? "rgba(34,245,158,0.13)" : "#0b111e"
-                          };border:1px solid ${
-                            checked ? "rgba(34,245,158,0.48)" : "rgba(255,255,255,0.08)"
-                          };cursor:pointer;font-size:12px;color:#f8fafc;transition:all 0.15s ease;"
+                          class="tka-mini-opt ${checked ? "checked" : ""}"
                         >
                           <input
                             type="checkbox"
                             ${checked ? "checked" : ""}
                             onchange="taskoraToggleBattleMiniTask('${prefix}', '${esc(mt.id)}')"
-                            style="accent-color:#22f59e;width:16px;height:16px;cursor:pointer;flex-shrink:0;"
+                            style="accent-color:var(--tka-emerald);width:16px;height:16px;cursor:pointer;flex-shrink:0;"
                           />
                           <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;">${esc(
                             mt.title
@@ -585,7 +610,7 @@ import {
                       `;
                     })
                     .join("")
-                : `<div style="font-size:11px;color:#fb923c;padding:10px;text-align:center;background:#0b111e;border:1px dashed rgba(251,146,60,0.35);border-radius:10px;">
+                : `<div style="font-size:11px;color:#fb923c;padding:10px;text-align:center;background:var(--tka-input-bg);border:1px dashed rgba(251,146,60,0.35);border-radius:10px;">
                     This due task has no incomplete mini-tasks left. Choose another due task above or add mini-tasks in Taskora first.
                   </div>`
             }
@@ -596,22 +621,84 @@ import {
   }
 
   /* ==========================================================================
-     INJECTED SCOPED ARENA STYLES & OVERLAY CONTAINERS
+     MAIN TASKORA THEME SYNC & SCOPED ARENA STYLES
      ========================================================================== */
 
+  function syncTaskoraThemeTokens() {
+    const root = document.documentElement;
+    const body = document.body;
+    const isLight =
+      body?.classList.contains("light-mode") ||
+      body?.classList.contains("theme-light") ||
+      root?.getAttribute("data-theme") === "light" ||
+      body?.getAttribute("data-theme") === "light";
+
+    root.classList.toggle("tka-theme-light", !!isLight);
+
+    // Inherit main Taskora CSS custom properties if present
+    const cs = getComputedStyle(body || root);
+    const hostAccent = (cs.getPropertyValue("--accent") || cs.getPropertyValue("--primary") || "").trim();
+    const hostFont = (cs.getPropertyValue("font-family") || "").trim();
+    if (hostAccent && /^#|^rgb|^hsl/.test(hostAccent)) {
+      root.style.setProperty("--tka-host-accent", hostAccent);
+    }
+    if (hostFont) {
+      root.style.setProperty("--tka-host-font", hostFont);
+    }
+  }
+
   function injectArenaStyles() {
+    syncTaskoraThemeTokens();
     if ($("tkaArenaStyles")) return;
     const style = document.createElement("style");
     style.id = "tkaArenaStyles";
     style.textContent = `
+      :root {
+        --tka-bg: var(--bg, #070b14);
+        --tka-card-bg: linear-gradient(180deg, rgba(21, 29, 46, 0.97) 0%, rgba(12, 18, 30, 0.99) 100%);
+        --tka-surface: rgba(13, 19, 32, 0.9);
+        --tka-surface-elevated: linear-gradient(180deg, rgba(22, 31, 52, 0.96) 0%, rgba(13, 19, 34, 0.98) 100%);
+        --tka-input-bg: #0b111e;
+        --tka-border: rgba(255, 255, 255, 0.09);
+        --tka-text: #f8fafc;
+        --tka-text-soft: #cbd5e1;
+        --tka-muted: #94a3b8;
+        --tka-chip-bg: rgba(255, 255, 255, 0.06);
+        --tka-emerald: var(--tka-host-accent, #22f59e);
+        --tka-emerald-text: #34d399;
+        --tka-emerald-soft: rgba(34, 245, 158, 0.14);
+        --tka-accent-text: #c4b5fd;
+        --tka-accent-soft-border: rgba(167, 139, 250, 0.34);
+        --tka-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      }
+
+      :root.tka-theme-light {
+        --tka-bg: var(--bg, #f1f5f9);
+        --tka-card-bg: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+        --tka-surface: #f1f5f9;
+        --tka-surface-elevated: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+        --tka-input-bg: #ffffff;
+        --tka-border: rgba(15, 23, 42, 0.12);
+        --tka-text: #0f172a;
+        --tka-text-soft: #334155;
+        --tka-muted: #64748b;
+        --tka-chip-bg: rgba(15, 23, 42, 0.06);
+        --tka-emerald: var(--tka-host-accent, #10b981);
+        --tka-emerald-text: #059669;
+        --tka-emerald-soft: rgba(16, 185, 129, 0.14);
+        --tka-accent-text: #6d28d9;
+        --tka-accent-soft-border: rgba(109, 40, 217, 0.28);
+        --tka-shadow: 0 18px 38px -16px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      }
+
       .ch-hero.tka-legacy-hidden,
       #challengeEntryPanel.tka-legacy-hidden {
         display: none !important;
       }
 
       .tka-root {
-        font-family: 'Inter', system-ui, -apple-system, sans-serif;
-        color: #f8fafc;
+        font-family: var(--tka-host-font, 'Inter', system-ui, -apple-system, sans-serif);
+        color: var(--tka-text);
         width: 100%;
         box-sizing: border-box;
       }
@@ -623,21 +710,165 @@ import {
       .tka-tabular { font-variant-numeric: tabular-nums; }
 
       .tka-card {
-        background: linear-gradient(180deg, rgba(21, 29, 46, 0.96) 0%, rgba(12, 18, 30, 0.99) 100%);
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: var(--tka-card-bg);
+        border: 1px solid var(--tka-border);
         border-radius: 22px;
         padding: 20px;
-        box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-        animation: tkaFadeIn 0.22s ease-out;
+        box-shadow: var(--tka-shadow);
+        color: var(--tka-text);
+        animation: tkaFadeIn 0.2s ease-out;
       }
       .tka-subcard {
-        background: rgba(13, 19, 32, 0.88);
-        border: 1px solid rgba(255, 255, 255, 0.075);
+        background: var(--tka-surface);
+        border: 1px solid var(--tka-border);
         border-radius: 15px;
       }
       @keyframes tkaFadeIn {
-        from { opacity: 0; transform: translateY(6px); }
+        from { opacity: 0; transform: translateY(4px); }
         to { opacity: 1; transform: translateY(0); }
+      }
+
+      /* Custom Styled Dropdown Popover (Replaces Native Android/Browser <select> Dialog) */
+      .tka-dd {
+        position: relative;
+        width: 100%;
+      }
+      .tka-dd-trigger {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 13px;
+        border-radius: 12px;
+        background: var(--tka-input-bg);
+        border: 1px solid var(--tka-accent-soft-border);
+        color: var(--tka-text);
+        font-size: 13px;
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+        transition: border-color 0.16s ease, box-shadow 0.16s ease;
+      }
+      .tka-dd-trigger:hover,
+      .tka-dd-trigger.open {
+        border-color: #a78bfa;
+        box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.16);
+      }
+      .tka-dd-icon {
+        color: var(--tka-accent-text);
+        font-size: 13px;
+        flex-shrink: 0;
+      }
+      .tka-dd-val {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tka-dd-pill {
+        font-size: 10px;
+        font-weight: 800;
+        color: var(--tka-accent-text);
+        background: rgba(167, 139, 250, 0.14);
+        padding: 2px 8px;
+        border-radius: 999px;
+        flex-shrink: 0;
+      }
+      .tka-dd-chev {
+        color: var(--tka-muted);
+        font-size: 11px;
+        transition: transform 0.18s ease;
+        flex-shrink: 0;
+      }
+      .tka-dd-trigger.open .tka-dd-chev {
+        transform: rotate(180deg);
+      }
+      .tka-dd-menu {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 6px);
+        z-index: 60;
+        max-height: 220px;
+        overflow-y: auto;
+        padding: 6px;
+        border-radius: 14px;
+        background: var(--tka-input-bg);
+        border: 1px solid rgba(167, 139, 250, 0.45);
+        box-shadow: 0 18px 38px rgba(0, 0, 0, 0.65);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .tka-dd-item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 11px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--tka-text);
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.14s ease, border-color 0.14s ease;
+      }
+      .tka-dd-item:hover {
+        background: rgba(167, 139, 250, 0.12);
+      }
+      .tka-dd-item.selected {
+        background: rgba(34, 245, 158, 0.14);
+        border-color: rgba(34, 245, 158, 0.4);
+      }
+      .tka-dd-item-title {
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--tka-text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tka-dd-item-sub {
+        font-size: 10.5px;
+        color: var(--tka-muted);
+        margin-top: 2px;
+      }
+      .tka-dd-radio {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        border: 1.5px solid var(--tka-border);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 10px;
+        color: #051811;
+        flex-shrink: 0;
+      }
+      .tka-dd-item.selected .tka-dd-radio {
+        background: #22f59e;
+        border-color: #22f59e;
+      }
+
+      .tka-mini-opt {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 11px;
+        background: var(--tka-input-bg);
+        border: 1px solid var(--tka-border);
+        cursor: pointer;
+        font-size: 12px;
+        color: var(--tka-text);
+        transition: all 0.15s ease;
+      }
+      .tka-mini-opt.checked {
+        background: rgba(34, 245, 158, 0.13);
+        border-color: rgba(34, 245, 158, 0.48);
       }
 
       /* Startup Loading Screen Spinner & Pulse */
@@ -1144,40 +1375,25 @@ import {
         overflow-x: hidden;
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
-        padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(34px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left));
-      }
-      #tkaMatchOverlay.active {
-        display: flex !important;
-      }
-      .tka-fullscreen-inner {
-        width: 100%;
-        max-width: 560px;
-        margin: 0 auto;
-        flex-shrink: 0;
-      }
-      @media (min-height: 760px) {
-        #tkaMatchOverlay { justify-content: center; }
-      }
-      .tka-no-scroll {
-        overflow: hidden !important;
-      }
-
-      /* Full-screen Protected Focus Battle Arena (#battleTimerScreen) */
+      /* Full-screen Protected Focus Battle Arena (#battleTimerScreen) — Responsive Edge-to-Edge on Mobile, Centered Card on Desktop */
       #battleTimerScreen.tka-upgraded {
         position: fixed !important;
         inset: 0 !important;
-        width: 100%;
-        height: 100%;
+        width: 100vw;
+        width: 100dvw;
+        min-height: 100vh;
+        min-height: 100dvh;
+        height: 100dvh;
         z-index: 9990 !important;
-        background: radial-gradient(circle at 20% 10%, rgba(34, 245, 158, 0.1), transparent 40%),
-                    radial-gradient(circle at 80% 15%, rgba(167, 139, 250, 0.12), transparent 40%),
-                    rgba(7, 10, 18, 0.98) !important;
+        background: radial-gradient(circle at 20% 10%, rgba(34, 245, 158, 0.12), transparent 42%),
+                    radial-gradient(circle at 80% 15%, rgba(167, 139, 250, 0.14), transparent 42%),
+                    var(--tka-bg) !important;
         backdrop-filter: blur(14px);
         display: none;
         flex-direction: column;
         align-items: center;
-        justify-content: flex-start;
-        padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) calc(34px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left));
+        justify-content: center;
+        padding: 0;
         overflow-y: auto;
         overflow-x: hidden;
         -webkit-overflow-scrolling: touch;
@@ -1188,19 +1404,34 @@ import {
       }
       #battleTimerScreen.tka-upgraded > .tka-card {
         width: 100%;
-        max-width: 520px;
+        max-width: 540px;
+        min-height: 100dvh;
+        border-radius: 0;
+        border-left: none;
+        border-right: none;
         margin: 0 auto;
-        padding: clamp(14px, 3.2vw, 22px);
+        padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
         flex-shrink: 0;
       }
-      @media (min-height: 780px) {
-        #battleTimerScreen.tka-upgraded { justify-content: center; }
+      @media (min-width: 600px) {
+        #battleTimerScreen.tka-upgraded {
+          padding: 20px;
+        }
+        #battleTimerScreen.tka-upgraded > .tka-card {
+          min-height: auto;
+          border-radius: 24px;
+          border: 1px solid var(--tka-border);
+          padding: 24px;
+        }
       }
 
       .tka-ring-box {
         position: relative;
-        width: clamp(146px, 38vw, 188px);
-        height: clamp(146px, 38vw, 188px);
+        width: clamp(160px, 42vw, 200px);
+        height: clamp(160px, 42vw, 200px);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1324,6 +1555,15 @@ import {
       .tka-toast.err { border-color: rgba(255, 107, 107, 0.45); color: #fecaca; }
     `;
     document.head.appendChild(style);
+
+    // Close custom dropdowns when tapping outside
+    document.addEventListener("click", (ev) => {
+      if (!openCustomDropdown) return;
+      if (!ev.target?.closest?.(".tka-dd")) {
+        openCustomDropdown = null;
+        render(true);
+      }
+    });
   }
 
   function syncBodyScrollLock() {
@@ -3010,10 +3250,49 @@ import {
   }
 
   /* ==========================================================================
-     MASTER RENDER PIPELINE
+     MASTER RENDER PIPELINE (WITH ANTI-FLICKER / NO AUTO-REFRESH GUARD)
      ========================================================================== */
 
-  function render() {
+  function computeRenderSignature() {
+    const mineKeys = Object.entries(allChallenges)
+      .filter(([, v]) => v && !v.archived && (v.createdBy === uid || v.members?.[uid]))
+      .map(([k, v]) => `${k}:${v.status}:${Object.keys(v.members || {}).length}:${v.winnerUid || ""}:${!!v.members?.[uid]?.payoutApplied}`)
+      .join("|");
+    const pubKeys = Object.entries(publicChallenges)
+      .filter(([, v]) => v && v.status === "open" && v.createdBy !== uid)
+      .map(([k, v]) => `${k}:${v.status}`)
+      .join("|");
+    return JSON.stringify({
+      isBootstrapping,
+      bootStatusText,
+      uid,
+      playerName: playerProfile?.name || "",
+      points: points(),
+      currentView,
+      activeCode,
+      findLayout,
+      expandedHistoryCode,
+      diagOpen,
+      statusBannerMsg,
+      joinInputCode,
+      joinPreviewCode: joinPreview?.code || "",
+      joinLookupPending,
+      joinLookupError,
+      openCustomDropdown,
+      createMode: createForm.mode,
+      createProj: createForm.projectId,
+      createTask: createForm.mainTaskId,
+      createMinis: createForm.selectedMiniTaskIds.join(","),
+      joinProj: joinTaskForm.projectId,
+      joinTask: joinTaskForm.mainTaskId,
+      joinMinis: joinTaskForm.selectedMiniTaskIds.join(","),
+      fullHist: !!window.taskoraFullHistory,
+      mineKeys,
+      pubKeys,
+    });
+  }
+
+  function render(force = false) {
     ensureArenaOverlays();
 
     document.querySelectorAll(".ch-hero").forEach((el) => el.classList.add("tka-legacy-hidden"));
@@ -3023,6 +3302,13 @@ import {
     const box = $("challengeLiveContent");
     if (!box) return;
     box.classList.remove("hidden");
+
+    const sig = computeRenderSignature();
+    if (!force && sig === lastRenderSignature && box.innerHTML.trim() !== "") {
+      updateBattleTimerUI();
+      return;
+    }
+    lastRenderSignature = sig;
 
     // 1. Show Startup Loading Screen until Firebase Auth & initial profile load complete
     if (isBootstrapping) {
@@ -3157,11 +3443,71 @@ import {
      UI NAVIGATION, MODE & TASK SELECTION HANDLERS
      ========================================================================== */
 
+  window.taskoraToggleCustomDropdown = (id, ev) => {
+    if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+    openCustomDropdown = openCustomDropdown === id ? null : id;
+    render(true);
+  };
+
   window.taskoraSetArenaView = (view) => {
     currentView = view || "lobby";
+    openCustomDropdown = null;
     if (view !== "match") activeCode = "";
     if (view === "find") window.taskoraRefreshPublicChallenges?.();
-    render();
+    render(true);
+  };
+
+  window.taskoraSetCreateMode = (mode) => {
+    createForm.mode = mode === "minitasks" ? "minitasks" : "timer";
+    openCustomDropdown = null;
+    if (createForm.mode === "minitasks") {
+      syncTaskSelectionForm(createForm);
+    }
+    render(true);
+  };
+
+  window.taskoraSelectBattleProject = (prefix, projectId) => {
+    const formObj = prefix === "join" ? joinTaskForm : createForm;
+    formObj.projectId = String(projectId || "");
+    formObj.mainTaskId = "";
+    formObj.selectedMiniTaskIds = [];
+    openCustomDropdown = null;
+    syncTaskSelectionForm(formObj);
+    render(true);
+  };
+  window.taskoraSelectBattleProject_create = (projectId) => window.taskoraSelectBattleProject("create", projectId);
+  window.taskoraSelectBattleProject_join = (projectId) => window.taskoraSelectBattleProject("join", projectId);
+
+  window.taskoraSelectBattleMainTask = (prefix, mainTaskId) => {
+    const formObj = prefix === "join" ? joinTaskForm : createForm;
+    formObj.mainTaskId = String(mainTaskId || "");
+    formObj.selectedMiniTaskIds = [];
+    openCustomDropdown = null;
+    syncTaskSelectionForm(formObj);
+    render(true);
+  };
+  window.taskoraSelectBattleMainTask_create = (mainTaskId) => window.taskoraSelectBattleMainTask("create", mainTaskId);
+  window.taskoraSelectBattleMainTask_join = (mainTaskId) => window.taskoraSelectBattleMainTask("join", mainTaskId);
+
+  window.taskoraToggleBattleMiniTask = (prefix, miniTaskId) => {
+    const formObj = prefix === "join" ? joinTaskForm : createForm;
+    const id = String(miniTaskId || "");
+    const setIds = new Set(formObj.selectedMiniTaskIds || []);
+    if (setIds.has(id)) setIds.delete(id);
+    else setIds.add(id);
+    formObj.selectedMiniTaskIds = Array.from(setIds);
+    render(true);
+  };
+
+  window.taskoraSelectAllMiniTasks = (prefix) => {
+    const formObj = prefix === "join" ? joinTaskForm : createForm;
+    const { availableMiniTasks } = syncTaskSelectionForm(formObj);
+    if ((formObj.selectedMiniTaskIds || []).length === availableMiniTasks.length) {
+      formObj.selectedMiniTaskIds = [];
+    } else {
+      formObj.selectedMiniTaskIds = availableMiniTasks.map((m) => m.id);
+    }
+    render(true);
   };
 
   window.taskoraSetCreateMode = (mode) => {
