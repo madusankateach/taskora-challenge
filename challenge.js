@@ -1,16 +1,16 @@
 /**
- * Taskora Focus Arena — 1v1 Competitive Focus & Task Points Battle
- * Features:
+ * Taskora Focus Arena — 1v1 Competitive Points Battle
+ * Full standalone module for Taskora Lite:
  * 1. Points-based 1v1 scoring within the Goal Period:
  *    - +10 PTS per focused minute
  *    - +50 PTS per completed task
  *    - +25 PTS per completed mini-task
- *    - Highest total points when the Goal Period ends wins 200% of the stake (ties refund 100%).
- * 2. Popup validation/error modals (e.g., "Select at least one task") & live battle notifications
- *    (Battle Created, Battle Revealed/Matched, Battle Joined) synced with Taskora's Notification Bell.
- * 3. Persistent Arena Header visible across every single screen.
- * 4. High-z-index Fighter Profile & Gamer Avatar editor with one-tap "Use Taskora Profile" (name + picture)
- *    and 16 custom SVG Gamer Avatars.
+ *    - Highest total points at the end of the Goal Period wins 200% of the stake (draws refund 100%).
+ * 2. Popup error dialogs (e.g. "Select at Least One Task"), live battle notifications
+ *    (Battle Created, Match Revealed / Challenger Joined, Battle Joined) synced to Taskora's
+ *    Notification Bell, and a persistent Arena Header visible across every screen.
+ * 3. High-z-index Fighter Profile & Gamer Avatar editor with one-tap "Use Taskora Profile"
+ *    (name + profile picture) and 16 custom SVG Gamer Avatars.
  */
 
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
@@ -30,12 +30,11 @@ import {
 (function initTaskoraFocusArena() {
   'use strict';
 
-  // Avoid double initialization if script is loaded twice
   if (window.__TASKORA_ARENA_BOOTED__) return;
   window.__TASKORA_ARENA_BOOTED__ = true;
 
   // ============================================================================
-  // 1. SCORING & GAME CONSTANTS
+  // 1. SCORING & GAMER AVATAR CONSTANTS
   // ============================================================================
   const PTS_PER_FOCUS_MINUTE = 10;
   const PTS_PER_TASK = 50;
@@ -65,8 +64,8 @@ import {
   // ============================================================================
   const state = {
     uid: null,
-    playerProfile: null, // { uid, playerId, name, avatar: { type: 'gamer'|'profile'|'initials', value: string } }
-    screen: 'lobby',     // 'lobby' | 'create' | 'find' | 'join' | 'ready' | 'active' | 'result'
+    playerProfile: null,
+    screen: 'lobby', // 'lobby' | 'create' | 'find' | 'join' | 'ready' | 'active' | 'result'
     profileModalOpen: false,
     profileModalRequired: false,
     draftName: '',
@@ -77,7 +76,7 @@ import {
     createGoalMinutes: 25,
     createStake: 50,
     createVisibility: 'public', // 'public' | 'private'
-    createSelectedTasks: [],    // [{ id, title, isMini, projectId, done }]
+    createSelectedTasks: [],
 
     // Find & Join State
     publicRooms: [],
@@ -92,14 +91,14 @@ import {
     publicUnsubscribe: null,
     tickInterval: null,
 
-    // Local Focus Timer inside Battle
+    // Local Focus Timer & Tasks inside Battle
     timerRunning: false,
     timerLastTickMs: 0,
     localFocusSeconds: 0,
-    localTasks: [], // [{ id, title, isMini, projectId, done }]
-    lastSyncedSeconds: 0,
+    localTasks: [],
+    lastSyncedAt: 0,
 
-    // Notifications unread counter
+    // Notifications counter
     unreadNotifs: 0
   };
 
@@ -108,7 +107,7 @@ import {
   let fbDb = null;
 
   // ============================================================================
-  // 3. HOST TASKORA INTEGRATION HELPERS (Points, Profile, Tasks, Notifications)
+  // 3. HOST TASKORA INTEGRATION HELPERS
   // ============================================================================
   function safeJsonParse(raw, fallback) {
     try {
@@ -128,7 +127,7 @@ import {
   }
 
   /**
-   * Reads user's current Taskora points balance across possible host storage keys/globals
+   * Reads user's current Taskora points balance across storage keys, globals, or DOM
    */
   function getTaskoraPoints() {
     try {
@@ -142,10 +141,19 @@ import {
         if (v !== null && v !== '' && !Number.isNaN(Number(v))) return Number(v);
       }
 
-      const dataKeys = ['taskora_lite_data', 'taskoraData', 'taskora_state'];
-      for (const dk of dataKeys) {
-        const parsed = safeJsonParse(localStorage.getItem(dk), null);
-        if (parsed && typeof parsed.points === 'number') return parsed.points;
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.toLowerCase().includes('taskora')) continue;
+        const parsed = safeJsonParse(localStorage.getItem(key), null);
+        if (parsed && typeof parsed === 'object' && typeof parsed.points === 'number') {
+          return parsed.points;
+        }
+      }
+
+      const domPts = document.querySelector('#headerPoints, #userPoints, #pointsDisplay, .points-value');
+      if (domPts && domPts.textContent) {
+        const num = parseInt(domPts.textContent.replace(/[^\d-]/g, ''), 10);
+        if (!Number.isNaN(num)) return num;
       }
     } catch (_) {}
     return 500;
@@ -176,19 +184,20 @@ import {
       localStorage.setItem('taskora_points', String(next));
       localStorage.setItem('taskora_user_points', String(next));
 
-      const dataKeys = ['taskora_lite_data', 'taskoraData', 'taskora_state'];
-      for (const dk of dataKeys) {
-        const parsed = safeJsonParse(localStorage.getItem(dk), null);
-        if (parsed && typeof parsed === 'object') {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.toLowerCase().includes('taskora')) continue;
+        const parsed = safeJsonParse(localStorage.getItem(key), null);
+        if (parsed && typeof parsed === 'object' && typeof parsed.points === 'number') {
           parsed.points = next;
-          localStorage.setItem(dk, JSON.stringify(parsed));
+          localStorage.setItem(key, JSON.stringify(parsed));
         }
       }
 
       if (typeof window.updatePointsUI === 'function') window.updatePointsUI();
       if (typeof window.renderHeader === 'function') window.renderHeader();
 
-      document.querySelectorAll('#headerPoints, #userPoints, .points-value, [data-taskora-points]').forEach((el) => {
+      document.querySelectorAll('#headerPoints, #userPoints, #pointsDisplay, .points-value, [data-taskora-points]').forEach((el) => {
         el.textContent = String(next);
       });
     } catch (_) {}
@@ -197,48 +206,54 @@ import {
   }
 
   /**
-   * Reads user's main Taskora Profile Name & Picture (image URL / dataURL / emoji)
+   * Reads user's main Taskora Profile Name & Picture (URL / DataURL)
    */
   function getTaskoraMainProfile() {
     let name = '';
     let picture = '';
 
     try {
-      if (fbAuth && fbAuth.currentUser) {
-        if (fbAuth.currentUser.displayName) name = fbAuth.currentUser.displayName.trim();
-        if (fbAuth.currentUser.photoURL) picture = fbAuth.currentUser.photoURL.trim();
-      }
-      if (window.currentUser) {
-        if (!name && window.currentUser.displayName) name = String(window.currentUser.displayName).trim();
-        if (!picture && window.currentUser.photoURL) picture = String(window.currentUser.photoURL).trim();
+      const authUser = (fbAuth && fbAuth.currentUser) || (window.firebaseAuth && window.firebaseAuth.currentUser) || window.currentUser;
+      if (authUser) {
+        if (authUser.displayName) name = String(authUser.displayName).trim();
+        if (authUser.photoURL) picture = String(authUser.photoURL).trim();
       }
 
-      const profileKeys = ['taskora_profile', 'taskora_user_profile', 'userProfile', 'taskora_lite_data', 'taskoraData'];
-      for (const k of profileKeys) {
-        const obj = safeJsonParse(localStorage.getItem(k), null);
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key) continue;
+        const low = key.toLowerCase();
+        if (!low.includes('taskora') && !low.includes('profile') && !low.includes('user')) continue;
+        const obj = safeJsonParse(localStorage.getItem(key), null);
         if (!obj || typeof obj !== 'object') continue;
         const p = obj.profile || obj.user || obj;
         if (!name && (p.name || p.displayName || p.username)) {
-          name = String(p.name || p.displayName || p.username).trim();
+          const candidate = String(p.name || p.displayName || p.username).trim();
+          if (candidate && candidate.toLowerCase() !== 'guest' && candidate.toLowerCase() !== 'player') {
+            name = candidate;
+          }
         }
-        if (!picture && (p.photoURL || p.picture || p.avatarUrl || p.avatar)) {
-          const picVal = String(p.photoURL || p.picture || p.avatarUrl || p.avatar).trim();
+        if (!picture && (p.photoURL || p.picture || p.avatarUrl || p.avatar || p.image)) {
+          const picVal = String(p.photoURL || p.picture || p.avatarUrl || p.avatar || p.image).trim();
           if (picVal.startsWith('http') || picVal.startsWith('data:image')) {
             picture = picVal;
           }
         }
       }
 
-      // Check host DOM profile elements as fallback
+      if (!name) {
+        const nameInp = document.querySelector('#profileNameInput, #editProfileName, #userNameInput');
+        if (nameInp && nameInp.value && nameInp.value.trim()) name = nameInp.value.trim();
+      }
       if (!name) {
         const nameEl = document.querySelector('#profileName, #userName, #headerUserName, .profile-name');
-        if (nameEl && nameEl.textContent && nameEl.textContent.trim().length >= 1) {
+        if (nameEl && nameEl.textContent && nameEl.textContent.trim()) {
           const txt = nameEl.textContent.trim();
           if (txt.toLowerCase() !== 'guest' && txt.toLowerCase() !== 'player') name = txt;
         }
       }
       if (!picture) {
-        const imgEl = document.querySelector('#profileAvatar img, #userAvatar img, #headerAvatar img, img.profile-avatar, img.user-avatar');
+        const imgEl = document.querySelector('#profileAvatarImg, #profileAvatar img, #userAvatar img, #headerAvatar img, #profilePicPreview, img.profile-avatar, img.user-avatar');
         if (imgEl && imgEl.src && (imgEl.src.startsWith('http') || imgEl.src.startsWith('data:image'))) {
           picture = imgEl.src;
         }
@@ -285,13 +300,17 @@ import {
       else if (window.state && Array.isArray(window.state.tasks)) standaloneTasks = window.state.tasks;
 
       if (projects.length === 0 && standaloneTasks.length === 0) {
-        const keys = ['taskora_projects', 'taskora_lite_data', 'taskoraData', 'taskora_tasks'];
-        for (const k of keys) {
-          const parsed = safeJsonParse(localStorage.getItem(k), null);
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (!key || !key.toLowerCase().includes('taskora')) continue;
+          const parsed = safeJsonParse(localStorage.getItem(key), null);
           if (!parsed) continue;
           if (Array.isArray(parsed)) {
-            if (parsed[0] && (Array.isArray(parsed[0].tasks) || parsed[0].color)) projects = parsed;
-            else standaloneTasks = parsed;
+            if (parsed[0] && (Array.isArray(parsed[0].tasks) || parsed[0].color || parsed[0].name)) {
+              projects = parsed;
+            } else {
+              standaloneTasks = parsed;
+            }
           } else if (typeof parsed === 'object') {
             if (Array.isArray(parsed.projects)) projects = parsed.projects;
             if (Array.isArray(parsed.tasks)) standaloneTasks = parsed.tasks;
@@ -335,13 +354,12 @@ import {
   }
 
   /**
-   * Pushes a Battle Notification into Taskora's Notification Feed + Live Banner
+   * Pushes a Battle Notification into Taskora's Notification Feed + Live Top Banner
    */
   function pushArenaNotification(title, body, badgeType = 'battle') {
     state.unreadNotifs += 1;
     updateArenaNotifBadge();
 
-    // 1. Push into Taskora's persistent notification feed if available
     try {
       if (typeof window.addNotification === 'function') {
         window.addNotification(title, body, badgeType);
@@ -374,7 +392,6 @@ import {
       }
     } catch (_) {}
 
-    // 2. Show live top notification banner inside Focus Arena
     showLiveNotificationBanner(title, body);
   }
 
@@ -404,10 +421,9 @@ import {
       return;
     }
 
-    // Fallback: render built-in notification drawer if host modal not found
     const list = safeJsonParse(localStorage.getItem('taskora_notifications'), []);
     const html = list.length === 0
-      ? '<div style="text-align:center;padding:24px 0;color:var(--arena-muted);font-size:13px;">No notifications yet.</div>'
+      ? '<div style="text-align:center;padding:22px 0;color:var(--arena-muted);font-size:13px;">No battle notifications yet.</div>'
       : list.slice(0, 15).map((n) => `
           <div style="padding:12px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid var(--arena-border);margin-bottom:8px;">
             <div style="font-weight:700;font-size:13px;color:var(--arena-text);">${escapeHtml(n.title || 'Arena Update')}</div>
@@ -460,9 +476,6 @@ import {
     }, 4200);
   }
 
-  /**
-   * Shows a prominent Popup Alert / Error / Confirmation dialog inside Focus Arena
-   */
   function showArenaPopup({
     type = 'error',
     title = 'Notice',
@@ -538,7 +551,7 @@ import {
   }
 
   // ============================================================================
-  // 5. AVATAR RENDERER HELPER (Gamer SVG / Taskora Profile Picture / Initials)
+  // 5. AVATAR RENDERER HELPER
   // ============================================================================
   function renderAvatarHtml(avatarObj, fallbackName = 'P', sizePx = 44) {
     const av = avatarObj && typeof avatarObj === 'object' ? avatarObj : { type: 'gamer', value: 'ninja' };
@@ -566,7 +579,7 @@ import {
       .trim()
       .split(/\s+/)
       .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() || '')
+      .map((w) => (w[0] ? w[0].toUpperCase() : ''))
       .join('') || 'P';
 
     return `
@@ -583,7 +596,6 @@ import {
     if (window.TASKORA_FIREBASE_CONFIG) return window.TASKORA_FIREBASE_CONFIG;
     if (window.firebaseConfig) return window.firebaseConfig;
 
-    // Extract firebaseConfig object from inline script tags in Taskora HTML if present
     const scripts = document.querySelectorAll('script');
     for (const s of scripts) {
       const txt = s.textContent || '';
@@ -591,17 +603,26 @@ import {
         const match = txt.match(/firebaseConfig\s*=\s*(\{[\s\S]*?\});/);
         if (match && match[1]) {
           try {
-            // Convert JS object literal keys to valid JSON safely
-            const jsonStr = match[1]
+            const cleaned = match[1]
+              .replace(/\/\/.*$/gm, '')
               .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2":')
               .replace(/'/g, '"')
               .replace(/,\s*}/g, '}');
-            return JSON.parse(jsonStr);
+            return JSON.parse(cleaned);
           } catch (_) {}
         }
       }
     }
     return null;
+  }
+
+  function getOrCreateLocalFallbackUid() {
+    let localUid = localStorage.getItem('taskora_arena_local_uid');
+    if (!localUid) {
+      localUid = `local_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('taskora_arena_local_uid', localUid);
+    }
+    return localUid;
   }
 
   async function initFirebaseBackend() {
@@ -617,31 +638,48 @@ import {
         }
       }
 
-      if (!fbApp) return;
+      if (!fbApp) {
+        state.uid = getOrCreateLocalFallbackUid();
+        await loadPlayerProfile(state.uid);
+        renderArena();
+        return;
+      }
 
-      fbAuth = window.firebaseAuth || getAuth(fbApp);
-      fbDb = window.firebaseDb || getDatabase(fbApp);
+      fbAuth = window.firebaseAuth || window.auth || getAuth(fbApp);
+      fbDb = window.firebaseDb || window.db || getDatabase(fbApp);
+
+      if (fbAuth && fbAuth.currentUser) {
+        state.uid = fbAuth.currentUser.uid;
+        await loadPlayerProfile(state.uid);
+        renderArena();
+      }
 
       onAuthStateChanged(fbAuth, async (user) => {
         if (user) {
           state.uid = user.uid;
           await loadPlayerProfile(user.uid);
-          renderArena();
+          if (document.getElementById('taskoraArenaRoot')?.classList.contains('is-open')) {
+            subscribeToPublicRooms();
+            renderArena();
+          }
         } else {
           try {
             await signInAnonymously(fbAuth);
-          } catch (err) {
-            console.warn('Arena anonymous auth fallback:', err);
+          } catch (_) {
+            state.uid = getOrCreateLocalFallbackUid();
+            await loadPlayerProfile(state.uid);
+            renderArena();
           }
         }
       });
-    } catch (err) {
-      console.warn('Arena Firebase init notice:', err);
+    } catch (_) {
+      state.uid = getOrCreateLocalFallbackUid();
+      await loadPlayerProfile(state.uid);
+      renderArena();
     }
   }
 
   async function loadPlayerProfile(uid) {
-    // Load local cached fighter profile first for instant UI
     const cached = safeJsonParse(localStorage.getItem(`taskora_fighter_${uid}`), null);
     if (cached && cached.name) {
       state.playerProfile = cached;
@@ -649,36 +687,33 @@ import {
       state.draftAvatar = cached.avatar || { type: 'gamer', value: 'ninja' };
     }
 
-    if (!fbDb) return;
+    if (fbDb && uid && !uid.startsWith('local_')) {
+      try {
+        const snap = await get(ref(fbDb, `users/${uid}/playerProfile`));
+        if (snap.exists()) {
+          const val = snap.val();
+          state.playerProfile = {
+            uid,
+            playerId: val.playerId || `FTR-${uid.slice(0, 6).toUpperCase()}`,
+            name: val.name || 'Fighter',
+            avatar: val.avatar || { type: 'gamer', value: 'ninja' }
+          };
+          state.draftName = state.playerProfile.name;
+          state.draftAvatar = { ...state.playerProfile.avatar };
+          localStorage.setItem(`taskora_fighter_${uid}`, JSON.stringify(state.playerProfile));
+          return;
+        }
+      } catch (_) {}
+    }
 
-    try {
-      const snap = await get(ref(fbDb, `users/${uid}/playerProfile`));
-      if (snap.exists()) {
-        const val = snap.val();
-        state.playerProfile = {
-          uid,
-          playerId: val.playerId || `FTR-${uid.slice(0, 6).toUpperCase()}`,
-          name: val.name || 'Fighter',
-          avatar: val.avatar || { type: 'gamer', value: 'ninja' }
-        };
-        state.draftName = state.playerProfile.name;
-        state.draftAvatar = { ...state.playerProfile.avatar };
-        localStorage.setItem(`taskora_fighter_${uid}`, JSON.stringify(state.playerProfile));
-      } else if (!state.playerProfile) {
-        // First time user: prompt Fighter Profile setup popup right on top
-        const mainProf = getTaskoraMainProfile();
-        state.draftName = mainProf.name !== 'Taskora Fighter' ? mainProf.name : 'Player';
-        state.draftAvatar = mainProf.picture
-          ? { type: 'profile', value: mainProf.picture }
-          : { type: 'gamer', value: 'ninja' };
-        state.profileModalOpen = true;
-        state.profileModalRequired = true;
-      }
-    } catch (err) {
-      if (!state.playerProfile) {
-        state.profileModalOpen = true;
-        state.profileModalRequired = true;
-      }
+    if (!state.playerProfile) {
+      const mainProf = getTaskoraMainProfile();
+      state.draftName = mainProf.name !== 'Taskora Fighter' ? mainProf.name : 'Player';
+      state.draftAvatar = mainProf.picture
+        ? { type: 'profile', value: mainProf.picture }
+        : { type: 'gamer', value: 'ninja' };
+      state.profileModalOpen = true;
+      state.profileModalRequired = true;
     }
   }
 
@@ -693,15 +728,8 @@ import {
       return;
     }
 
-    const uid = state.uid || (fbAuth && fbAuth.currentUser && fbAuth.currentUser.uid);
-    if (!uid) {
-      showArenaPopup({
-        type: 'error',
-        title: 'Connecting to Arena',
-        message: 'Still signing into Taskora Arena. Please wait a second and tap Save again.'
-      });
-      return;
-    }
+    const uid = state.uid || (fbAuth && fbAuth.currentUser && fbAuth.currentUser.uid) || getOrCreateLocalFallbackUid();
+    state.uid = uid;
 
     const profileObj = {
       uid,
@@ -711,7 +739,7 @@ import {
     };
 
     try {
-      if (fbDb) {
+      if (fbDb && !uid.startsWith('local_')) {
         await set(ref(fbDb, `users/${uid}/playerProfile`), profileObj);
       }
       state.playerProfile = profileObj;
@@ -719,7 +747,7 @@ import {
       state.profileModalOpen = false;
       state.profileModalRequired = false;
       renderArena();
-      showLiveNotificationBanner('Fighter Profile Updated', `Ready for 1v1 battles as ${cleanName}`);
+      showLiveNotificationBanner('Fighter Profile Saved', `Ready for 1v1 battles as ${cleanName}`);
     } catch (err) {
       showArenaPopup({
         type: 'error',
@@ -762,8 +790,8 @@ import {
     if (state.activeChallenge.status !== 'active') return;
 
     const now = Date.now();
-    if (!force && now - state.lastSyncedSeconds < 4500) return;
-    state.lastSyncedSeconds = now;
+    if (!force && now - state.lastSyncedAt < 4000) return;
+    state.lastSyncedAt = now;
 
     const score = computeMemberScore(state.localFocusSeconds, state.localTasks);
 
@@ -779,8 +807,8 @@ import {
 
       await update(ref(fbDb, `challenges/${state.activeCode}/privateSelections/${state.uid}`), {
         uid: state.uid,
-        projectId: state.localTasks[0]?.projectId || 'default',
-        mainTaskId: state.localTasks[0]?.id || 'task_1',
+        projectId: (state.localTasks[0] && state.localTasks[0].projectId) || 'default',
+        mainTaskId: (state.localTasks[0] && state.localTasks[0].id) || 'task_1',
         tasks: state.localTasks
       });
     } catch (_) {}
@@ -797,7 +825,6 @@ import {
     const endsAt = Number(challenge.endsAt) || (startedAt + goalMs);
     if (Date.now() < endsAt) return;
 
-    // Goal period has ended! Sync final local score and settle once
     await syncMyBattleProgress(true);
 
     const members = challenge.members || {};
@@ -808,7 +835,10 @@ import {
     const oppUid = uids.find((id) => id !== state.uid);
     const opp = members[oppUid] || {};
 
-    const myPts = Number(me.battlePoints) || computeMemberScore(state.localFocusSeconds, state.localTasks).battlePoints;
+    const myPts = Math.max(
+      Number(me.battlePoints) || 0,
+      computeMemberScore(state.localFocusSeconds, state.localTasks).battlePoints
+    );
     const oppPts = Number(opp.battlePoints) || 0;
 
     let nextStatus = 'completed';
@@ -877,8 +907,7 @@ import {
 
   async function handleCreateBattle() {
     if (!state.playerProfile) {
-      state.profileModalOpen = true;
-      renderArena();
+      openFighterProfileEditor(true);
       return;
     }
 
@@ -895,7 +924,6 @@ import {
       return;
     }
 
-    // Requirement #2: Popup error if no task selected
     if (!state.createSelectedTasks || state.createSelectedTasks.length === 0) {
       showArenaPopup({
         type: 'error',
@@ -982,14 +1010,12 @@ import {
         });
       }
 
-      // Deduct stake upon room creation
       adjustTaskoraPoints(-stake, `Staked in Battle #${code}`);
 
       state.localFocusSeconds = 0;
       state.localTasks = myTasks;
       state.timerRunning = false;
 
-      // Requirement #2: Show battle creation as notification
       pushArenaNotification(
         'Battle Created',
         `"${title}" (#${code}) • ${goalMinutes}m goal • ${stake} PTS stake is live!`
@@ -1040,7 +1066,6 @@ import {
       }
 
       if (room.createdBy === state.uid) {
-        // Re-enter own open room
         subscribeToChallenge(code);
         return;
       }
@@ -1073,7 +1098,6 @@ import {
       return;
     }
 
-    // Requirement #2: Popup error if no task selected
     if (!state.joinSelectedTasks || state.joinSelectedTasks.length === 0) {
       showArenaPopup({
         type: 'error',
@@ -1113,7 +1137,6 @@ import {
     };
 
     try {
-      // Transition room from 'open' -> 'ready' first (matches Firebase rule transition), then start 'active'
       await update(ref(fbDb, `challenges/${code}`), {
         status: 'ready',
         [`members/${state.uid}`]: myMember,
@@ -1133,7 +1156,6 @@ import {
 
       await set(ref(fbDb, `users/${state.uid}/challengeCodes/${code}`), true);
 
-      // Remove public listing since match is now full
       try {
         await remove(ref(fbDb, `publicChallenges/${code}`));
       } catch (_) {}
@@ -1146,8 +1168,7 @@ import {
       state.timerLastTickMs = Date.now();
       state.pendingJoinRoom = null;
 
-      // Requirement #2: Show Battle Joined & Revealed as notification
-      const creatorName = room.members?.[room.createdBy]?.name || 'Opponent';
+      const creatorName = (room.members && room.members[room.createdBy] && room.members[room.createdBy].name) || 'Opponent';
       pushArenaNotification(
         'Battle Joined & Revealed!',
         `You joined "${room.title}" (#${code}) vs ${creatorName}. Timer started!`
@@ -1173,7 +1194,7 @@ import {
     const challengeRef = ref(fbDb, `challenges/${code}`);
     let prevStatus = null;
 
-    const unsub = onValue(challengeRef, async (snap) => {
+    onValue(challengeRef, async (snap) => {
       if (!snap.exists()) {
         state.activeCode = null;
         state.activeChallenge = null;
@@ -1185,22 +1206,19 @@ import {
       const data = snap.val();
       state.activeChallenge = data;
 
-      // Restore local tasks from privateSelections if reconnecting
       const savedSel = data.privateSelections && data.privateSelections[state.uid];
       if (savedSel && Array.isArray(savedSel.tasks) && state.localTasks.length === 0) {
         state.localTasks = savedSel.tasks;
       }
 
-      // Restore local focus seconds if reconnecting
       const myMem = data.members && data.members[state.uid];
       if (myMem && typeof myMem.focusSeconds === 'number' && myMem.focusSeconds > state.localFocusSeconds) {
         state.localFocusSeconds = myMem.focusSeconds;
       }
 
-      // Notify creator when an opponent joins and reveals/starts the match!
       if (prevStatus === 'open' && (data.status === 'ready' || data.status === 'active')) {
         const oppUid = Object.keys(data.members || {}).find((id) => id !== state.uid);
-        const oppName = (oppUid && data.members[oppUid]?.name) || 'A Challenger';
+        const oppName = (oppUid && data.members[oppUid] && data.members[oppUid].name) || 'A Challenger';
         state.timerRunning = true;
         state.timerLastTickMs = Date.now();
 
@@ -1210,7 +1228,6 @@ import {
         );
       }
 
-      // Auto-start timer if room is active and wasn't running yet
       if (data.status === 'active' && prevStatus !== 'active') {
         state.timerRunning = true;
         state.timerLastTickMs = Date.now();
@@ -1218,7 +1235,6 @@ import {
 
       prevStatus = data.status;
 
-      // Route screen based on live room status
       if (data.status === 'open' || data.status === 'ready') {
         state.screen = 'ready';
       } else if (data.status === 'active') {
@@ -1227,8 +1243,8 @@ import {
         state.screen = 'result';
         const members = data.members || {};
         const oppUid = Object.keys(members).find((id) => id !== state.uid);
-        const myPts = Number(members[state.uid]?.battlePoints) || 0;
-        const oppPts = Number((oppUid && members[oppUid]?.battlePoints) || 0);
+        const myPts = Number((members[state.uid] && members[state.uid].battlePoints) || 0);
+        const oppPts = Number((oppUid && members[oppUid] && members[oppUid].battlePoints) || 0);
         applyLocalSettlementOnce(data.code, data.status, data.winnerUid || '', Number(data.stake) || 0, myPts, oppPts);
       } else if (data.status === 'cancelled') {
         state.activeCode = null;
@@ -1322,7 +1338,7 @@ import {
   }
 
   // ============================================================================
-  // 9. LIVE 1-SECOND TIMER LOOP (Updates Goal Countdown & Focus Points)
+  // 9. LIVE 1-SECOND TIMER LOOP
   // ============================================================================
   function startArenaTicker() {
     if (state.tickInterval) clearInterval(state.tickInterval);
@@ -1339,10 +1355,7 @@ import {
         state.timerLastTickMs = now;
       }
 
-      // Check if Goal Period ended
       settleBattleIfGoalEnded(state.activeChallenge);
-
-      // Update live countdown & score numbers smoothly without re-mounting inputs
       updateLiveBattleDom();
     }, 1000);
   }
@@ -1422,7 +1435,7 @@ import {
   }
 
   // ============================================================================
-  // 10. UI INJECTION, STYLES & PERSISTENT HEADER RENDERING
+  // 10. UI STYLES, SHELL & PERSISTENT HEADER
   // ============================================================================
   function injectArenaStyles() {
     if (document.getElementById('taskoraArenaStyles')) return;
@@ -1442,7 +1455,7 @@ import {
         color: var(--arena-text, #f8fafc);
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
         --arena-card: rgba(17, 25, 40, 0.78);
-        --arena-card-strong: rgba(15, 23, 42, 0.94);
+        --arena-card-strong: rgba(15, 23, 42, 0.96);
         --arena-border: rgba(255, 255, 255, 0.09);
         --arena-muted: #94a3b8;
         --arena-text: #f8fafc;
@@ -1452,17 +1465,17 @@ import {
         display: flex;
       }
 
-      /* Persistent Header Always Visible on Every Screen */
+      /* Persistent Header Always Visible Across Every Screen & Modal */
       .arena-header {
         flex-shrink: 0;
         position: relative;
-        z-index: 40;
+        z-index: 100220;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 10px;
         padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
-        background: rgba(7, 11, 20, 0.82);
+        background: rgba(7, 11, 20, 0.9);
         backdrop-filter: blur(18px);
         -webkit-backdrop-filter: blur(18px);
         border-bottom: 1px solid var(--arena-border);
@@ -1650,7 +1663,6 @@ import {
         border: 1px solid rgba(239, 68, 68, 0.32);
       }
 
-      /* Avatar Box */
       .arena-avatar {
         display: flex;
         align-items: center;
@@ -1659,7 +1671,6 @@ import {
         box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
       }
 
-      /* Scoring Rule Chips */
       .arena-rules-strip {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
@@ -1684,7 +1695,6 @@ import {
         margin-top: 2px;
       }
 
-      /* Preset Chips */
       .arena-chip-row {
         display: flex;
         flex-wrap: wrap;
@@ -1706,7 +1716,6 @@ import {
         color: #fff;
       }
 
-      /* Task Selection & Battle Checklist */
       .arena-task-list {
         display: flex;
         flex-direction: column;
@@ -1763,7 +1772,6 @@ import {
         flex-shrink: 0;
       }
 
-      /* VS Scoreboard & Tug Bar */
       .arena-vs-grid {
         display: grid;
         grid-template-columns: 1fr auto 1fr;
@@ -1814,14 +1822,17 @@ import {
         color: #fca5a5;
       }
 
-      /* Fighter Profile & Gamer Avatar Modal (Always High Z-Index Inside Arena) */
+      /* Fighter Profile & Gamer Avatar Modal (Always Below Header & Above Screens) */
       .arena-modal-overlay {
         position: fixed;
-        inset: 0;
+        top: calc(64px + env(safe-area-inset-top, 0px));
+        left: 0;
+        right: 0;
+        bottom: 0;
         z-index: 100180;
-        background: rgba(3, 7, 18, 0.82);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
+        background: rgba(3, 7, 18, 0.86);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1830,7 +1841,7 @@ import {
       .arena-modal-sheet {
         width: 100%;
         max-width: 420px;
-        max-height: 88dvh;
+        max-height: 100%;
         overflow-y: auto;
         background: var(--arena-card-strong);
         border: 1px solid var(--arena-border);
@@ -1865,11 +1876,11 @@ import {
         color: #fff;
       }
 
-      /* Popup Error / Confirm Dialog (Z-Index Above Everything) */
+      /* Popup Error / Confirm Dialog */
       .arena-popup-backdrop {
         position: fixed;
         inset: 0;
-        z-index: 100250;
+        z-index: 100260;
         background: rgba(2, 6, 23, 0.82);
         backdrop-filter: blur(10px);
         display: flex;
@@ -1929,10 +1940,10 @@ import {
       /* Live Battle Notification Toast Banner */
       #arenaToastLayer {
         position: fixed;
-        top: calc(68px + env(safe-area-inset-top, 0px));
+        top: calc(70px + env(safe-area-inset-top, 0px));
         left: 14px;
         right: 14px;
-        z-index: 100200;
+        z-index: 100240;
         pointer-events: none;
         display: flex;
         justify-content: center;
@@ -1995,7 +2006,6 @@ import {
       document.body.appendChild(root);
     }
 
-    // Close host legacy challenge modal if open
     const legacyModal = document.getElementById('challengeModal');
     if (legacyModal) {
       legacyModal.style.display = 'none';
@@ -2006,6 +2016,7 @@ import {
   }
 
   function getScreenSubtitle() {
+    if (state.profileModalOpen) return 'Fighter Identity & Avatar';
     switch (state.screen) {
       case 'create': return 'New 1v1 Points Battle';
       case 'find': return 'Public Arenas';
@@ -2018,9 +2029,13 @@ import {
   }
 
   function handleHeaderBack() {
-    if (state.profileModalOpen && !state.profileModalRequired) {
-      state.profileModalOpen = false;
-      renderArena();
+    if (state.profileModalOpen) {
+      if (!state.profileModalRequired) {
+        state.profileModalOpen = false;
+        renderArena();
+      } else {
+        closeFocusArena();
+      }
       return;
     }
 
@@ -2064,7 +2079,6 @@ import {
       return;
     }
 
-    // Exit Focus Arena back to main Taskora app
     closeFocusArena();
   }
 
@@ -2129,14 +2143,13 @@ import {
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
             <div>
               <div style="font-size:18px;font-weight:800;color:#fff;">Fighter Profile</div>
-              <div style="font-size:12px;color:var(--arena-muted);">Customize your 1v1 arena identity</div>
+              <div style="font-size:12px;color:var(--arena-muted);">Set your 1v1 arena name & avatar</div>
             </div>
             ${!state.profileModalRequired ? `
               <button type="button" class="arena-icon-btn" id="arenaCloseProfileModal" style="width:34px;height:34px;border-radius:11px;">✕</button>
             ` : ''}
           </div>
 
-          <!-- Live Preview Banner -->
           <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,0.05);border:1px solid var(--arena-border);margin-bottom:14px;">
             ${renderAvatarHtml(state.draftAvatar, state.draftName || 'P', 52)}
             <div style="min-width:0;flex:1;">
@@ -2149,7 +2162,6 @@ import {
             </div>
           </div>
 
-          <!-- One-Tap Use Same as Taskora Profile Name & Picture -->
           <button type="button" class="arena-btn arena-btn-secondary" id="arenaUseTaskoraProfileBtn" style="margin-bottom:14px;justify-content:space-between;padding:11px 14px;">
             <span style="display:flex;align-items:center;gap:9px;min-width:0;">
               ${renderAvatarHtml(
@@ -2158,16 +2170,15 @@ import {
                 28
               )}
               <span style="text-align:left;min-width:0;">
-                <div style="font-size:12px;font-weight:800;color:#fff;">Use Taskora Profile</div>
+                <div style="font-size:12px;font-weight:800;color:#fff;">Use Same as Profile Name & Picture</div>
                 <div style="font-size:11px;color:var(--arena-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                  ${escapeHtml(mainProf.name)}${mainProf.picture ? ' + Photo' : ' (Name & Initials)'}
+                  ${escapeHtml(mainProf.name)}${mainProf.picture ? ' + Profile Photo' : ' (Name & Initials)'}
                 </div>
               </span>
             </span>
-            <span style="font-size:11px;font-weight:800;color:var(--accent-primary,#22d3ee);flex-shrink:0;">APPLY</span>
+            <span style="font-size:11px;font-weight:800;color:var(--accent-primary,#22d3ee);flex-shrink:0;">USE</span>
           </button>
 
-          <!-- Fighter Name Input -->
           <label class="arena-label" for="arenaFighterNameInput">Fighter Name</label>
           <input
             type="text"
@@ -2179,8 +2190,7 @@ import {
             style="margin-bottom:14px;"
           />
 
-          <!-- Gamer Avatar Grid -->
-          <label class="arena-label">Choose Gamer Avatar</label>
+          <label class="arena-label">Or Choose Gamer Avatar</label>
           <div class="arena-avatar-grid">
             ${GAMER_AVATARS.map((g) => {
               const picked = state.draftAvatar.type === 'gamer' && state.draftAvatar.value === g.id;
@@ -2209,7 +2219,6 @@ import {
 
     return `
       <div class="arena-container">
-        <!-- Fighter Card -->
         <div class="arena-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div style="display:flex;align-items:center;gap:12px;min-width:0;">
             ${renderAvatarHtml(prof.avatar, prof.name, 52)}
@@ -2223,11 +2232,10 @@ import {
           </button>
         </div>
 
-        <!-- Points Battle Scoring Rules -->
         <div class="arena-card">
           <div style="font-size:13px;font-weight:800;margin-bottom:4px;">Highest Points Wins the Goal Period</div>
           <div style="font-size:12px;color:var(--arena-muted);margin-bottom:12px;">
-            Earn battle points from focus minutes and completed tasks before the goal timer ends. Winner takes 200% of the stake!
+            Score points from focus minutes and completed tasks before the goal timer ends. Winner takes 200% of the stake!
           </div>
           <div class="arena-rules-strip">
             <div class="arena-rule-chip">
@@ -2245,7 +2253,6 @@ import {
           </div>
         </div>
 
-        <!-- Main Actions -->
         <button type="button" class="arena-btn arena-btn-primary" id="arenaGoCreateBtn" style="padding:16px;">
           + Create 1v1 Points Battle
         </button>
@@ -2264,7 +2271,6 @@ import {
 
   function renderTaskPickerHtml(selectedList, listPrefix) {
     const avail = getTaskoraAvailableTasks();
-    // Merge any custom quick tasks already in selectedList
     const merged = [...avail];
     selectedList.forEach((sel) => {
       if (!merged.some((m) => m.id === sel.id)) merged.unshift(sel);
@@ -2277,7 +2283,6 @@ import {
           <span style="font-size:11px;font-weight:800;color:var(--accent-primary,#22d3ee);">${selectedList.length} selected</span>
         </div>
 
-        <!-- Inline Quick Add Battle Task -->
         <div style="display:flex;gap:8px;margin-bottom:10px;">
           <input type="text" id="${listPrefix}QuickTaskInput" class="arena-input" placeholder="Add quick task for this battle..." style="padding:10px 12px;font-size:13px;" />
           <button type="button" class="arena-btn arena-btn-secondary" id="${listPrefix}QuickTaskBtn" style="width:auto;padding:10px 14px;font-size:12px;">Add</button>
@@ -2492,7 +2497,6 @@ import {
 
     return `
       <div class="arena-container">
-        <!-- Goal Period Countdown Banner -->
         <div class="arena-card" style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;">
           <div>
             <div style="font-size:11px;font-weight:800;color:var(--arena-muted);text-transform:uppercase;">Goal Period Remaining</div>
@@ -2506,7 +2510,6 @@ import {
           </div>
         </div>
 
-        <!-- Live VS Points Scoreboard -->
         <div class="arena-card">
           <div class="arena-vs-grid">
             <div class="arena-vs-player">
@@ -2531,7 +2534,6 @@ import {
           </div>
         </div>
 
-        <!-- Focus Timer Controls (+10 PTS / min) -->
         <div class="arena-card" style="text-align:center;">
           <div style="font-size:11px;font-weight:800;color:var(--accent-primary,#22d3ee);text-transform:uppercase;">
             Your Focus Time (+${PTS_PER_FOCUS_MINUTE} PTS / Min)
@@ -2544,7 +2546,6 @@ import {
           </button>
         </div>
 
-        <!-- Interactive Battle Tasks (+50 PTS Task / +25 PTS Mini-Task) -->
         <div class="arena-card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
             <div style="font-size:13px;font-weight:800;">Your Battle Tasks</div>
@@ -2658,7 +2659,6 @@ import {
   }
 
   function bindArenaEvents() {
-    // Persistent Header Buttons
     const backBtn = document.getElementById('arenaBackBtn');
     if (backBtn) backBtn.onclick = handleHeaderBack;
 
@@ -2668,7 +2668,6 @@ import {
     const notifBtn = document.getElementById('arenaNotifBtn');
     if (notifBtn) notifBtn.onclick = openTaskoraNotifications;
 
-    // Profile Modal Events
     const closeProfBtn = document.getElementById('arenaCloseProfileModal');
     if (closeProfBtn) {
       closeProfBtn.onclick = () => {
@@ -2706,7 +2705,6 @@ import {
     const saveProfBtn = document.getElementById('arenaSaveProfileBtn');
     if (saveProfBtn) saveProfBtn.onclick = saveFighterProfile;
 
-    // Lobby Buttons
     const lobbyEditBtn = document.getElementById('arenaLobbyEditProfileBtn');
     if (lobbyEditBtn) lobbyEditBtn.onclick = () => openFighterProfileEditor(false);
 
@@ -2742,7 +2740,6 @@ import {
       };
     }
 
-    // Create Screen Events
     const createTitleInp = document.getElementById('arenaCreateTitleInput');
     if (createTitleInp) {
       createTitleInp.oninput = (e) => {
@@ -2771,7 +2768,6 @@ import {
       };
     });
 
-    // Task Picker Toggle & Quick Add (Create & Join)
     document.querySelectorAll('[data-pick-task]').forEach((row) => {
       row.onclick = () => {
         const tid = row.getAttribute('data-pick-task');
@@ -2822,7 +2818,6 @@ import {
     const submitCreateBtn = document.getElementById('arenaSubmitCreateBtn');
     if (submitCreateBtn) submitCreateBtn.onclick = handleCreateBattle;
 
-    // Find & Join Events
     const directCodeInp = document.getElementById('arenaDirectCodeInput');
     if (directCodeInp) {
       directCodeInp.oninput = (e) => {
@@ -2850,7 +2845,6 @@ import {
     const confirmJoinBtn = document.getElementById('arenaConfirmJoinBtn');
     if (confirmJoinBtn) confirmJoinBtn.onclick = confirmJoinBattle;
 
-    // Ready Screen Events
     const copyCodeBtn = document.getElementById('arenaCopyCodeBtn');
     if (copyCodeBtn && state.activeChallenge) {
       copyCodeBtn.onclick = async () => {
@@ -2864,7 +2858,6 @@ import {
     const cancelRoomBtn = document.getElementById('arenaCancelRoomBtn');
     if (cancelRoomBtn) cancelRoomBtn.onclick = handleHeaderBack;
 
-    // Active Battle Events
     const toggleTimerBtn = document.getElementById('arenaToggleTimerBtn');
     if (toggleTimerBtn) {
       toggleTimerBtn.onclick = () => {
@@ -2886,7 +2879,6 @@ import {
       };
     });
 
-    // Result Screen Events
     const backLobbyBtn = document.getElementById('arenaBackToLobbyBtn');
     if (backLobbyBtn) {
       backLobbyBtn.onclick = () => {
@@ -2901,7 +2893,7 @@ import {
   }
 
   // ============================================================================
-  // 13. OPEN / CLOSE & FIRST-CLICK LEGACY INTERCEPTION
+  // 13. OPEN / CLOSE & LEGACY MODAL INTERCEPTION
   // ============================================================================
   function openFocusArena() {
     const root = ensureArenaShell();
@@ -2922,18 +2914,17 @@ import {
     }
   }
 
-  // Expose public entrypoints on window
   window.openFocusArena = openFocusArena;
   window.openChallenges = openFocusArena;
+  window.openChallengeModal = openFocusArena;
   window.taskoraOpenChallengeArena = openFocusArena;
   window.taskoraExitChallengeToMain = closeFocusArena;
 
-  // Intercept any click on Taskora's Challenge navigation button before legacy handlers run
   document.addEventListener(
     'click',
     (e) => {
       const target = e.target && e.target.closest
-        ? e.target.closest('[onclick*="openChallenges"], #challengeNavBtn, #navChallengeBtn, [data-tab="challenge"]')
+        ? e.target.closest('[onclick*="openChallenges"], [onclick*="openChallenge"], #challengeNavBtn, #navChallengeBtn, [data-tab="challenge"]')
         : null;
       if (target) {
         e.preventDefault();
@@ -2944,16 +2935,29 @@ import {
     true
   );
 
-  // Immediately take over if user already tapped Challenge while ES module was loading
+  // Watch #challengeModal so if any host script opens it, Focus Arena takes over immediately
   const existingLegacy = document.getElementById('challengeModal');
-  if (
-    existingLegacy &&
-    (existingLegacy.style.display === 'flex' ||
+  if (existingLegacy) {
+    const observer = new MutationObserver(() => {
+      if (
+        existingLegacy.style.display === 'flex' ||
+        existingLegacy.style.display === 'block' ||
+        existingLegacy.classList.contains('active') ||
+        existingLegacy.classList.contains('open')
+      ) {
+        openFocusArena();
+      }
+    });
+    observer.observe(existingLegacy, { attributes: true, attributeFilter: ['style', 'class'] });
+
+    if (
+      existingLegacy.style.display === 'flex' ||
       existingLegacy.style.display === 'block' ||
       existingLegacy.classList.contains('active') ||
-      existingLegacy.classList.contains('open'))
-  ) {
-    openFocusArena();
+      existingLegacy.classList.contains('open')
+    ) {
+      openFocusArena();
+    }
   }
 
   initFirebaseBackend();
