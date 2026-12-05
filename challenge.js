@@ -27,6 +27,7 @@ import {
   // Scoring Constants: Points per focus minute & per completed mini-task
   const POINTS_PER_FOCUS_MIN = 2;
   const POINTS_PER_MINI_TASK = 10;
+  const FIRST_FINISH_BONUS_PTS = 15;
 
   // Gamer Avatar Presets
   const GAMER_AVATARS = [
@@ -163,16 +164,18 @@ import {
     }
   }
 
-  // Calculate unified battle score: 2 PTS per focus minute + 10 PTS per completed mini-task
-  function computeBattleScore(validFocusMs, completedTasksCount, isMiniMode) {
+  // Calculate unified battle score: 2 PTS/min + 10 PTS/task + 15 PTS speed bonus if first to finish
+  function computeBattleScore(validFocusMs, completedTasksCount, isMiniMode, isFirstFinisher = false) {
     const focusMins = Math.max(0, Number(validFocusMs) || 0) / 60000;
     const focusPoints = Math.round(focusMins * POINTS_PER_FOCUS_MIN * 10) / 10;
     const taskPoints = isMiniMode ? Math.max(0, Number(completedTasksCount) || 0) * POINTS_PER_MINI_TASK : 0;
-    const totalPoints = Math.round((focusPoints + taskPoints) * 10) / 10;
+    const speedBonus = isFirstFinisher ? FIRST_FINISH_BONUS_PTS : 0;
+    const totalPoints = Math.round((focusPoints + taskPoints + speedBonus) * 10) / 10;
     return {
       focusMins: Math.round(focusMins * 10) / 10,
       focusPoints,
       taskPoints,
+      speedBonus,
       totalPoints,
     };
   }
@@ -180,13 +183,22 @@ import {
   function getHostProfileInfo() {
     const s = state();
     const u = auth.currentUser;
-    const hostName = safe(s?.profile?.name || u?.displayName || "Player");
+    const domName =
+      document.getElementById("headerProfileName")?.textContent ||
+      document.getElementById("profileNameDisplay")?.textContent ||
+      document.getElementById("settingsNameInput")?.value ||
+      "";
+    const domImg =
+      document.querySelector("#headerAvatarImg, #profileAvatarImg, .profile-avatar img")?.getAttribute("src") || "";
+
+    const hostName = safe(s?.profile?.name || u?.displayName || domName || "Player");
     const hostPhoto =
       s?.profile?.avatarUrl ||
       s?.profile?.photoURL ||
       s?.profile?.picture ||
       s?.profile?.avatar ||
       u?.photoURL ||
+      domImg ||
       "";
     return { name: hostName, photoUrl: String(hostPhoto || "") };
   }
@@ -872,7 +884,7 @@ import {
         top: 0;
         z-index: 40;
         width: 100%;
-        background: rgba(5, 7, 13, 0.76);
+        background: rgba(5, 7, 13, 0.82);
         backdrop-filter: blur(24px) saturate(160%);
         -webkit-backdrop-filter: blur(24px) saturate(160%);
         border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -880,8 +892,9 @@ import {
         flex-shrink: 0;
       }
       .tka-topbar-inner {
-        max-width: 36rem;
-        margin: 0 auto;
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
         padding: 0 16px;
         height: 4rem;
         display: flex;
@@ -1515,17 +1528,18 @@ import {
       }
       .tka-timer-shell {
         width: 100%;
-        max-width: 36rem;
+        max-width: 100%;
         margin: 0 auto;
-        padding: 12px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+        padding: 12px 14px calc(18px + env(safe-area-inset-bottom, 0px));
         flex: 1;
         display: flex;
         flex-direction: column;
-        justify-content: center;
       }
       .tka-timer-shell > .tka-card {
         width: 100%;
-        padding: 18px;
+        flex: 1;
+        padding: 18px 16px;
+        border-radius: 26px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -1533,8 +1547,8 @@ import {
 
       .tka-ring-box {
         position: relative;
-        width: clamp(164px, 42vw, 200px);
-        height: clamp(164px, 42vw, 200px);
+        width: clamp(205px, 54vw, 248px);
+        height: clamp(205px, 54vw, 248px);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1544,10 +1558,10 @@ import {
         grid-template-columns: 1fr auto auto;
         gap: 8px;
         align-items: stretch;
-        margin-bottom: 10px;
+        margin-bottom: 12px;
       }
       .tka-timer-hud {
-        padding: 10px 12px;
+        padding: 11px 12px;
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 6px;
@@ -1884,47 +1898,42 @@ import {
                 <h1 id="battleTimerTitle" style="font-size:17px;font-weight:800;color:#ffffff;margin:0;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Focus Battle</h1>
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-              <button type="button" onclick="taskoraLeaveBattleFromTimer()" style="background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.28);border-radius:12px;color:#fda4af;font-size:11px;font-weight:700;cursor:pointer;height:38px;padding:0 11px;">
-                Forfeit
-              </button>
-              <button type="button" class="tka-icon-btn" onclick="taskoraOpenNotifications()" aria-label="Notifications">
-                <i class="fa-regular fa-bell" style="font-size:13px;"></i>
-                <span class="tka-bell-badge tka-hidden">0</span>
-              </button>
-            </div>
+            <button type="button" class="tka-icon-btn" onclick="taskoraOpenNotifications()" aria-label="Notifications">
+              <i class="fa-regular fa-bell" style="font-size:13px;"></i>
+              <span class="tka-bell-badge tka-hidden">0</span>
+            </button>
           </div>
         </header>
 
         <div class="tka-timer-shell">
           <div class="tka-card">
-            <div class="tka-subcard" style="padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+            <div class="tka-subcard" style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
               <div style="display:flex;align-items:center;gap:10px;min-width:0;">
                 <div id="battleMyAvatarBox" class="tka-avatar sm"><span id="battleMyAvatar">YO</span></div>
                 <div style="min-width:0;">
-                  <div id="battleMyName" style="font-size:13px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">You</div>
+                  <div id="battleMyName" style="font-size:13.5px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">You</div>
                   <div id="battleMyProgressLabel" class="tka-mono" style="font-size:11px;color:#94a3b8;">00:00 / 30:00</div>
-                  <div id="battleMyScorePill" class="tka-mono" style="font-size:11px;font-weight:800;color:#fbbf24;margin-top:1px;">0 PTS</div>
+                  <div id="battleMyScorePill" class="tka-mono" style="font-size:11.5px;font-weight:800;color:#fbbf24;margin-top:1px;">0 PTS</div>
                 </div>
               </div>
 
-              <div style="font-size:12px;font-weight:800;font-style:italic;color:#fbbf24;">VS</div>
+              <div style="font-size:13px;font-weight:800;font-style:italic;color:#fbbf24;">VS</div>
 
               <div style="display:flex;align-items:center;gap:10px;min-width:0;text-align:right;">
                 <div style="min-width:0;">
-                  <div id="battleOppName" style="font-size:13px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Rival</div>
+                  <div id="battleOppName" style="font-size:13.5px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Rival</div>
                   <div style="margin-top:2px;">
                     <span id="battleOppStatusPill" class="tka-opp-pill waiting">Waiting</span>
                   </div>
-                  <div id="battleOppScorePill" class="tka-mono" style="font-size:11px;font-weight:800;color:#38bdf8;margin-top:2px;">0 PTS</div>
+                  <div id="battleOppScorePill" class="tka-mono" style="font-size:11.5px;font-weight:800;color:#38bdf8;margin-top:2px;">0 PTS</div>
                 </div>
                 <div id="battleOppAvatarBox" class="tka-avatar rival sm"><span id="battleOppAvatar">?</span></div>
               </div>
             </div>
 
-            <div style="margin-bottom:8px;">
-              <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:4px;">
-                <span style="color:#94a3b8;">Goal Period Progress (+${POINTS_PER_FOCUS_MIN} PTS/min)</span>
+            <div style="margin-bottom:10px;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:5px;">
+                <span id="battleModeGoalHint" style="color:#94a3b8;">First to finish wins</span>
                 <span id="battleMyProgressText" class="tka-mono" style="color:#e2e8f0;">0%</span>
               </div>
               <div class="tka-prog-track">
@@ -1932,7 +1941,7 @@ import {
               </div>
             </div>
 
-            <div style="position:relative;display:flex;align-items:center;justify-content:center;margin:6px 0 10px;">
+            <div style="position:relative;display:flex;align-items:center;justify-content:center;flex:1;margin:8px 0 12px;">
               <div class="tka-ring-box">
                 <svg viewBox="0 0 110 110" style="width:100%;height:100%;transform:rotate(-90deg);">
                   <defs>
@@ -1959,40 +1968,46 @@ import {
                   />
                 </svg>
                 <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;">
-                  <div id="battleTimerClock" class="tka-mono" style="font-size:32px;font-weight:800;color:#ffffff;letter-spacing:-0.03em;line-height:1;">25:00</div>
-                  <div id="battlePomodoroPhase" style="font-size:10px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#a5b4fc;margin-top:6px;">Focus</div>
-                  <div id="battlePomodoroSession" class="tka-mono" style="font-size:10px;color:#64748b;margin-top:2px;">1 / 4</div>
+                  <div id="battleTimerClock" class="tka-mono" style="font-size:38px;font-weight:800;color:#ffffff;letter-spacing:-0.03em;line-height:1;">25:00</div>
+                  <div id="battlePomodoroPhase" style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#a5b4fc;margin-top:7px;">Focus</div>
+                  <div id="battlePomodoroSession" class="tka-mono" style="font-size:11px;color:#64748b;margin-top:3px;">1 / 4</div>
                 </div>
               </div>
             </div>
 
-            <div id="battlePomodoroControls" class="tka-timer-controls">
-              <button id="battleTimerToggle" type="button" class="tka-btn tka-btn-primary" onclick="taskoraToggleBattleTimer()" style="width:100%;">
-                <i class="fa-solid fa-play"></i><span>Start</span>
-              </button>
-              <button id="battleSkipBtn" type="button" class="tka-btn tka-btn-ghost" onclick="taskoraBattleSkip()" style="white-space:nowrap;">
-                <i class="fa-solid fa-forward-step"></i><span>Break</span>
-              </button>
-              <button id="battleRestartBtn" type="button" class="tka-btn tka-btn-ghost" onclick="taskoraBattleRestart()" title="Restart section" style="padding:10px 13px;">
-                <i class="fa-solid fa-rotate-left"></i>
-              </button>
-            </div>
+            <div>
+              <div id="battlePomodoroControls" class="tka-timer-controls">
+                <button id="battleTimerToggle" type="button" class="tka-btn tka-btn-primary" onclick="taskoraToggleBattleTimer()" style="width:100%;">
+                  <i class="fa-solid fa-play"></i><span>Start</span>
+                </button>
+                <button id="battleSkipBtn" type="button" class="tka-btn tka-btn-ghost" onclick="taskoraBattleSkip()" style="white-space:nowrap;">
+                  <i class="fa-solid fa-forward-step"></i><span>Break</span>
+                </button>
+                <button id="battleRestartBtn" type="button" class="tka-btn tka-btn-ghost" onclick="taskoraBattleRestart()" title="Restart section" style="padding:10px 13px;">
+                  <i class="fa-solid fa-rotate-left"></i>
+                </button>
+              </div>
 
-            <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
+              <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
 
-            <div class="tka-subcard tka-timer-hud">
-              <div style="min-width:0;">
-                <div style="font-size:10px;font-weight:600;color:#64748b;">Goal Period Left</div>
-                <div id="battleTimerDeadline" class="tka-mono" style="font-size:12px;font-weight:700;color:#e2e8f0;margin-top:2px;">--:--</div>
+              <div class="tka-subcard tka-timer-hud" style="margin-bottom:10px;">
+                <div style="min-width:0;">
+                  <div style="font-size:10px;font-weight:600;color:#64748b;">Goal Period Left</div>
+                  <div id="battleTimerDeadline" class="tka-mono" style="font-size:12.5px;font-weight:700;color:#e2e8f0;margin-top:2px;">--:--</div>
+                </div>
+                <div style="text-align:center;min-width:0;">
+                  <div style="font-size:10px;font-weight:600;color:#64748b;">Cycle</div>
+                  <div id="battleEngineLabel" class="tka-mono" style="font-size:12.5px;font-weight:700;color:#a5b4fc;margin-top:2px;">25/5/15m</div>
+                </div>
+                <div style="text-align:right;min-width:0;">
+                  <div style="font-size:10px;font-weight:600;color:#64748b;">Pool</div>
+                  <div class="tka-mono" style="font-size:12.5px;font-weight:700;color:#fbbf24;margin-top:2px;"><span id="battleTimerStake">0</span> PTS</div>
+                </div>
               </div>
-              <div style="text-align:center;min-width:0;">
-                <div style="font-size:10px;font-weight:600;color:#64748b;">Cycle</div>
-                <div id="battleEngineLabel" class="tka-mono" style="font-size:12px;font-weight:700;color:#a5b4fc;margin-top:2px;">25/5/15m</div>
-              </div>
-              <div style="text-align:right;min-width:0;">
-                <div style="font-size:10px;font-weight:600;color:#64748b;">Pool</div>
-                <div class="tka-mono" style="font-size:12px;font-weight:700;color:#fbbf24;margin-top:2px;"><span id="battleTimerStake">0</span> PTS</div>
-              </div>
+
+              <button type="button" class="tka-btn tka-btn-outline-coral" style="width:100%;min-height:40px;font-size:12px;" onclick="taskoraLeaveBattleFromTimer()">
+                <i class="fa-solid fa-flag"></i> Forfeit Battle
+              </button>
             </div>
           </div>
         </div>
@@ -2290,10 +2305,11 @@ import {
     const members = Object.values(ch.members || {});
     if (members.length < 2) return;
 
+    const mode = getBattleMode(ch);
     const goalMs = Number(ch.goalMinutes || 30) * 60000;
     const deadlinePassed = !!(ch.endsAt && nowMs() >= Number(ch.endsAt));
 
-    // Mark individual player's focus target done when they reach goalMinutes, without ending rival's timer early
+    // Record my own completion timestamp as soon as I hit the focus target
     const me = ch.members?.[uid];
     if (me && !me.finishedAt) {
       const myValidMs = getValidElapsedMs(me, goalMs);
@@ -2301,7 +2317,8 @@ import {
         const myScoreObj = computeBattleScore(
           goalMs,
           Number(me.completedMiniTasksCount || 0),
-          getBattleMode(ch) === "minitasks"
+          mode === "minitasks",
+          false
         );
         await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
           if (!cur || cur.finishedAt) return;
@@ -2312,21 +2329,30 @@ import {
           cur.battleScore = myScoreObj.totalPoints;
           return cur;
         }).catch(() => {});
-        return;
       }
     }
 
-    const bothFinished = members.every(
+    const latestCh = allChallenges[code] || ch;
+    const latestMembers = Object.values(latestCh.members || {});
+    const anyFinished = latestMembers.some(
+      (m) => !!m.finishedAt || getValidElapsedMs(m, goalMs) >= goalMs
+    );
+    const bothFinished = latestMembers.every(
       (m) => !!m.finishedAt || getValidElapsedMs(m, goalMs) >= goalMs
     );
 
-    // Only finalize when BOTH players have completed or the Goal Period (deadline) expires
-    if (!bothFinished && !deadlinePassed) return;
+    // Mode 1 ("timer"): First player to complete the focus timer wins immediately!
+    // Mode 2 ("minitasks"): Finishes when both complete or deadline passes; first finisher gets +15 PTS speed bonus & total points decides!
+    if (mode === "timer") {
+      if (!anyFinished && !deadlinePassed) return;
+    } else {
+      if (!bothFinished && !deadlinePassed) return;
+    }
 
     finalizePending.add(code);
     try {
       let revealedSelections = {};
-      if (getBattleMode(ch) === "minitasks") {
+      if (mode === "minitasks") {
         try {
           const privSnap = await get(ref(db, "challenges/" + code + "/privateSelections"));
           if (privSnap.exists()) {
@@ -2344,17 +2370,27 @@ import {
         const curMembers = Object.values(cur.members || {});
         if (curMembers.length < 2) return;
 
+        const curMode = getBattleMode(cur);
         const gMs = Number(cur.goalMinutes || 30) * 60000;
         const now = nowMs();
         const isDeadline = !!(cur.endsAt && now >= Number(cur.endsAt));
-        const allDone = curMembers.every(
+        const someoneFinished = curMembers.some(
           (m) => !!m.finishedAt || getValidElapsedMs(m, gMs) >= gMs
         );
-        if (!allDone && !isDeadline) return;
+        const everyoneFinished = curMembers.every(
+          (m) => !!m.finishedAt || getValidElapsedMs(m, gMs) >= gMs
+        );
 
-        const mode = getBattleMode(cur);
+        if (curMode === "timer" && !someoneFinished && !isDeadline) return;
+        if (curMode === "minitasks" && !everyoneFinished && !isDeadline) return;
+
+        // Determine who finished their focus timer first
+        const finishers = curMembers
+          .filter((m) => !!m.finishedAt || getValidElapsedMs(m, gMs) >= gMs)
+          .sort((a, b) => Number(a.finishedAt || now) - Number(b.finishedAt || now));
+        const firstFinisherUid = finishers.length ? finishers[0].uid : null;
+
         const resultsSummary = {};
-
         curMembers.forEach((m) => {
           const validMs = getValidElapsedMs(m, gMs);
           cur.members[m.uid].elapsedMs = validMs;
@@ -2362,7 +2398,7 @@ import {
           if (!cur.members[m.uid].finishedAt && validMs >= gMs) {
             cur.members[m.uid].finishedAt = now;
           }
-          cur.members[m.uid].stage = "completed";
+          cur.members[m.uid].stage = validMs >= gMs ? "completed" : "ended";
 
           const priv = revealedSelections[m.uid] || {};
           const miniTasksList = Array.isArray(priv.miniTasks) ? priv.miniTasks : [];
@@ -2370,19 +2406,25 @@ import {
             miniTasksList.filter((mt) => mt && mt.completed).map((mt) => String(mt.id))
           );
           const completedCount =
-            mode === "minitasks"
+            curMode === "minitasks"
               ? uniqueCompletedIds.size > 0
                 ? uniqueCompletedIds.size
                 : Number(m.completedMiniTasksCount || 0)
               : 0;
           const selectedCount =
-            mode === "minitasks"
+            curMode === "minitasks"
               ? miniTasksList.length > 0
                 ? miniTasksList.length
                 : Number(m.selectedMiniTasksCount || completedCount)
               : 0;
 
-          const scoreBreakdown = computeBattleScore(validMs, completedCount, mode === "minitasks");
+          const gotFirstFinishBonus = curMode === "minitasks" && firstFinisherUid === m.uid;
+          const scoreBreakdown = computeBattleScore(
+            validMs,
+            completedCount,
+            curMode === "minitasks",
+            gotFirstFinishBonus
+          );
           cur.members[m.uid].battleScore = scoreBreakdown.totalPoints;
 
           resultsSummary[m.uid] = {
@@ -2396,6 +2438,8 @@ import {
             selectedMiniTasksCount: selectedCount,
             completedMiniTasksCount: completedCount,
             miniTaskScore: scoreBreakdown.taskPoints,
+            speedBonus: scoreBreakdown.speedBonus,
+            finishedFirst: firstFinisherUid === m.uid,
             totalBattleScore: scoreBreakdown.totalPoints,
             finalScore: scoreBreakdown.totalPoints,
             projectName: priv.projectName || "",
@@ -2411,16 +2455,32 @@ import {
         let isDraw = false;
         let winner = null;
 
-        // Highest total battle points within the goal period wins!
-        if (Math.abs(r1.totalBattleScore - r2.totalBattleScore) < 0.05) {
-          isDraw = true;
+        if (curMode === "timer") {
+          // Focus Timer Mode: First to finish the focus timer wins!
+          if (firstFinisherUid) {
+            winner = curMembers.find((m) => m.uid === firstFinisherUid) || p1;
+          } else if (Math.abs(r1.totalBattleScore - r2.totalBattleScore) < 0.05) {
+            isDraw = true;
+          } else {
+            winner = r1.totalBattleScore > r2.totalBattleScore ? p1 : p2;
+          }
         } else {
-          winner = r1.totalBattleScore > r2.totalBattleScore ? p1 : p2;
+          // Timer + Tasks Mode: Total points (focus pts + task pts + first-finish bonus) decides winner!
+          if (Math.abs(r1.totalBattleScore - r2.totalBattleScore) < 0.05) {
+            isDraw = true;
+          } else {
+            winner = r1.totalBattleScore > r2.totalBattleScore ? p1 : p2;
+          }
         }
 
         cur.results = resultsSummary;
         cur.endedAt = now;
-        cur.resultReason = isDeadline && !allDone ? "deadline" : "completed";
+        cur.resultReason =
+          curMode === "timer" && firstFinisherUid
+            ? "first_finish"
+            : isDeadline && !everyoneFinished
+            ? "deadline"
+            : "completed";
 
         if (isDraw) {
           cur.status = "draw";
@@ -2867,7 +2927,7 @@ import {
               <i class="fa-solid fa-stopwatch" style="color:var(--accent-primary);font-size:14px;"></i>
               <span style="font-size:13px;font-weight:800;color:#ffffff;">Focus Timer</span>
             </div>
-            <div style="font-size:11px;color:#94a3b8;">+${POINTS_PER_FOCUS_MIN} PTS/min · Highest score wins</div>
+            <div style="font-size:11px;color:#94a3b8;">First to finish timer wins · +${POINTS_PER_FOCUS_MIN} PTS/min</div>
           </button>
 
           <button
@@ -2879,7 +2939,7 @@ import {
               <i class="fa-solid fa-list-check" style="color:#22d3ee;font-size:14px;"></i>
               <span style="font-size:13px;font-weight:800;color:#ffffff;">Timer + Tasks</span>
             </div>
-            <div style="font-size:11px;color:#94a3b8;">+${POINTS_PER_FOCUS_MIN} PTS/min + ${POINTS_PER_MINI_TASK} PTS/task</div>
+            <div style="font-size:11px;color:#94a3b8;">+${POINTS_PER_FOCUS_MIN} PTS/min · +${POINTS_PER_MINI_TASK}/task · +${FIRST_FINISH_BONUS_PTS} 1st finish</div>
           </button>
         </div>
 
@@ -3352,29 +3412,38 @@ import {
     const myScoreObj = computeBattleScore(
       meRes.validFocusMs,
       meRes.completedMiniTasksCount,
-      isMini
+      isMini,
+      !!meRes.finishedFirst
     );
     const oppScoreObj = computeBattleScore(
       oppRes.validFocusMs,
       oppRes.completedMiniTasksCount,
-      isMini
+      isMini,
+      !!oppRes.finishedFirst
     );
     const myTotal = meRes.totalBattleScore ?? myScoreObj.totalPoints;
     const oppTotal = oppRes.totalBattleScore ?? oppScoreObj.totalPoints;
+    const myBonus = Number(meRes.speedBonus ?? myScoreObj.speedBonus ?? 0);
+    const oppBonus = Number(oppRes.speedBonus ?? oppScoreObj.speedBonus ?? 0);
 
     return `
       <div class="tka-subcard" style="padding:11px;margin-top:10px;text-align:left;">
         <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8;margin-bottom:8px;text-align:center;">
-          Final Score Breakdown (${POINTS_PER_FOCUS_MIN} PTS/min${isMini ? ` + ${POINTS_PER_MINI_TASK} PTS/task` : ""})
+          ${isMini ? "Total Battle Points Breakdown" : "First to Finish Focus Timer"}
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <div style="padding:10px;border-radius:14px;background:var(--tka-input-bg);border:1px solid var(--tka-border);">
             <div style="font-size:12px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(meRes.name || "You")}</div>
             <div class="tka-mono" style="font-size:16px;font-weight:800;color:#fbbf24;margin-top:4px;">${fmtScoreNum(myTotal)} PTS</div>
-            <div class="tka-mono" style="font-size:11px;color:#94a3b8;margin-top:4px;">Focus: ${fmtFocusedMinutes(meRes.validFocusMs)} (+${fmtScoreNum(myScoreObj.focusPoints)})</div>
+            <div class="tka-mono" style="font-size:11px;color:#94a3b8;margin-top:4px;">Time: ${fmtFocusedMinutes(meRes.validFocusMs)} (+${fmtScoreNum(myScoreObj.focusPoints)})</div>
             ${
               isMini
                 ? `<div class="tka-mono" style="font-size:11px;color:#6ee7b7;margin-top:2px;">Tasks: ${Number(meRes.completedMiniTasksCount || 0)} (+${myScoreObj.taskPoints})</div>`
+                : ""
+            }
+            ${
+              myBonus > 0
+                ? `<div class="tka-mono" style="font-size:10.5px;color:#c7d2fe;margin-top:2px;">1st Finish: +${myBonus} PTS</div>`
                 : ""
             }
           </div>
@@ -3382,10 +3451,15 @@ import {
           <div style="padding:10px;border-radius:14px;background:var(--tka-input-bg);border:1px solid var(--tka-border);">
             <div style="font-size:12px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(oppRes.name || "Rival")}</div>
             <div class="tka-mono" style="font-size:16px;font-weight:800;color:#38bdf8;margin-top:4px;">${fmtScoreNum(oppTotal)} PTS</div>
-            <div class="tka-mono" style="font-size:11px;color:#94a3b8;margin-top:4px;">Focus: ${fmtFocusedMinutes(oppRes.validFocusMs)} (+${fmtScoreNum(oppScoreObj.focusPoints)})</div>
+            <div class="tka-mono" style="font-size:11px;color:#94a3b8;margin-top:4px;">Time: ${fmtFocusedMinutes(oppRes.validFocusMs)} (+${fmtScoreNum(oppScoreObj.focusPoints)})</div>
             ${
               isMini
                 ? `<div class="tka-mono" style="font-size:11px;color:#6ee7b7;margin-top:2px;">Tasks: ${Number(oppRes.completedMiniTasksCount || 0)} (+${oppScoreObj.taskPoints})</div>`
+                : ""
+            }
+            ${
+              oppBonus > 0
+                ? `<div class="tka-mono" style="font-size:10.5px;color:#c7d2fe;margin-top:2px;">1st Finish: +${oppBonus} PTS</div>`
                 : ""
             }
           </div>
@@ -4362,6 +4436,12 @@ import {
     const myPct = Math.min(100, Math.round((mineMs / Math.max(1, goalMs)) * 100));
     if ($("battleMyProgress")) $("battleMyProgress").style.width = myPct + "%";
     put("battleMyProgressText", myPct + "%");
+    put(
+      "battleModeGoalHint",
+      isMini
+        ? `+${POINTS_PER_FOCUS_MIN} PTS/min · +${POINTS_PER_MINI_TASK}/task · +${FIRST_FINISH_BONUS_PTS} 1st finish`
+        : `First to finish timer wins (+${POINTS_PER_FOCUS_MIN} PTS/min)`
+    );
 
     const snap = window.taskoraGetBattlePomodoroSnapshot?.() || {};
     const task = snap.task;
@@ -4472,9 +4552,13 @@ import {
         ? isWin
           ? "Opponent forfeited"
           : "You forfeited"
+        : ch.resultReason === "first_finish"
+        ? isWin
+          ? "You finished the focus timer first!"
+          : "Opponent finished the focus timer first"
         : isWin
-        ? "Highest score in goal period!"
-        : "Opponent scored higher in goal period"
+        ? "Highest total battle points!"
+        : "Opponent earned more total battle points"
     );
 
     put(
@@ -5216,7 +5300,7 @@ import {
     }
     renderEditGamerAvatarGrid();
     window.taskoraRefreshEditAvatarPreview();
-    notifyToast("Synced with Taskora profile.", "info");
+    notifyToast(`Synced profile: ${host.name}`, "success");
   };
 
   window.taskoraSelectRegAvatar = (avatarId) => {
@@ -5228,7 +5312,10 @@ import {
     const host = getHostProfileInfo();
     const regInput = $("tkaRegNameInput");
     if (regInput) regInput.value = host.name;
-    if (!uid) return;
+    if (!uid) {
+      notifyToast("Name pre-filled from profile.", "info");
+      return;
+    }
     const profile = {
       uid,
       playerId: "TAS-" + uid.slice(0, 8).toUpperCase(),
@@ -5242,7 +5329,7 @@ import {
       await set(ref(db, "users/" + uid + "/playerProfile"), profile);
       playerProfile = profile;
       if ($("challengePlayerName")) $("challengePlayerName").value = host.name;
-      notifyToast("Profile synced!", "success");
+      notifyToast(`Synced profile: ${host.name}`, "success");
       render(true);
     } catch (e) {
       showError(permHint(e));
