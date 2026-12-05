@@ -2595,6 +2595,106 @@ import {
     }
   }
 
+  // Intercept host "Challenge code error" popups from GitHub script loaders and open the Arena cleanly
+  function installGitHubChallengeErrorInterceptor() {
+    const isGitHubChallengeErrorText = (text) => {
+      const s = String(text || "");
+      return (
+        /challenge code error/i.test(s) ||
+        (/could not load the challenge code from github/i.test(s) && /unexpected token/i.test(s))
+      );
+    };
+
+    const dismissHostModalIfAny = () => {
+      const candidates = document.querySelectorAll(
+        '[role="dialog"], .modal, .popup, .dialog, .alert-modal, .toast-modal, [id*="modal" i], [id*="popup" i], [id*="dialog" i]'
+      );
+      candidates.forEach((el) => {
+        if (!el || el.id === "tkaFullArena" || el.closest?.("#tkaFullArena")) return;
+        if (isGitHubChallengeErrorText(el.textContent || "")) {
+          el.classList.add("hidden");
+          el.classList.remove("active", "open", "show", "flex");
+          if (el.style) el.style.display = "none";
+        }
+      });
+    };
+
+    const handleInterceptedError = () => {
+      dismissHostModalIfAny();
+      setStatusMessage("");
+      isChallengeOpen = true;
+      currentView = "lobby";
+      render(true);
+      syncBodyScrollLock();
+    };
+
+    const wrapErrorAlertFn = (fnName) => {
+      const orig = window[fnName];
+      if (typeof orig !== "function" || orig.__tkaWrapped) return;
+      const wrapped = function (...args) {
+        const combined = args.map((a) => (typeof a === "string" ? a : a?.message || a?.title || "")).join(" ");
+        if (isGitHubChallengeErrorText(combined)) {
+          handleInterceptedError();
+          return;
+        }
+        return orig.apply(this, args);
+      };
+      wrapped.__tkaWrapped = true;
+      window[fnName] = wrapped;
+    };
+
+    [
+      "showErrorModal",
+      "openErrorModal",
+      "showChallengeCodeError",
+      "handleChallengeError",
+      "showPopup",
+      "openPopup",
+    ].forEach(wrapErrorAlertFn);
+
+    try {
+      const obs = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          for (const node of m.addedNodes || []) {
+            if (node && node.nodeType === 1 && !node.closest?.("#tkaFullArena")) {
+              if (isGitHubChallengeErrorText(node.textContent || "")) {
+                handleInterceptedError();
+                return;
+              }
+            }
+          }
+        }
+      });
+      if (document.body) {
+        obs.observe(document.body, { childList: true, subtree: true });
+      }
+    } catch (_) {}
+
+    document.addEventListener(
+      "click",
+      (ev) => {
+        const target = ev.target;
+        if (!target || target.closest?.("#tkaFullArena")) return;
+        const container = target.closest?.(
+          '[role="dialog"], .modal, .popup, .dialog, [id*="modal" i], [id*="popup" i], [id*="dialog" i]'
+        );
+        if (container && isGitHubChallengeErrorText(container.textContent || "")) {
+          const btnText = String(target.textContent || "").trim().toLowerCase();
+          if (
+            btnText.includes("open related section") ||
+            btnText.includes("close") ||
+            target.closest?.('button[aria-label*="close" i], .close, .btn-close')
+          ) {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            handleInterceptedError();
+          }
+        }
+      },
+      true
+    );
+  }
+
   async function refundCancelledStake(code, ch) {
     const me = ch?.members?.[uid];
     if (
@@ -5455,4 +5555,6 @@ import {
   } else if (auth.currentUser) {
     bootChallengeEngine(auth.currentUser);
   }
+
+  installGitHubChallengeErrorInterceptor();
 })();
