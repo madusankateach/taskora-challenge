@@ -2,38 +2,39 @@
  * Taskora Focus Battle 2.0 — Unified Tactical Arena Module (challenge.js)
  * --------------------------------------------------------------------------
  * Complete, self-contained module featuring:
- * - Immediate Synchronous UI & Global Handler Mount (never hangs on "Loading player...")
- * - Resilient Multi-Version Firebase SDK Detector & Fallback Cascade + Compat Bridge
- * - Full-Bleed Edge-to-Edge Mobile Fit for Arena & Focus Battle Screens
- * - Top-Layer Notification Drawer integration (z-index above Arena & Battle HUD)
+ * - Instant Full-Viewport Arena takeover (bypasses legacy XML/HTML window flash)
+ * - Top-layer Notification Drawer integration (works seamlessly over Arena & Battle HUD)
  * - Atomic Firebase Realtime Database matchmaking with speculative-pass protection
- * - Self-Contained Real-Time Pomodoro Battle Engine (Countdown, Pause/Resume,
- *   Break/Skip, Restart, Live Progress Bars, Tug-of-War Momentum & Telemetry)
- * - Touch-Unlocked Web Audio Tactical SFX + Native Device Haptic Vibration Engine
- * - Native Label-Triggered Profile Photo Upload (auto-cropped/compressed) +
- *   DiceBear 9.x Avataaars Preset & On-Demand Generator
+ * - Self-contained real-time Pomodoro Battle Engine (Countdown, Pause/Resume, Break/Skip,
+ *   Restart, Tug-of-War Momentum Bar, Live Telemetry & Edge-to-Edge Mobile Fit)
+ * - Touch-unlocked Web Audio Tactical SFX + Device Haptic Vibration Engine
+ * - Custom Profile Photo Upload (auto-cropped/compressed) + DiceBear 9.x Avataaars Generator
  */
 
+import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
+import {
+  getDatabase,
+  ref,
+  get,
+  set,
+  update,
+  onValue,
+  runTransaction,
+  remove,
+} from "https://www.gstatic.com/firebasejs/13.3.0/firebase-database.js";
+
 (function () {
-  // Firebase references populated asynchronously by initFirebaseBridge()
-  let app = null;
-  let auth = null;
-  let db = null;
-  let ref = null;
-  let get = null;
-  let set = null;
-  let update = null;
-  let onValue = null;
-  let runTransaction = null;
-  let remove = null;
-  let fbReady = false;
+  const app = getApp();
+  const auth = getAuth(app);
+  const db = getDatabase(app);
 
   // Scoring Constants: Points per focus minute & per completed mini-task
   const POINTS_PER_FOCUS_MIN = 2;
   const POINTS_PER_MINI_TASK = 10;
   const FIRST_FINISH_BONUS_PTS = 15;
 
-  // Curated Free Gamer Avatars from DiceBear 9.x Avataaars
+  // Curated Free Gamer Avatars from DiceBear 9.x Avataaars (styled to match Taskora's dark focus themes)
   const BASE_GAMER_AVATARS = [
     {
       id: "avataaars_ace",
@@ -83,17 +84,28 @@
       url: "https://api.dicebear.com/9.x/avataaars/svg?seed=TaskoraTitan08&backgroundColor=d97706,f59e0b&backgroundType=gradientLinear",
       grad: "linear-gradient(135deg, #eab308, #f59e0b)",
     },
+    {
+      id: "avataaars_aria",
+      label: "Aria",
+      url: "https://api.dicebear.com/9.x/avataaars/svg?seed=TaskoraAria09&backgroundColor=4338ca,06b6d4&backgroundType=gradientLinear",
+      grad: "linear-gradient(135deg, #4338ca, #06b6d4)",
+    },
+    {
+      id: "avataaars_vex",
+      label: "Vex",
+      url: "https://api.dicebear.com/9.x/avataaars/svg?seed=TaskoraVex10&backgroundColor=1e1b4b,4f46e5&backgroundType=gradientLinear",
+      grad: "linear-gradient(135deg, #1e1b4b, #6366f1)",
+    },
   ];
 
   // Active avatar roster (starts with curated 8 DiceBear Avataaars and loads more on demand)
-  let gamerAvatarRoster = [...BASE_GAMER_AVATARS];
+  let gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
   let avatarShuffleBatch = 0;
 
   // Core Firebase & Arena state
   let uid = null;
   let isBootstrapping = true;
   let bootStatusText = "Connecting to Arena…";
-  let bootFailedError = "";
   let serverTimeOffsetMs = 0;
   let allChallenges = {};
   let publicChallenges = {};
@@ -105,7 +117,7 @@
   let prevChallengeStates = {};
   window.taskoraFullHistory = false;
 
-  // Self-contained per-battle Pomodoro state so countdown, pause/resume & rings always run reliably
+  // Self-contained per-battle Pomodoro state so countdown, pause/resume & rings always run smoothly
   const battlePomodoroState = {};
 
   // Arena navigation & UI state
@@ -162,7 +174,7 @@
   } catch (_) {}
 
   /* ==========================================================================
-     TACTICAL GAMING AUDIO & HAPTIC VIBRATION ENGINE (TOUCH-UNLOCKED)
+     TACTICAL GAMING AUDIO & HAPTIC VIBRATION ENGINE (PERSISTENT WEB AUDIO)
      ========================================================================== */
 
   let sharedAudioCtx = null;
@@ -185,42 +197,30 @@
 
   function triggerTacticalHaptic(kind = "click") {
     if (!battleSoundEnabled) return;
-    const patterns = {
-      click: [22],
-      engage: [40, 35, 65],
-      pause: [30, 30, 30],
-      task: [35, 35, 75],
-      lead: [28, 25, 50],
-      victory: [70, 45, 70, 45, 140],
-      defeat: [130, 65, 130],
-    };
-    const pat = patterns[kind] || [25];
     try {
-      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-        navigator.vibrate(pat);
-      }
-    } catch (_) {}
-    try {
-      if (window.Android && typeof window.Android.vibrate === "function") {
-        window.Android.vibrate(pat[0] || 30);
-      } else if (window.Capacitor?.Plugins?.Haptics?.vibrate) {
-        window.Capacitor.Plugins.Haptics.vibrate({ duration: pat[0] || 30 });
-      }
+      if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
+      const patterns = {
+        click: [18],
+        engage: [35, 35, 55],
+        pause: [25, 30, 25],
+        task: [30, 35, 65],
+        lead: [25, 25, 45],
+        victory: [65, 40, 65, 40, 130],
+        defeat: [120, 60, 120],
+      };
+      navigator.vibrate(patterns[kind] || [22]);
     } catch (_) {}
   }
 
-  async function playTacticalSfx(kind = "click") {
+  function playTacticalSfx(kind = "click") {
     if (!battleSoundEnabled) return;
     triggerTacticalHaptic(kind);
     try {
       const ctx = getUnlockedAudioContext();
       if (!ctx) return;
-      if (ctx.state === "suspended") {
-        await ctx.resume();
-      }
-      const now = ctx.currentTime + 0.01;
+      const now = ctx.currentTime + 0.005;
 
-      const tone = (freq, type, startOffset, duration, vol = 0.2, endFreq = null) => {
+      const tone = (freq, type, startOffset, duration, vol = 0.16, endFreq = null) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = type;
@@ -234,49 +234,41 @@
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(now + startOffset);
-        osc.stop(now + startOffset + duration + 0.03);
+        osc.stop(now + startOffset + duration + 0.025);
       };
 
       if (kind === "engage") {
-        tone(440, "triangle", 0, 0.14, 0.2, 660);
-        tone(660, "sine", 0.09, 0.22, 0.22, 880);
+        tone(440, "triangle", 0, 0.13, 0.16, 660);
+        tone(660, "sine", 0.09, 0.2, 0.18, 880);
       } else if (kind === "pause") {
-        tone(520, "triangle", 0, 0.15, 0.18, 310);
+        tone(520, "triangle", 0, 0.14, 0.14, 320);
       } else if (kind === "task") {
-        tone(587.33, "sine", 0, 0.12, 0.2);
-        tone(880, "triangle", 0.07, 0.19, 0.22);
+        tone(587.33, "sine", 0, 0.11, 0.16);
+        tone(880, "triangle", 0.07, 0.18, 0.18);
       } else if (kind === "victory") {
-        tone(523.25, "triangle", 0, 0.14, 0.2);
-        tone(659.25, "triangle", 0.11, 0.14, 0.2);
-        tone(783.99, "triangle", 0.22, 0.16, 0.22);
-        tone(1046.5, "sine", 0.34, 0.4, 0.24);
+        tone(523.25, "triangle", 0, 0.14, 0.17);
+        tone(659.25, "triangle", 0.11, 0.14, 0.17);
+        tone(783.99, "triangle", 0.22, 0.16, 0.18);
+        tone(1046.5, "sine", 0.34, 0.38, 0.2);
       } else if (kind === "defeat") {
-        tone(392, "sawtooth", 0, 0.18, 0.14, 311.13);
-        tone(293.66, "sawtooth", 0.16, 0.28, 0.14, 220);
+        tone(392, "sawtooth", 0, 0.18, 0.11, 311.13);
+        tone(293.66, "sawtooth", 0.16, 0.28, 0.11, 220);
       } else if (kind === "lead") {
-        tone(740, "sine", 0, 0.11, 0.18, 987.77);
+        tone(740, "sine", 0, 0.1, 0.14, 987.77);
       } else {
-        tone(640, "sine", 0, 0.08, 0.14);
+        tone(620, "sine", 0, 0.07, 0.11);
       }
     } catch (_) {}
   }
 
-  // Unlock Web Audio & provide subtle haptic on user touch/pointer interaction on mobile
+  // Unlock Web Audio on first user touch/pointer interaction on mobile
   ["pointerdown", "touchstart", "click"].forEach((evtName) => {
     document.addEventListener(
       evtName,
-      (ev) => {
-        if (!battleSoundEnabled) return;
-        getUnlockedAudioContext();
-        if (
-          ev.target?.closest?.(
-            "#battleTimerScreen button, #tkaFullArena button, #taskoraNameEditModal button, #taskoraNameEditModal label"
-          )
-        ) {
-          triggerTacticalHaptic("click");
-        }
+      () => {
+        if (battleSoundEnabled) getUnlockedAudioContext();
       },
-      { passive: true, capture: true }
+      { passive: true }
     );
   });
 
@@ -291,6 +283,13 @@
   /* ==========================================================================
      SERVER TIME, SCORING & UTILITIES
      ========================================================================== */
+
+  onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
+    const val = snap.val();
+    if (typeof val === "number" && Number.isFinite(val)) {
+      serverTimeOffsetMs = val;
+    }
+  });
 
   function nowMs() {
     return Date.now() + serverTimeOffsetMs;
@@ -358,7 +357,7 @@
 
   function getHostProfileInfo() {
     const s = state();
-    const u = auth?.currentUser;
+    const u = auth.currentUser;
     const domName =
       document.getElementById("headerProfileName")?.textContent ||
       document.getElementById("profileNameDisplay")?.textContent ||
@@ -545,7 +544,7 @@
     }, 3200);
   }
 
-  // Show errors as a centered popup modal
+  // Show errors as an unmistakable centered popup modal + toast
   window.taskoraShowErrorPopup = (msg, title = "Action Required") => {
     ensureArenaOverlays();
     const modal = $("tkaErrorPopupModal");
@@ -582,7 +581,6 @@
 
   async function indexCode(code) {
     remember(code);
-    if (!fbReady || !uid) return;
     try {
       await set(ref(db, "users/" + uid + "/challengeCodes/" + code), true);
     } catch (e) {
@@ -945,7 +943,7 @@
   }
 
   /* ==========================================================================
-     TASKORA THEME & NOTIFICATION BADGE SYNC + FULL-SCREEN GAMING CSS
+     TASKORA THEME & NOTIFICATION BADGE SYNC + MODERN GAMING CSS
      ========================================================================== */
 
   function getUnreadNotificationCount() {
@@ -1026,13 +1024,11 @@
       /* FULL ARENA OVERLAY (LOBBY / CREATE / FIND / JOIN / MATCH) */
       #tkaFullArena {
         position: fixed !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        bottom: 0 !important;
-        width: 100% !important;
-        height: 100% !important;
-        margin: 0 !important;
+        inset: 0 !important;
+        width: 100vw;
+        width: 100dvw;
+        height: 100vh;
+        height: 100dvh;
         z-index: 9980 !important;
         background:
           radial-gradient(65% 42% at 88% -6%, var(--tka-glow) 0%, transparent 70%),
@@ -1254,9 +1250,9 @@
 
       .tka-arena-body {
         width: 100%;
-        max-width: 38rem;
+        max-width: 36rem;
         margin: 0 auto;
-        padding: 14px 14px calc(28px + env(safe-area-inset-bottom, 0px));
+        padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
         flex: 1;
         display: flex;
         flex-direction: column;
@@ -1283,19 +1279,19 @@
       .tka-card {
         background: var(--tka-card-grad);
         border: 1px solid var(--tka-border-strong);
-        border-radius: 24px;
-        padding: 16px;
+        border-radius: 28px;
+        padding: 18px;
         box-shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.07);
         color: #f1f5f9;
-        animation: tkaCardIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+        animation: tkaCardIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
       }
       .tka-subcard {
         background: var(--tka-sub-bg);
         border: 1px solid var(--tka-border);
-        border-radius: 18px;
+        border-radius: 20px;
       }
       @keyframes tkaCardIn {
-        from { opacity: 0; transform: translateY(8px) scale(0.99); }
+        from { opacity: 0; transform: translateY(10px) scale(0.99); }
         to { opacity: 1; transform: none; }
       }
 
@@ -1522,7 +1518,6 @@
         font-weight: 700;
         cursor: pointer;
         transition: transform 0.15s ease, filter 0.18s ease, opacity 0.18s ease;
-        touch-action: manipulation;
       }
       .tka-btn:disabled {
         opacity: 0.45;
@@ -1802,19 +1797,18 @@
         border-radius: 999px;
         background-image: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 55%, #22d3ee));
         box-shadow: 0 0 12px var(--tka-glow);
-        transition: width 0.25s linear;
+        transition: width 0.3s ease;
       }
 
-      /* HEADERLESS ACTIVE FOCUS BATTLE SCREEN — FULL VIEWPORT FIT */
+      /* HEADERLESS ACTIVE FOCUS BATTLE SCREEN */
       #battleTimerScreen.tka-upgraded {
         position: fixed !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        bottom: 0 !important;
-        width: 100% !important;
-        height: 100% !important;
-        margin: 0 !important;
+        inset: 0 !important;
+        width: 100vw;
+        width: 100dvw;
+        min-height: 100vh;
+        min-height: 100dvh;
+        height: 100dvh;
         z-index: 9990 !important;
         background:
           radial-gradient(65% 45% at 88% -8%, var(--tka-glow) 0%, transparent 72%),
@@ -1853,35 +1847,27 @@
         border-color: color-mix(in srgb, var(--tka-accent) 32%, rgba(255, 255, 255, 0.12));
       }
 
-      /* EDGE-TO-EDGE FULL SCREEN ON PHONES & TABLETS (NO OUTER BORDER OR GAP) */
-      @media (max-width: 768px) {
+      /* FULL-BLEED EDGE-TO-EDGE MOBILE FIT FOR BATTLE & ARENA SCREENS */
+      @media (max-width: 640px) {
         .tka-timer-shell {
           max-width: 100% !important;
-          width: 100% !important;
           padding: 0 !important;
-          margin: 0 !important;
-          min-height: 100% !important;
+          min-height: 100dvh;
         }
         .tka-timer-shell > .tka-card {
           border-radius: 0 !important;
           border: none !important;
           box-shadow: none !important;
-          background: transparent !important;
-          min-height: 100% !important;
+          min-height: 100dvh;
           padding: max(12px, env(safe-area-inset-top, 12px)) 14px max(16px, env(safe-area-inset-bottom, 16px)) !important;
         }
         .tka-arena-body {
           max-width: 100% !important;
-          width: 100% !important;
-          padding: 10px 10px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
-        }
-        .tka-arena-body .tka-card {
-          border-radius: 20px !important;
-          padding: 14px !important;
+          padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
         }
       }
 
-      /* COMPACT FLOATING HUD CONTROL STRIP */
+      /* COMPACT FLOATING HUD CONTROL STRIP (REPLACES TOPBAR HEADER) */
       .tka-hud-strip {
         display: flex;
         align-items: center;
@@ -2077,7 +2063,7 @@
   }
 
   /* ==========================================================================
-     DICEBEAR AVATAAARS ENGINE & INLINE SVG TROPHIES
+     FREE GAMER AVATAR ENGINE & INLINE SVG TROPHIES
      ========================================================================== */
 
   function generateDynamicGamerBatch(batchIdx) {
@@ -2315,17 +2301,16 @@
     if (!timerScreen) {
       timerScreen = document.createElement("div");
       timerScreen.id = "battleTimerScreen";
-    }
-    if (timerScreen.parentElement !== document.body) {
       document.body.appendChild(timerScreen);
     }
     if (!timerScreen.classList.contains("tka-upgraded")) {
       timerScreen.classList.add("tka-upgraded");
+      // HEADERLESS FOCUS TIMER SECTION — Immersive full-screen tactical HUD without topbar header
       timerScreen.innerHTML = `
         <div class="tka-timer-shell">
           <div class="tka-card">
             <div>
-              <!-- Compact Floating Battle Controls Strip -->
+              <!-- Compact Floating Battle Controls Strip (No Header) -->
               <div class="tka-hud-strip">
                 <button type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraCloseBattleTimer()" aria-label="Back to Lobby" title="Back to Lobby">
                   <i class="fa-solid fa-chevron-left" style="font-size:12px;"></i>
@@ -2337,7 +2322,7 @@
                 </div>
 
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <button id="battleSfxToggleBtn" type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraToggleBattleSound()" aria-label="Toggle Battle Sound" title="Battle Sound & Haptics">
+                  <button id="battleSfxToggleBtn" type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraToggleBattleSound()" aria-label="Toggle Battle Sound" title="Battle Sound FX">
                     <i class="fa-solid fa-volume-high" style="font-size:12px;"></i>
                   </button>
                   <button type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraOpenNotifications()" aria-label="Notifications">
@@ -2424,7 +2409,7 @@
                       stroke="url(#tkaRingWork)"
                       stroke-width="6.5"
                       stroke-linecap="round"
-                      style="transition:stroke-dashoffset 0.25s linear;"
+                      style="transition:stroke-dashoffset 0.35s linear;"
                     />
                   </svg>
                   <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;">
@@ -2480,8 +2465,6 @@
     if (!resultModal) {
       resultModal = document.createElement("div");
       resultModal.id = "battleResultModal";
-    }
-    if (resultModal.parentElement !== document.body) {
       document.body.appendChild(resultModal);
     }
     if (!resultModal.classList.contains("tka-upgraded")) {
@@ -2583,18 +2566,20 @@
             </button>
           </div>
 
-          <input id="tkaAvatarFileInput" type="file" accept="image/*" style="position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;" onchange="taskoraHandleAvatarFileUpload(event)" />
-
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-            <label for="tkaAvatarFileInput" style="position:relative;flex-shrink:0;cursor:pointer;" title="Tap to Upload Photo">
+            <div style="position:relative;flex-shrink:0;">
               <div id="tkaEditAvatarPreview" class="tka-avatar lg">PL</div>
-              <span
-                aria-hidden="true"
-                style="position:absolute;bottom:-4px;right:-4px;width:24px;height:24px;border-radius:50%;background:var(--accent-primary);border:2px solid #0b101e;color:#ffffff;display:flex;align-items:center;justify-content:center;font-size:10px;"
+              <button
+                type="button"
+                onclick="document.getElementById('tkaAvatarFileInput').click()"
+                aria-label="Upload Profile Picture"
+                title="Upload Profile Picture"
+                style="position:absolute;bottom:-4px;right:-4px;width:24px;height:24px;border-radius:50%;background:var(--accent-primary);border:2px solid #0b101e;color:#ffffff;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:10px;"
               >
                 <i class="fa-solid fa-camera"></i>
-              </span>
-            </label>
+              </button>
+              <input id="tkaAvatarFileInput" type="file" accept="image/*" style="display:none;" onchange="taskoraHandleAvatarFileUpload(event)" />
+            </div>
             <div style="flex:1;min-width:0;">
               <label class="tka-label" for="taskoraNameEditInput" style="margin-bottom:4px;">Fighter Name</label>
               <input id="taskoraNameEditInput" type="text" maxlength="24" class="tka-input" placeholder="Fighter name" oninput="taskoraRefreshEditAvatarPreview()" />
@@ -2602,9 +2587,9 @@
           </div>
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
-            <label for="tkaAvatarFileInput" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 10px;font-size:11.5px;margin:0;">
+            <button type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 10px;font-size:11.5px;" onclick="document.getElementById('tkaAvatarFileInput').click()">
               <i class="fa-solid fa-image" style="color:#22d3ee;"></i> Upload Photo
-            </label>
+            </button>
             <button type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 10px;font-size:11.5px;" onclick="taskoraSyncProfileNameAndPic()">
               <i class="fa-solid fa-user-check" style="color:var(--accent-primary);"></i> Taskora Profile
             </button>
@@ -2613,7 +2598,7 @@
           <div style="margin-bottom:10px;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
               <span class="tka-label" style="margin:0;">DiceBear Avataaars</span>
-              <button type="button" onclick="taskoraShuffleGamerAvatars('edit')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:4px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+              <button type="button" onclick="taskoraShuffleGamerAvatars('edit')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:3px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
                 <i class="fa-solid fa-dice"></i> Load More
               </button>
             </div>
@@ -2639,7 +2624,7 @@
      ========================================================================== */
 
   function watchPrivateSelection(code) {
-    if (!fbReady || !uid || privateListeners[code]) return;
+    if (privateListeners[code]) return;
     const unsub = onValue(
       ref(db, "challenges/" + code + "/privateSelections/" + uid),
       (snap) => {
@@ -2660,7 +2645,6 @@
   }
 
   function watchCode(code) {
-    if (!fbReady || !uid) return Promise.resolve(false);
     if (listeners[code]) return listeners[code].ready;
     watchPrivateSelection(code);
     let done;
@@ -2677,6 +2661,7 @@
           ch.code = code;
           allChallenges[code] = ch;
 
+          // Notify opponent join & reveal
           if (prev && prev.status === "open" && (ch.status === "ready" || ch.status === "active")) {
             const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
             playTacticalSfx("engage");
@@ -2687,6 +2672,7 @@
             );
           }
 
+          // Notify final score reveal when battle concludes
           if (
             prev &&
             prev.status === "active" &&
@@ -2788,7 +2774,7 @@
   }
 
   async function checkBattleCompletionOrDeadline(code, ch) {
-    if (!fbReady || !uid || !ch || ch.status !== "active" || finalizePending.has(code)) return;
+    if (!ch || ch.status !== "active" || finalizePending.has(code)) return;
     const members = Object.values(ch.members || {});
     if (members.length < 2) return;
 
@@ -2796,6 +2782,7 @@
     const goalMs = Number(ch.goalMinutes || 30) * 60000;
     const deadlinePassed = !!(ch.endsAt && nowMs() >= Number(ch.endsAt));
 
+    // Record my own completion timestamp as soon as I hit the focus target
     const me = ch.members?.[uid];
     if (me && !me.finishedAt) {
       const pState = battlePomodoroState[code];
@@ -2990,7 +2977,6 @@
   }
 
   async function payMyStake(code, ch) {
-    if (!fbReady || !uid) return;
     const me = ch?.members?.[uid];
     if (!me || me.stakePaid || stakePending.has(code)) return;
     stakePending.add(code);
@@ -3079,6 +3065,7 @@
       "openPopup",
     ].forEach(wrapErrorAlertFn);
 
+    // Check if the host Challenge section/tab is already visible on boot (user tapped Challenge before script finished loading)
     const isHostChallengeVisible = () => {
       const hostSections = [
         $("challengeSection"),
@@ -3142,6 +3129,7 @@
       }
     } catch (_) {}
 
+    // Intercept clicks on any host Challenge navigation button or error modal dismiss button
     document.addEventListener(
       "click",
       (ev) => {
@@ -3177,7 +3165,6 @@
   }
 
   async function refundCancelledStake(code, ch) {
-    if (!fbReady || !uid) return;
     const me = ch?.members?.[uid];
     if (
       ch?.status !== "cancelled" ||
@@ -3207,7 +3194,6 @@
   }
 
   async function refundDrawStake(code, ch) {
-    if (!fbReady || !uid) return;
     const me = ch?.members?.[uid];
     if (
       ch?.status !== "draw" ||
@@ -3238,7 +3224,6 @@
   }
 
   async function autoStartReadyChallenge(code) {
-    if (!fbReady || !uid) return;
     const cachedCh = allChallenges[code];
     try {
       await runTransaction(ref(db, "challenges/" + code), (cur) => {
@@ -3266,7 +3251,6 @@
   }
 
   function watchAll() {
-    if (!fbReady || !uid) return;
     myCodes.forEach(watchCode);
     onValue(
       ref(db, "users/" + uid + "/challengeCodes"),
@@ -3301,14 +3285,6 @@
           <i class="fa-solid fa-trophy" style="font-size:20px;color:#fbbf24;"></i>
         </div>
         <h2 class="tka-title" style="font-size:17px;">${esc(bootStatusText)}</h2>
-        ${
-          bootFailedError
-            ? `<p style="font-size:12px;color:#fda4af;margin:10px 0 14px;">${esc(bootFailedError)}</p>
-               <button type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="taskoraRetryFirebaseInit()">
-                 <i class="fa-solid fa-rotate-right"></i> Retry Connection
-               </button>`
-            : ""
-        }
       </div>
     `;
   }
@@ -3345,7 +3321,7 @@
         <div style="margin-bottom:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
             <span class="tka-label" style="margin:0;">DiceBear Avataaars</span>
-            <button type="button" onclick="taskoraShuffleGamerAvatars('reg')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:4px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+            <button type="button" onclick="taskoraShuffleGamerAvatars('reg')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:3px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
               <i class="fa-solid fa-dice"></i> Load More
             </button>
           </div>
@@ -3390,7 +3366,7 @@
     const pid = playerProfile?.playerId || (uid ? "TAS-" + uid.slice(0, 8).toUpperCase() : "TAS-PLAYER");
 
     return `
-      <div style="display:flex;flex-direction:column;gap:12px;">
+      <div style="display:flex;flex-direction:column;gap:14px;">
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:12px;min-width:0;">
@@ -4167,7 +4143,6 @@
       isChallengeOpen,
       isBootstrapping,
       bootStatusText,
-      bootFailedError,
       uid,
       playerName: playerProfile?.name || "",
       playerAvatarId: playerProfile?.avatarId || "",
@@ -4684,12 +4659,6 @@
       return;
     }
 
-    if (!fbReady) {
-      joinLookupError = "Connecting to Arena…";
-      render(true);
-      return;
-    }
-
     joinLookupPending = true;
     render(true);
     try {
@@ -4843,7 +4812,6 @@
   };
 
   window.taskoraBattlePomodoroGoalComplete = async (code) => {
-    if (!fbReady || !uid) return;
     const ch = allChallenges[code];
     const me = ch?.members?.[uid];
     if (!ch || ch.status !== "active" || !me || me.finishedAt) return;
@@ -4876,7 +4844,6 @@
   };
 
   window.taskoraToggleBattleTimer = async () => {
-    if (!fbReady || !uid) return;
     const screen = $("battleTimerScreen");
     const code = screen?.dataset?.challengeCode || activeCode;
     const ch = allChallenges[code];
@@ -4893,6 +4860,7 @@
 
     try {
       if (isRunning) {
+        // PAUSE IMMEDIATELY (OPTIMISTIC UI + HOST SYNC + FIREBASE TRANSACTION)
         const activeStart = pState.optimisticRunningSince || me.runningSince || pState.phaseStartedAt || now;
         const deltaMs = Math.max(0, now - Number(activeStart));
         const baseElapsed = Math.max(Number(me.elapsedMs || 0), Number(pState.optimisticElapsedMs || 0));
@@ -4945,6 +4913,7 @@
           return cur;
         });
       } else {
+        // ENGAGE / RESUME IMMEDIATELY (OPTIMISTIC UI + HOST SYNC + FIREBASE TRANSACTION)
         pState.localRunning = true;
         pState.explicitlyPaused = false;
         pState.phaseStartedAt = now;
@@ -4989,7 +4958,6 @@
   };
 
   window.taskoraBattleSkip = async () => {
-    if (!fbReady || !uid) return;
     const screen = $("battleTimerScreen");
     const code = screen?.dataset?.challengeCode || activeCode;
     const ch = allChallenges[code];
@@ -5067,7 +5035,6 @@
   };
 
   window.taskoraBattleRestart = async () => {
-    if (!fbReady || !uid) return;
     const screen = $("battleTimerScreen");
     const code = screen?.dataset?.challengeCode || activeCode;
     const ch = allChallenges[code];
@@ -5126,7 +5093,6 @@
   };
 
   window.taskoraToggleBattlePrivateMiniTask = async (code, miniTaskId) => {
-    if (!fbReady || !uid) return;
     const ch = allChallenges[code];
     const me = ch?.members?.[uid];
     const priv = myPrivateSelections[code];
@@ -5210,6 +5176,7 @@
     const now = nowMs();
     const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 30) * 60000;
 
+    // Compute accurate elapsed focus time (honoring local pause/resume immediately)
     const activeWorkStart = pState.explicitlyPaused
       ? null
       : pState.optimisticRunningSince || me.runningSince || null;
@@ -5218,7 +5185,8 @@
       ? goalMs
       : Math.min(goalMs, baseElapsed + (activeWorkStart ? Math.max(0, now - Number(activeWorkStart)) : 0));
 
-    if (fbReady && isRunning && phase === "work" && now - (pState.lastFirebaseSyncAt || 0) >= 6000) {
+    // Periodic heartbeat to Firebase every 6 seconds while focusing so opponent sees live score
+    if (isRunning && phase === "work" && now - (pState.lastFirebaseSyncAt || 0) >= 6000) {
       pState.lastFirebaseSyncAt = now;
       const liveSc = computeBattleScore(myElapsed, Number(me.completedMiniTasksCount || 0), isMini, false);
       update(ref(db, "challenges/" + code + "/members/" + uid), {
@@ -5231,6 +5199,7 @@
     const myScoreObj = computeBattleScore(myElapsed, myCompletedTasks, isMini, false);
     const myPct = Math.min(100, (myElapsed / Math.max(1, goalMs)) * 100);
 
+    // Live-interpolate opponent elapsed time if opponent is actively focusing
     const oppElapsed = getValidElapsedMs(opp, goalMs);
     const oppCompletedTasks = Number(opp?.completedMiniTasksCount || 0);
     const oppScoreObj = computeBattleScore(oppElapsed, oppCompletedTasks, isMini, false);
@@ -5238,6 +5207,7 @@
       ? oppScoreObj.totalPoints
       : Math.max(Number(opp?.battleScore || 0), oppScoreObj.totalPoints);
 
+    // Compute live countdown for current Pomodoro segment (Work / Short Break / Long Break)
     const phaseTotalSec =
       phase === "work"
         ? effWork * 60
@@ -5249,6 +5219,7 @@
       pState.phaseElapsedMs +
       (isRunning && pState.phaseStartedAt ? Math.max(0, now - pState.phaseStartedAt) : 0);
 
+    // Auto-advance Pomodoro phase when a work/break segment finishes
     if (isRunning && currentPhaseElapsedMs >= phaseTotalMs && myElapsed < goalMs) {
       if (phase === "work") {
         const isLongBreak = pState.sessionIndex % pState.every === 0;
@@ -5269,16 +5240,14 @@
       currentPhaseElapsedMs = 0;
       playTacticalSfx("task");
 
-      if (fbReady) {
-        runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
-          if (cur === null && me) cur = JSON.parse(JSON.stringify(me));
-          if (!cur || cur.finishedAt) return;
-          cur.elapsedMs = myElapsed;
-          cur.runningSince = pState.phase === "work" ? now : null;
-          cur.stage = pState.phase === "work" ? "in_progress" : "break";
-          return cur;
-        }).catch(() => {});
-      }
+      runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
+        if (cur === null && me) cur = JSON.parse(JSON.stringify(me));
+        if (!cur || cur.finishedAt) return;
+        cur.elapsedMs = myElapsed;
+        cur.runningSince = pState.phase === "work" ? now : null;
+        cur.stage = pState.phase === "work" ? "in_progress" : "break";
+        return cur;
+      }).catch(() => {});
     }
 
     const remainingMs = Math.max(0, phaseTotalMs - currentPhaseElapsedMs);
@@ -5323,6 +5292,7 @@
       $("battleOppScorePill").textContent = `${fmtScoreNum(oppPts)} PTS`;
     }
 
+    // Update Tug-of-War Momentum Bar & Live Combat Telemetry Callout
     const totalPoolScore = myScoreObj.totalPoints + oppPts;
     const myShare =
       totalPoolScore > 0
@@ -5433,6 +5403,7 @@
     }
     if ($("battleRestartBtn")) $("battleRestartBtn").disabled = !!me.finishedAt;
 
+    // Render Private Mini-Tasks Checklist
     const checklistBox = $("battlePrivateChecklistBox");
     if (checklistBox) {
       const priv = myPrivateSelections[code];
@@ -5548,7 +5519,7 @@
       inp?.focus();
       return;
     }
-    if (!fbReady || !uid) {
+    if (!uid) {
       if (msgEl) msgEl.textContent = "Still connecting to Arena…";
       return;
     }
@@ -5568,6 +5539,7 @@
         createdAt: playerProfile?.createdAt || nowMs(),
         updatedAt: nowMs(),
       };
+      // Write to both users/$uid/playerProfile and players/$uid so whichever path Firebase rules enforce succeeds
       await Promise.all([
         set(ref(db, "users/" + uid + "/playerProfile"), profile).catch(() => {}),
         set(ref(db, "players/" + uid), profile),
@@ -5641,6 +5613,7 @@
     notifyToast("Synced with Taskora profile", "info");
   };
 
+  // Crop & compress custom uploaded profile photo to a lightweight 160x160 JPEG data URL
   window.taskoraHandleAvatarFileUpload = (ev) => {
     const file = ev?.target?.files?.[0];
     if (!file) return;
@@ -5652,7 +5625,7 @@
       const img = new Image();
       img.onload = () => {
         try {
-          const size = 128;
+          const size = 160;
           const canvas = document.createElement("canvas");
           canvas.width = size;
           canvas.height = size;
@@ -5661,7 +5634,7 @@
           const sx = Math.max(0, (img.width - minSide) / 2);
           const sy = Math.max(0, (img.height - minSide) / 2);
           ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-          const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+          const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.82);
 
           selectedEditPhotoUrl = compressedDataUrl;
           selectedEditAvatarId = "";
@@ -5723,7 +5696,7 @@
       if (err) err.textContent = "Enter your fighter name.";
       return;
     }
-    if (!fbReady || !uid) return;
+    if (!uid) return;
     const avatarId = selectedEditPhotoUrl ? "" : selectedEditAvatarId || "avataaars_ace";
     const avatarUrl = selectedEditPhotoUrl
       ? ""
@@ -5753,6 +5726,7 @@
         save();
       }
 
+      // Sync updated profile picture & name into any active/open matches
       Object.entries(allChallenges).forEach(([cCode, ch]) => {
         if (ch && ch.members?.[uid] && !["completed", "draw", "failed", "cancelled"].includes(ch.status)) {
           update(ref(db, "challenges/" + cCode + "/members/" + uid), {
@@ -5783,7 +5757,6 @@
   };
 
   window.taskoraRefreshPublicChallenges = async () => {
-    if (!fbReady) return;
     try {
       const snap = await get(ref(db, "publicChallenges"));
       publicChallenges = snap.val() || {};
@@ -5819,7 +5792,7 @@
   }
 
   window.createTaskoraChallenge = async () => {
-    if (!fbReady || !uid) {
+    if (!uid) {
       showError("Connecting to Arena…");
       return;
     }
@@ -5948,7 +5921,7 @@
       .replace(/[^A-Z0-9]/g, "")
       .slice(0, 6);
 
-    if (!fbReady || !uid) {
+    if (!uid) {
       showError("Connecting to Arena…");
       return;
     }
@@ -5974,6 +5947,7 @@
       const mode = getBattleMode(ch);
       const stake = Number(ch.stake || 0);
 
+      // If we are already a member of this battle, jump right into it
       if (ch.members?.[uid]) {
         activeCode = code;
         currentView = "match";
@@ -6032,6 +6006,7 @@
         myPrivateSelections[code] = privPayload;
       }
 
+      // Seed speculative pass from verified `ch` when local cache is null so Firebase doesn't abort locally
       let joinedOk = false;
       let txError = null;
       try {
@@ -6051,6 +6026,7 @@
         txError = err;
       }
 
+      // Fallback atomic path update if transaction conflicted or was rejected on cache miss
       if (!joinedOk) {
         const freshSnap = await get(ref(db, "challenges/" + code));
         const freshCh = freshSnap.val();
@@ -6158,7 +6134,6 @@
   };
 
   async function executeLeaveChallenge(code) {
-    if (!fbReady || !uid) return;
     const ch = allChallenges[code];
     if (!ch) return;
     try {
@@ -6324,7 +6299,6 @@
   };
 
   window.taskoraClaimPrize = async () => {
-    if (!fbReady || !uid) return;
     const code = activeCode;
     const ch = allChallenges[code];
     const me = ch?.members?.[uid];
@@ -6351,7 +6325,6 @@
   };
 
   window.taskoraDeleteEnded = async (code) => {
-    if (!fbReady || !uid) return;
     const c = code || activeCode;
     if (!c) return;
     const ch = allChallenges[c];
@@ -6388,26 +6361,21 @@
     out.classList.remove("hidden");
     out.textContent = "Checking…";
     const lines = [
-      "SDK Ready: " + fbReady,
       "Auth UID: " + (uid || "none"),
       "Profile: " + (playerProfile?.name || "not registered"),
       "Points: " + points(),
     ];
-    if (fbReady) {
-      try {
-        await get(ref(db, "publicChallenges"));
-        lines.push("Read publicChallenges: OK");
-      } catch (e) {
-        lines.push("Read publicChallenges: " + permHint(e));
-      }
-      if (uid) {
-        try {
-          await set(ref(db, "users/" + uid + "/_diag"), { ok: true, at: nowMs() });
-          lines.push("Write users/" + uid + ": OK");
-        } catch (e) {
-          lines.push("Write users/" + uid + ": " + permHint(e));
-        }
-      }
+    try {
+      await get(ref(db, "publicChallenges"));
+      lines.push("Read publicChallenges: OK");
+    } catch (e) {
+      lines.push("Read publicChallenges: " + permHint(e));
+    }
+    try {
+      await set(ref(db, "users/" + uid + "/_diag"), { ok: true, at: nowMs() });
+      lines.push("Write users/" + uid + ": OK");
+    } catch (e) {
+      lines.push("Write users/" + uid + ": " + permHint(e));
     }
     out.textContent = lines.join("\n");
   };
@@ -6425,21 +6393,19 @@
   }, 250);
 
   async function bootPlayer(user) {
-    if (!fbReady) return;
     if (!user) {
       uid = null;
       playerProfile = null;
       isBootstrapping = false;
-      bootFailedError = "";
       render(true);
       return;
     }
     uid = user.uid;
     isBootstrapping = true;
-    bootFailedError = "";
     bootStatusText = "Loading profile…";
     render(true);
     try {
+      // Check both players/$uid and users/$uid/playerProfile for backwards compatibility
       const [pSnap, uSnap] = await Promise.all([
         get(ref(db, "players/" + uid)).catch(() => null),
         get(ref(db, "users/" + uid + "/playerProfile")).catch(() => null),
@@ -6459,165 +6425,18 @@
     watchAll();
   }
 
-  /* ==========================================================================
-     RESILIENT MULTI-VERSION FIREBASE SDK DETECTOR & COMPAT BRIDGE
-     ========================================================================== */
-
-  function detectFirebaseSdkVersions() {
-    const found = new Set();
-    try {
-      if (window.firebase?.SDK_VERSION) {
-        found.add(String(window.firebase.SDK_VERSION));
-      }
-      const resources = performance.getEntriesByType("resource") || [];
-      for (const r of resources) {
-        const m = String(r.name || "").match(/gstatic\.com\/firebasejs\/(\d+\.\d+\.\d+)\//);
-        if (m && m[1]) found.add(m[1]);
-      }
-      const tags = document.querySelectorAll("script[src], link[href]");
-      for (const el of tags) {
-        const url = el.getAttribute("src") || el.getAttribute("href") || "";
-        const m = String(url).match(/gstatic\.com\/firebasejs\/(\d+\.\d+\.\d+)\//);
-        if (m && m[1]) found.add(m[1]);
-      }
-      const inlineScripts = document.querySelectorAll("script:not([src])");
-      for (const s of inlineScripts) {
-        const m = String(s.textContent || "").match(/gstatic\.com\/firebasejs\/(\d+\.\d+\.\d+)\//);
-        if (m && m[1]) found.add(m[1]);
-      }
-    } catch (_) {}
-
-    // Reliable CDN fallback versions if host uses importmap or bundled Firebase
-    ["11.6.0", "11.0.2", "10.14.1", "10.12.2", "12.0.0", "9.23.0"].forEach((v) => found.add(v));
-    return Array.from(found);
-  }
-
-  function buildCompatFirebaseAdapter() {
-    const fb = window.firebase;
-    if (!fb || typeof fb.app !== "function" || typeof fb.database !== "function" || typeof fb.auth !== "function") {
-      return false;
-    }
-    try {
-      app = fb.app();
-      auth = fb.auth();
-      db = fb.database();
-      ref = (_db, path) => db.ref(path);
-      get = (r) => r.once("value");
-      set = (r, val) => r.set(val);
-      update = (r, val) => r.update(val);
-      remove = (r) => r.remove();
-      onValue = (r, cb, errCb) => {
-        const listener = r.on("value", cb, errCb);
-        return () => r.off("value", listener);
-      };
-      runTransaction = (r, updater) => r.transaction(updater);
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  async function initFirebaseBridge() {
-    isBootstrapping = true;
-    bootFailedError = "";
-    bootStatusText = "Connecting to Arena…";
-    render(true);
-
-    // 1. Check if host exposed compat `window.firebase`
-    if (buildCompatFirebaseAdapter()) {
-      fbReady = true;
-    } else {
-      // 2. Import modular Firebase SDK matching host version (with CDN fallback cascade)
-      const versions = detectFirebaseSdkVersions();
-      let loadedModules = null;
-      let lastErr = null;
-
-      for (const ver of versions) {
-        try {
-          loadedModules = await Promise.all([
-            import(`https://www.gstatic.com/firebasejs/${ver}/firebase-app.js`),
-            import(`https://www.gstatic.com/firebasejs/${ver}/firebase-auth.js`),
-            import(`https://www.gstatic.com/firebasejs/${ver}/firebase-database.js`),
-          ]);
-          break;
-        } catch (err) {
-          lastErr = err;
-        }
-      }
-
-      if (!loadedModules) {
-        isBootstrapping = false;
-        bootStatusText = "Arena Offline";
-        bootFailedError =
-          "Could not connect to Firebase SDK. Check your internet connection and tap Retry.";
-        console.error("[Taskora challenge] Firebase SDK load failed:", lastErr);
-        render(true);
-        return;
-      }
-
-      const [appMod, authMod, dbMod] = loadedModules;
-      try {
-        app = appMod.getApp();
-        auth = authMod.getAuth(app);
-        db = dbMod.getDatabase(app);
-        ref = dbMod.ref;
-        get = dbMod.get;
-        set = dbMod.set;
-        update = dbMod.update;
-        onValue = dbMod.onValue;
-        runTransaction = dbMod.runTransaction;
-        remove = dbMod.remove;
-        fbReady = true;
-      } catch (e) {
-        isBootstrapping = false;
-        bootStatusText = "Firebase Not Initialized";
-        bootFailedError = permHint(e);
-        render(true);
-        return;
-      }
-    }
-
-    // Listen to Firebase server clock offset
-    try {
-      onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
-        const val = snap.val();
-        if (typeof val === "number" && Number.isFinite(val)) {
-          serverTimeOffsetMs = val;
-        }
-      });
-    } catch (_) {}
-
-    // Bind Auth listener and boot current user immediately
-    if (auth.currentUser) {
-      await bootPlayer(auth.currentUser);
-    } else {
-      // Wait briefly for Firebase Auth persistence before showing signed-out state
-      setTimeout(() => {
-        if (!uid && isBootstrapping) {
-          isBootstrapping = false;
-          render(true);
-        }
-      }, 2200);
-    }
-
-    auth.onAuthStateChanged((user) => {
-      if (user && user.uid !== uid) {
-        bootPlayer(user);
-      } else if (!user) {
-        bootPlayer(null);
-      }
-    });
-  }
-
-  window.taskoraRetryFirebaseInit = () => {
-    initFirebaseBridge();
-  };
-
-  // Mount UI & host bridge synchronously immediately upon script execution
   installHostChallengeBridge();
   ensureArenaOverlays();
   render(true);
 
-  // Start asynchronous Firebase SDK resolution & auth boot
-  initFirebaseBridge();
+  if (auth.currentUser) {
+    bootPlayer(auth.currentUser);
+  }
+  auth.onAuthStateChanged((user) => {
+    if (user && user.uid !== uid) {
+      bootPlayer(user);
+    } else if (!user) {
+      bootPlayer(null);
+    }
+  });
 })();
