@@ -2,7 +2,8 @@
  * Taskora Focus Battle 2.0 — Unified Tactical Arena Module (challenge.js)
  * --------------------------------------------------------------------------
  * Complete, self-contained module featuring:
- * - Immediate Synchronous UI & Global Handler Mount (never hangs on "Loading player...")
+ * - Immediate Host Challenge Screen Detection & Auto-Mount (never leaves the
+ *   Challenge screen blank or stuck on "How it works" when loaded dynamically)
  * - Resilient Multi-Version Firebase SDK Detector & Fallback Cascade + Compat Bridge
  * - Full-Bleed Edge-to-Edge Mobile Fit for Arena & Focus Battle Screens
  * - Top-Layer Notification Drawer integration (z-index above Arena & Battle HUD)
@@ -110,6 +111,7 @@
 
   // Arena navigation & UI state
   let isChallengeOpen = false;
+  let exitCooldownUntil = 0;
   let currentView = "lobby"; // 'lobby' | 'create' | 'find' | 'join' | 'match'
   let findLayout = "grid"; // 'grid' | 'list'
   let expandedHistoryCode = null;
@@ -261,7 +263,6 @@
     } catch (_) {}
   }
 
-  // Unlock Web Audio & provide subtle haptic on user touch/pointer interaction on mobile
   ["pointerdown", "touchstart", "click"].forEach((evtName) => {
     document.addEventListener(
       evtName,
@@ -340,7 +341,6 @@
     }
   }
 
-  // Calculate unified battle score: 2 PTS/min + 10 PTS/task + 15 PTS speed bonus if first to finish
   function computeBattleScore(validFocusMs, completedTasksCount, isMiniMode, isFirstFinisher = false) {
     const focusMins = Math.max(0, Number(validFocusMs) || 0) / 60000;
     const focusPoints = Math.round(focusMins * POINTS_PER_FOCUS_MIN * 10) / 10;
@@ -496,7 +496,6 @@
     });
   }
 
-  // Push battle lifecycle events to Taskora's native Notification drawer + toast
   function pushBattleNotification(title, body, type = "info") {
     try {
       const s = state();
@@ -545,7 +544,6 @@
     }, 3200);
   }
 
-  // Show errors as a centered popup modal
   window.taskoraShowErrorPopup = (msg, title = "Action Required") => {
     ensureArenaOverlays();
     const modal = $("tkaErrorPopupModal");
@@ -3024,6 +3022,17 @@
       );
     };
 
+    const isElementOnScreen = (el) => {
+      if (!el || !el.isConnected) return false;
+      try {
+        if (el.getClientRects && el.getClientRects().length > 0) return true;
+        const cs = getComputedStyle(el);
+        return cs.display !== "none" && cs.visibility !== "hidden" && el.offsetHeight > 0;
+      } catch (_) {
+        return false;
+      }
+    };
+
     const hideLegacyChallengeDOM = () => {
       document.querySelectorAll(".ch-hero, #challengeEntryPanel").forEach((el) => {
         el.classList.add("tka-legacy-hidden");
@@ -3045,6 +3054,7 @@
     };
 
     const openArenaImmediately = () => {
+      if (Date.now() < exitCooldownUntil) return;
       dismissHostModalIfAny();
       hideLegacyChallengeDOM();
       setStatusMessage("");
@@ -3080,32 +3090,51 @@
     ].forEach(wrapErrorAlertFn);
 
     const isHostChallengeVisible = () => {
-      const hostSections = [
+      // 1. Direct check on host challenge DOM anchors (#challengeLiveContent, #chDiagOut, #firebaseCheckBtn)
+      const directAnchors = [
+        $("challengeLiveContent"),
+        $("chDiagOut"),
+        $("firebaseCheckBtn"),
+        $("challengeStatus"),
         $("challengeSection"),
         $("challengesSection"),
         $("challengeView"),
         $("challengesView"),
         $("challengePage"),
+        $("challengeModal"),
+        $("challengesModal"),
         $("challengeTabContent"),
-        $("challengeLiveContent")?.parentElement,
       ].filter(Boolean);
 
-      for (const sec of hostSections) {
-        if (sec.id === "tkaFullArena" || sec.closest?.("#tkaFullArena")) continue;
-        const cs = getComputedStyle(sec);
-        if (cs.display !== "none" && cs.visibility !== "hidden" && !sec.classList.contains("hidden")) {
-          return true;
-        }
+      for (const el of directAnchors) {
+        if (el.id === "tkaFullArena" || el.closest?.("#tkaFullArena")) continue;
+        if (isElementOnScreen(el)) return true;
       }
-      const activeNav = document.querySelector(
-        '.active[data-tab*="challenge" i], .active[data-view*="challenge" i], .active[id*="challenge" i]'
+
+      // 2. Check any visible container whose id/class/data-tab/data-view references "challenge"
+      const candidates = document.querySelectorAll(
+        '[id*="challenge" i], [data-tab*="challenge" i], [data-view*="challenge" i], [data-page*="challenge" i]'
       );
-      return !!activeNav;
+      for (const el of candidates) {
+        if (!el || el.id === "tkaFullArena" || el.closest?.("#tkaFullArena") || el.id === "battleTimerScreen") continue;
+        // Skip small nav buttons; check actual screen/panel containers
+        if (el.tagName === "BUTTON" || el.tagName === "A") continue;
+        if (isElementOnScreen(el)) return true;
+      }
+      return false;
     };
 
+    // Check immediately and across initial host animation frames in case challenge.js loaded after the tap
     if (isHostChallengeVisible()) {
       openArenaImmediately();
     }
+    [60, 220, 550].forEach((delay) => {
+      setTimeout(() => {
+        if (!isChallengeOpen && isHostChallengeVisible()) {
+          openArenaImmediately();
+        }
+      }, delay);
+    });
 
     try {
       const obs = new MutationObserver((mutations) => {
@@ -3123,8 +3152,7 @@
             if (el.id === "tkaFullArena" || el.closest?.("#tkaFullArena")) continue;
             const idAndClass = `${el.id || ""} ${el.className || ""} ${el.getAttribute?.("data-tab") || ""} ${el.getAttribute?.("data-view") || ""}`.toLowerCase();
             if (idAndClass.includes("challenge") && !idAndClass.includes("battle")) {
-              const cs = getComputedStyle(el);
-              if (cs.display !== "none" && !el.classList.contains("hidden")) {
+              if (isElementOnScreen(el)) {
                 openArenaImmediately();
                 return;
               }
@@ -3149,7 +3177,7 @@
         if (!target || target.closest?.("#tkaFullArena")) return;
 
         const navTrigger = target.closest?.(
-          '[data-tab*="challenge" i], [data-view*="challenge" i], [data-section*="challenge" i], #navChallengeBtn, #challengeTabBtn, #challengesTabBtn'
+          '[data-tab*="challenge" i], [data-view*="challenge" i], [data-section*="challenge" i], #navChallengeBtn, #challengeTabBtn, #challengesTabBtn, #openChallengesBtn'
         );
         if (navTrigger) {
           openArenaImmediately();
@@ -4238,6 +4266,17 @@
 
     if (!isChallengeOpen) {
       fullArena?.classList.remove("active");
+      if (box) {
+        box.innerHTML = `
+          <div class="tka-card" style="text-align:center;margin-bottom:14px;">
+            <div style="font-size:17px;font-weight:800;color:#ffffff;margin-bottom:6px;">Focus Battle Arena</div>
+            <div style="font-size:12px;color:#94a3b8;margin-bottom:14px;">1v1 Focus Battles & Mini-Task Sprints</div>
+            <button type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="taskoraOpenChallenges()">
+              <i class="fa-solid fa-fire"></i> Open Focus Arena
+            </button>
+          </div>
+        `;
+      }
       syncBodyScrollLock();
       return;
     }
@@ -4431,6 +4470,7 @@
   };
 
   window.taskoraExitChallengeToMain = () => {
+    exitCooldownUntil = Date.now() + 900;
     isChallengeOpen = false;
     openCustomDropdown = null;
     $("tkaFullArena")?.classList.remove("active");
@@ -4459,12 +4499,12 @@
         window.showView("main");
       } catch (_) {}
     } else {
-      const mainNavBtn = document.querySelector(
-        '[data-tab="tasks"], [data-view="tasks"], [data-view="main"], #navTasksBtn, #tasksTabBtn'
+      const hostBackBtn = document.querySelector(
+        '#challengeSection button, #challengesSection button, #challengeView button, #challengesView button, #challengeModal button, [data-tab="tasks"], [data-view="tasks"], #navTasksBtn, #tasksTabBtn'
       );
-      if (mainNavBtn && typeof mainNavBtn.click === "function") {
+      if (hostBackBtn && typeof hostBackBtn.click === "function") {
         try {
-          mainNavBtn.click();
+          hostBackBtn.click();
         } catch (_) {}
       }
     }
@@ -6027,11 +6067,6 @@
         memberObj.miniTaskScore = 0;
       }
 
-      if (mode === "minitasks" && privPayload) {
-        await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privPayload);
-        myPrivateSelections[code] = privPayload;
-      }
-
       let joinedOk = false;
       let txError = null;
       try {
@@ -6074,6 +6109,12 @@
       if (!joinedOk) {
         showError("Could not join battle — another player may have joined first.");
         return;
+      }
+
+      // Write private mini-task loadout after joining challenges/$code so membership rule passes cleanly
+      if (mode === "minitasks" && privPayload) {
+        await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privPayload);
+        myPrivateSelections[code] = privPayload;
       }
 
       remove(ref(db, "publicChallenges/" + code)).catch(() => {});
@@ -6487,8 +6528,9 @@
       }
     } catch (_) {}
 
-    // Reliable CDN fallback versions if host uses importmap or bundled Firebase
-    ["11.6.0", "11.0.2", "10.14.1", "10.12.2", "12.0.0", "9.23.0"].forEach((v) => found.add(v));
+    ["11.6.0", "11.0.2", "11.1.0", "10.14.1", "10.13.2", "10.12.2", "12.0.0", "9.23.0"].forEach((v) =>
+      found.add(v)
+    );
     return Array.from(found);
   }
 
@@ -6523,11 +6565,9 @@
     bootStatusText = "Connecting to Arena…";
     render(true);
 
-    // 1. Check if host exposed compat `window.firebase`
     if (buildCompatFirebaseAdapter()) {
       fbReady = true;
     } else {
-      // 2. Import modular Firebase SDK matching host version (with CDN fallback cascade)
       const versions = detectFirebaseSdkVersions();
       let loadedModules = null;
       let lastErr = null;
@@ -6577,7 +6617,6 @@
       }
     }
 
-    // Listen to Firebase server clock offset
     try {
       onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
         const val = snap.val();
@@ -6587,11 +6626,9 @@
       });
     } catch (_) {}
 
-    // Bind Auth listener and boot current user immediately
     if (auth.currentUser) {
       await bootPlayer(auth.currentUser);
     } else {
-      // Wait briefly for Firebase Auth persistence before showing signed-out state
       setTimeout(() => {
         if (!uid && isBootstrapping) {
           isBootstrapping = false;
