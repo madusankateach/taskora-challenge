@@ -2,29 +2,46 @@
  * Taskora Focus Battle 2.0 — Unified Tactical Arena Module (challenge.js)
  * --------------------------------------------------------------------------
  * Complete, self-contained module featuring:
- * - Instant Full-Viewport Arena takeover (bypasses legacy XML/HTML window flash)
- * - Top-layer Notification Drawer integration (works seamlessly over Arena & Battle HUD)
+ * - Universal Loader Compatibility (dynamic Firebase SDK import matching host version)
+ * - Full-Bleed Edge-to-Edge Mobile Fit for Arena & Focus Battle Screens
+ * - Top-Layer Notification Drawer integration (z-index above Arena & Battle HUD)
  * - Atomic Firebase Realtime Database matchmaking with speculative-pass protection
- * - Self-contained real-time Pomodoro Battle Engine (Countdown, Pause/Resume, Break/Skip,
- *   Restart, Tug-of-War Momentum Bar, Live Telemetry & Edge-to-Edge Mobile Fit)
- * - Touch-unlocked Web Audio Tactical SFX + Device Haptic Vibration Engine
- * - Custom Profile Photo Upload (auto-cropped/compressed) + DiceBear 9.x Avataaars Generator
+ * - Self-Contained Real-Time Pomodoro Battle Engine (Countdown, Pause/Resume,
+ *   Break/Skip, Restart, Live Progress Bars, Tug-of-War Momentum & Telemetry)
+ * - Touch-Unlocked Web Audio Tactical SFX + Native Device Haptic Vibration Engine
+ * - Native Label-Triggered Profile Photo Upload (auto-cropped/compressed) +
+ *   DiceBear 9.x Avataaars Preset & On-Demand Generator
  */
 
-import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
-import {
-  getDatabase,
-  ref,
-  get,
-  set,
-  update,
-  onValue,
-  runTransaction,
-  remove,
-} from "https://www.gstatic.com/firebasejs/13.3.0/firebase-database.js";
+(async function () {
+  // Automatically match the Firebase JS SDK version loaded by the host Taskora app
+  function detectFirebaseSdkVersion() {
+    try {
+      const resources = performance.getEntriesByType("resource") || [];
+      for (const r of resources) {
+        const m = String(r.name || "").match(/gstatic\.com\/firebasejs\/(\d+\.\d+\.\d+)\//);
+        if (m && m[1]) return m[1];
+      }
+      const scripts = document.querySelectorAll("script[src]");
+      for (const s of scripts) {
+        const m = String(s.src || "").match(/gstatic\.com\/firebasejs\/(\d+\.\d+\.\d+)\//);
+        if (m && m[1]) return m[1];
+      }
+    } catch (_) {}
+    return "13.3.0";
+  }
 
-(function () {
+  const fbVer = detectFirebaseSdkVersion();
+  const [
+    { getApp },
+    { getAuth },
+    { getDatabase, ref, get, set, update, onValue, runTransaction, remove },
+  ] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${fbVer}/firebase-app.js`),
+    import(`https://www.gstatic.com/firebasejs/${fbVer}/firebase-auth.js`),
+    import(`https://www.gstatic.com/firebasejs/${fbVer}/firebase-database.js`),
+  ]);
+
   const app = getApp();
   const auth = getAuth(app);
   const db = getDatabase(app);
@@ -34,7 +51,7 @@ import {
   const POINTS_PER_MINI_TASK = 10;
   const FIRST_FINISH_BONUS_PTS = 15;
 
-  // Curated Free Gamer Avatars from DiceBear 9.x Avataaars (styled to match Taskora's dark focus themes)
+  // Curated Free Gamer Avatars from DiceBear 9.x Avataaars
   const BASE_GAMER_AVATARS = [
     {
       id: "avataaars_ace",
@@ -84,22 +101,10 @@ import {
       url: "https://api.dicebear.com/9.x/avataaars/svg?seed=TaskoraTitan08&backgroundColor=d97706,f59e0b&backgroundType=gradientLinear",
       grad: "linear-gradient(135deg, #eab308, #f59e0b)",
     },
-    {
-      id: "avataaars_aria",
-      label: "Aria",
-      url: "https://api.dicebear.com/9.x/avataaars/svg?seed=TaskoraAria09&backgroundColor=4338ca,06b6d4&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #4338ca, #06b6d4)",
-    },
-    {
-      id: "avataaars_vex",
-      label: "Vex",
-      url: "https://api.dicebear.com/9.x/avataaars/svg?seed=TaskoraVex10&backgroundColor=1e1b4b,4f46e5&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #1e1b4b, #6366f1)",
-    },
   ];
 
   // Active avatar roster (starts with curated 8 DiceBear Avataaars and loads more on demand)
-  let gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
+  let gamerAvatarRoster = [...BASE_GAMER_AVATARS];
   let avatarShuffleBatch = 0;
 
   // Core Firebase & Arena state
@@ -117,7 +122,7 @@ import {
   let prevChallengeStates = {};
   window.taskoraFullHistory = false;
 
-  // Self-contained per-battle Pomodoro state so countdown, pause/resume & rings always run smoothly
+  // Self-contained per-battle Pomodoro state so countdown, pause/resume & rings always run reliably
   const battlePomodoroState = {};
 
   // Arena navigation & UI state
@@ -174,7 +179,7 @@ import {
   } catch (_) {}
 
   /* ==========================================================================
-     TACTICAL GAMING AUDIO & HAPTIC VIBRATION ENGINE (PERSISTENT WEB AUDIO)
+     TACTICAL GAMING AUDIO & HAPTIC VIBRATION ENGINE (TOUCH-UNLOCKED)
      ========================================================================== */
 
   let sharedAudioCtx = null;
@@ -197,30 +202,43 @@ import {
 
   function triggerTacticalHaptic(kind = "click") {
     if (!battleSoundEnabled) return;
+    const patterns = {
+      click: [22],
+      engage: [40, 35, 65],
+      pause: [30, 30, 30],
+      task: [35, 35, 75],
+      lead: [28, 25, 50],
+      victory: [70, 45, 70, 45, 140],
+      defeat: [130, 65, 130],
+    };
+    const pat = patterns[kind] || [25];
     try {
-      if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
-      const patterns = {
-        click: [18],
-        engage: [35, 35, 55],
-        pause: [25, 30, 25],
-        task: [30, 35, 65],
-        lead: [25, 25, 45],
-        victory: [65, 40, 65, 40, 130],
-        defeat: [120, 60, 120],
-      };
-      navigator.vibrate(patterns[kind] || [22]);
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate(pat);
+      }
+    } catch (_) {}
+    // Optional Android WebView / Capacitor Haptics bridge fallback
+    try {
+      if (window.Android && typeof window.Android.vibrate === "function") {
+        window.Android.vibrate(pat[0] || 30);
+      } else if (window.Capacitor?.Plugins?.Haptics?.vibrate) {
+        window.Capacitor.Plugins.Haptics.vibrate({ duration: pat[0] || 30 });
+      }
     } catch (_) {}
   }
 
-  function playTacticalSfx(kind = "click") {
+  async function playTacticalSfx(kind = "click") {
     if (!battleSoundEnabled) return;
     triggerTacticalHaptic(kind);
     try {
       const ctx = getUnlockedAudioContext();
       if (!ctx) return;
-      const now = ctx.currentTime + 0.005;
+      if (ctx.state === "suspended") {
+        await ctx.resume();
+      }
+      const now = ctx.currentTime + 0.01;
 
-      const tone = (freq, type, startOffset, duration, vol = 0.16, endFreq = null) => {
+      const tone = (freq, type, startOffset, duration, vol = 0.2, endFreq = null) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = type;
@@ -234,41 +252,47 @@ import {
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(now + startOffset);
-        osc.stop(now + startOffset + duration + 0.025);
+        osc.stop(now + startOffset + duration + 0.03);
       };
 
       if (kind === "engage") {
-        tone(440, "triangle", 0, 0.13, 0.16, 660);
-        tone(660, "sine", 0.09, 0.2, 0.18, 880);
+        tone(440, "triangle", 0, 0.14, 0.2, 660);
+        tone(660, "sine", 0.09, 0.22, 0.22, 880);
       } else if (kind === "pause") {
-        tone(520, "triangle", 0, 0.14, 0.14, 320);
+        tone(520, "triangle", 0, 0.15, 0.18, 310);
       } else if (kind === "task") {
-        tone(587.33, "sine", 0, 0.11, 0.16);
-        tone(880, "triangle", 0.07, 0.18, 0.18);
+        tone(587.33, "sine", 0, 0.12, 0.2);
+        tone(880, "triangle", 0.07, 0.19, 0.22);
       } else if (kind === "victory") {
-        tone(523.25, "triangle", 0, 0.14, 0.17);
-        tone(659.25, "triangle", 0.11, 0.14, 0.17);
-        tone(783.99, "triangle", 0.22, 0.16, 0.18);
-        tone(1046.5, "sine", 0.34, 0.38, 0.2);
+        tone(523.25, "triangle", 0, 0.14, 0.2);
+        tone(659.25, "triangle", 0.11, 0.14, 0.2);
+        tone(783.99, "triangle", 0.22, 0.16, 0.22);
+        tone(1046.5, "sine", 0.34, 0.4, 0.24);
       } else if (kind === "defeat") {
-        tone(392, "sawtooth", 0, 0.18, 0.11, 311.13);
-        tone(293.66, "sawtooth", 0.16, 0.28, 0.11, 220);
+        tone(392, "sawtooth", 0, 0.18, 0.14, 311.13);
+        tone(293.66, "sawtooth", 0.16, 0.28, 0.14, 220);
       } else if (kind === "lead") {
-        tone(740, "sine", 0, 0.1, 0.14, 987.77);
+        tone(740, "sine", 0, 0.11, 0.18, 987.77);
       } else {
-        tone(620, "sine", 0, 0.07, 0.11);
+        tone(640, "sine", 0, 0.08, 0.14);
       }
     } catch (_) {}
   }
 
-  // Unlock Web Audio on first user touch/pointer interaction on mobile
+  // Unlock Web Audio & provide subtle haptic on user touch/pointer interaction on mobile
   ["pointerdown", "touchstart", "click"].forEach((evtName) => {
     document.addEventListener(
       evtName,
-      () => {
-        if (battleSoundEnabled) getUnlockedAudioContext();
+      (ev) => {
+        if (!battleSoundEnabled) return;
+        getUnlockedAudioContext();
+        if (
+          ev.target?.closest?.("#battleTimerScreen button, #tkaFullArena button, #taskoraNameEditModal button, #taskoraNameEditModal label")
+        ) {
+          triggerTacticalHaptic("click");
+        }
       },
-      { passive: true }
+      { passive: true, capture: true }
     );
   });
 
@@ -544,7 +568,7 @@ import {
     }, 3200);
   }
 
-  // Show errors as an unmistakable centered popup modal + toast
+  // Show errors as a centered popup modal
   window.taskoraShowErrorPopup = (msg, title = "Action Required") => {
     ensureArenaOverlays();
     const modal = $("tkaErrorPopupModal");
@@ -943,7 +967,7 @@ import {
   }
 
   /* ==========================================================================
-     TASKORA THEME & NOTIFICATION BADGE SYNC + MODERN GAMING CSS
+     TASKORA THEME & NOTIFICATION BADGE SYNC + FULL-SCREEN GAMING CSS
      ========================================================================== */
 
   function getUnreadNotificationCount() {
@@ -1024,11 +1048,13 @@ import {
       /* FULL ARENA OVERLAY (LOBBY / CREATE / FIND / JOIN / MATCH) */
       #tkaFullArena {
         position: fixed !important;
-        inset: 0 !important;
-        width: 100vw;
-        width: 100dvw;
-        height: 100vh;
-        height: 100dvh;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
         z-index: 9980 !important;
         background:
           radial-gradient(65% 42% at 88% -6%, var(--tka-glow) 0%, transparent 70%),
@@ -1250,9 +1276,9 @@ import {
 
       .tka-arena-body {
         width: 100%;
-        max-width: 36rem;
+        max-width: 38rem;
         margin: 0 auto;
-        padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+        padding: 14px 14px calc(28px + env(safe-area-inset-bottom, 0px));
         flex: 1;
         display: flex;
         flex-direction: column;
@@ -1279,19 +1305,19 @@ import {
       .tka-card {
         background: var(--tka-card-grad);
         border: 1px solid var(--tka-border-strong);
-        border-radius: 28px;
-        padding: 18px;
+        border-radius: 24px;
+        padding: 16px;
         box-shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.07);
         color: #f1f5f9;
-        animation: tkaCardIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+        animation: tkaCardIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
       }
       .tka-subcard {
         background: var(--tka-sub-bg);
         border: 1px solid var(--tka-border);
-        border-radius: 20px;
+        border-radius: 18px;
       }
       @keyframes tkaCardIn {
-        from { opacity: 0; transform: translateY(10px) scale(0.99); }
+        from { opacity: 0; transform: translateY(8px) scale(0.99); }
         to { opacity: 1; transform: none; }
       }
 
@@ -1518,6 +1544,7 @@ import {
         font-weight: 700;
         cursor: pointer;
         transition: transform 0.15s ease, filter 0.18s ease, opacity 0.18s ease;
+        touch-action: manipulation;
       }
       .tka-btn:disabled {
         opacity: 0.45;
@@ -1797,18 +1824,19 @@ import {
         border-radius: 999px;
         background-image: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 55%, #22d3ee));
         box-shadow: 0 0 12px var(--tka-glow);
-        transition: width 0.3s ease;
+        transition: width 0.25s linear;
       }
 
-      /* HEADERLESS ACTIVE FOCUS BATTLE SCREEN */
+      /* HEADERLESS ACTIVE FOCUS BATTLE SCREEN — FULL VIEWPORT FIT */
       #battleTimerScreen.tka-upgraded {
         position: fixed !important;
-        inset: 0 !important;
-        width: 100vw;
-        width: 100dvw;
-        min-height: 100vh;
-        min-height: 100dvh;
-        height: 100dvh;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        margin: 0 !important;
         z-index: 9990 !important;
         background:
           radial-gradient(65% 45% at 88% -8%, var(--tka-glow) 0%, transparent 72%),
@@ -1847,27 +1875,35 @@ import {
         border-color: color-mix(in srgb, var(--tka-accent) 32%, rgba(255, 255, 255, 0.12));
       }
 
-      /* FULL-BLEED EDGE-TO-EDGE MOBILE FIT FOR BATTLE & ARENA SCREENS */
-      @media (max-width: 640px) {
+      /* EDGE-TO-EDGE FULL SCREEN ON PHONES & TABLETS (NO OUTER BORDER OR GAP) */
+      @media (max-width: 768px) {
         .tka-timer-shell {
           max-width: 100% !important;
+          width: 100% !important;
           padding: 0 !important;
-          min-height: 100dvh;
+          margin: 0 !important;
+          min-height: 100% !important;
         }
         .tka-timer-shell > .tka-card {
           border-radius: 0 !important;
           border: none !important;
           box-shadow: none !important;
-          min-height: 100dvh;
+          background: transparent !important;
+          min-height: 100% !important;
           padding: max(12px, env(safe-area-inset-top, 12px)) 14px max(16px, env(safe-area-inset-bottom, 16px)) !important;
         }
         .tka-arena-body {
           max-width: 100% !important;
-          padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+          width: 100% !important;
+          padding: 10px 10px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+        }
+        .tka-arena-body .tka-card {
+          border-radius: 20px !important;
+          padding: 14px !important;
         }
       }
 
-      /* COMPACT FLOATING HUD CONTROL STRIP (REPLACES TOPBAR HEADER) */
+      /* COMPACT FLOATING HUD CONTROL STRIP */
       .tka-hud-strip {
         display: flex;
         align-items: center;
@@ -2063,7 +2099,7 @@ import {
   }
 
   /* ==========================================================================
-     FREE GAMER AVATAR ENGINE & INLINE SVG TROPHIES
+     DICEBEAR AVATAAARS ENGINE & INLINE SVG TROPHIES
      ========================================================================== */
 
   function generateDynamicGamerBatch(batchIdx) {
@@ -2301,16 +2337,18 @@ import {
     if (!timerScreen) {
       timerScreen = document.createElement("div");
       timerScreen.id = "battleTimerScreen";
+    }
+    // Reparent directly to document.body so no hidden host container can ever clip or hide it
+    if (timerScreen.parentElement !== document.body) {
       document.body.appendChild(timerScreen);
     }
     if (!timerScreen.classList.contains("tka-upgraded")) {
       timerScreen.classList.add("tka-upgraded");
-      // HEADERLESS FOCUS TIMER SECTION — Immersive full-screen tactical HUD without topbar header
       timerScreen.innerHTML = `
         <div class="tka-timer-shell">
           <div class="tka-card">
             <div>
-              <!-- Compact Floating Battle Controls Strip (No Header) -->
+              <!-- Compact Floating Battle Controls Strip -->
               <div class="tka-hud-strip">
                 <button type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraCloseBattleTimer()" aria-label="Back to Lobby" title="Back to Lobby">
                   <i class="fa-solid fa-chevron-left" style="font-size:12px;"></i>
@@ -2322,7 +2360,7 @@ import {
                 </div>
 
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <button id="battleSfxToggleBtn" type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraToggleBattleSound()" aria-label="Toggle Battle Sound" title="Battle Sound FX">
+                  <button id="battleSfxToggleBtn" type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraToggleBattleSound()" aria-label="Toggle Battle Sound" title="Battle Sound & Haptics">
                     <i class="fa-solid fa-volume-high" style="font-size:12px;"></i>
                   </button>
                   <button type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraOpenNotifications()" aria-label="Notifications">
@@ -2409,7 +2447,7 @@ import {
                       stroke="url(#tkaRingWork)"
                       stroke-width="6.5"
                       stroke-linecap="round"
-                      style="transition:stroke-dashoffset 0.35s linear;"
+                      style="transition:stroke-dashoffset 0.25s linear;"
                     />
                   </svg>
                   <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;">
@@ -2465,6 +2503,8 @@ import {
     if (!resultModal) {
       resultModal = document.createElement("div");
       resultModal.id = "battleResultModal";
+    }
+    if (resultModal.parentElement !== document.body) {
       document.body.appendChild(resultModal);
     }
     if (!resultModal.classList.contains("tka-upgraded")) {
@@ -2566,20 +2606,18 @@ import {
             </button>
           </div>
 
+          <input id="tkaAvatarFileInput" type="file" accept="image/*" style="position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;" onchange="taskoraHandleAvatarFileUpload(event)" />
+
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-            <div style="position:relative;flex-shrink:0;">
+            <label for="tkaAvatarFileInput" style="position:relative;flex-shrink:0;cursor:pointer;" title="Tap to Upload Photo">
               <div id="tkaEditAvatarPreview" class="tka-avatar lg">PL</div>
-              <button
-                type="button"
-                onclick="document.getElementById('tkaAvatarFileInput').click()"
-                aria-label="Upload Profile Picture"
-                title="Upload Profile Picture"
-                style="position:absolute;bottom:-4px;right:-4px;width:24px;height:24px;border-radius:50%;background:var(--accent-primary);border:2px solid #0b101e;color:#ffffff;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:10px;"
+              <span
+                aria-hidden="true"
+                style="position:absolute;bottom:-4px;right:-4px;width:24px;height:24px;border-radius:50%;background:var(--accent-primary);border:2px solid #0b101e;color:#ffffff;display:flex;align-items:center;justify-content:center;font-size:10px;"
               >
                 <i class="fa-solid fa-camera"></i>
-              </button>
-              <input id="tkaAvatarFileInput" type="file" accept="image/*" style="display:none;" onchange="taskoraHandleAvatarFileUpload(event)" />
-            </div>
+              </span>
+            </label>
             <div style="flex:1;min-width:0;">
               <label class="tka-label" for="taskoraNameEditInput" style="margin-bottom:4px;">Fighter Name</label>
               <input id="taskoraNameEditInput" type="text" maxlength="24" class="tka-input" placeholder="Fighter name" oninput="taskoraRefreshEditAvatarPreview()" />
@@ -2587,9 +2625,9 @@ import {
           </div>
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
-            <button type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 10px;font-size:11.5px;" onclick="document.getElementById('tkaAvatarFileInput').click()">
+            <label for="tkaAvatarFileInput" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 10px;font-size:11.5px;margin:0;">
               <i class="fa-solid fa-image" style="color:#22d3ee;"></i> Upload Photo
-            </button>
+            </label>
             <button type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 10px;font-size:11.5px;" onclick="taskoraSyncProfileNameAndPic()">
               <i class="fa-solid fa-user-check" style="color:var(--accent-primary);"></i> Taskora Profile
             </button>
@@ -2598,7 +2636,7 @@ import {
           <div style="margin-bottom:10px;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
               <span class="tka-label" style="margin:0;">DiceBear Avataaars</span>
-              <button type="button" onclick="taskoraShuffleGamerAvatars('edit')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:3px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+              <button type="button" onclick="taskoraShuffleGamerAvatars('edit')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:4px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
                 <i class="fa-solid fa-dice"></i> Load More
               </button>
             </div>
@@ -3065,7 +3103,6 @@ import {
       "openPopup",
     ].forEach(wrapErrorAlertFn);
 
-    // Check if the host Challenge section/tab is already visible on boot (user tapped Challenge before script finished loading)
     const isHostChallengeVisible = () => {
       const hostSections = [
         $("challengeSection"),
@@ -3129,7 +3166,6 @@ import {
       }
     } catch (_) {}
 
-    // Intercept clicks on any host Challenge navigation button or error modal dismiss button
     document.addEventListener(
       "click",
       (ev) => {
@@ -3321,7 +3357,7 @@ import {
         <div style="margin-bottom:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
             <span class="tka-label" style="margin:0;">DiceBear Avataaars</span>
-            <button type="button" onclick="taskoraShuffleGamerAvatars('reg')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:3px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+            <button type="button" onclick="taskoraShuffleGamerAvatars('reg')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:4px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
               <i class="fa-solid fa-dice"></i> Load More
             </button>
           </div>
@@ -3366,7 +3402,7 @@ import {
     const pid = playerProfile?.playerId || (uid ? "TAS-" + uid.slice(0, 8).toUpperCase() : "TAS-PLAYER");
 
     return `
-      <div style="display:flex;flex-direction:column;gap:14px;">
+      <div style="display:flex;flex-direction:column;gap:12px;">
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:12px;min-width:0;">
@@ -5539,7 +5575,6 @@ import {
         createdAt: playerProfile?.createdAt || nowMs(),
         updatedAt: nowMs(),
       };
-      // Write to both users/$uid/playerProfile and players/$uid so whichever path Firebase rules enforce succeeds
       await Promise.all([
         set(ref(db, "users/" + uid + "/playerProfile"), profile).catch(() => {}),
         set(ref(db, "players/" + uid), profile),
@@ -5613,7 +5648,7 @@ import {
     notifyToast("Synced with Taskora profile", "info");
   };
 
-  // Crop & compress custom uploaded profile photo to a lightweight 160x160 JPEG data URL
+  // Crop & compress custom uploaded profile photo to a lightweight 128x128 JPEG data URL
   window.taskoraHandleAvatarFileUpload = (ev) => {
     const file = ev?.target?.files?.[0];
     if (!file) return;
@@ -5625,7 +5660,7 @@ import {
       const img = new Image();
       img.onload = () => {
         try {
-          const size = 160;
+          const size = 128;
           const canvas = document.createElement("canvas");
           canvas.width = size;
           canvas.height = size;
@@ -5634,7 +5669,7 @@ import {
           const sx = Math.max(0, (img.width - minSide) / 2);
           const sy = Math.max(0, (img.height - minSide) / 2);
           ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-          const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.8);
 
           selectedEditPhotoUrl = compressedDataUrl;
           selectedEditAvatarId = "";
@@ -5947,7 +5982,6 @@ import {
       const mode = getBattleMode(ch);
       const stake = Number(ch.stake || 0);
 
-      // If we are already a member of this battle, jump right into it
       if (ch.members?.[uid]) {
         activeCode = code;
         currentView = "match";
@@ -6006,7 +6040,6 @@ import {
         myPrivateSelections[code] = privPayload;
       }
 
-      // Seed speculative pass from verified `ch` when local cache is null so Firebase doesn't abort locally
       let joinedOk = false;
       let txError = null;
       try {
@@ -6026,7 +6059,6 @@ import {
         txError = err;
       }
 
-      // Fallback atomic path update if transaction conflicted or was rejected on cache miss
       if (!joinedOk) {
         const freshSnap = await get(ref(db, "challenges/" + code));
         const freshCh = freshSnap.val();
@@ -6405,7 +6437,6 @@ import {
     bootStatusText = "Loading profile…";
     render(true);
     try {
-      // Check both players/$uid and users/$uid/playerProfile for backwards compatibility
       const [pSnap, uSnap] = await Promise.all([
         get(ref(db, "players/" + uid)).catch(() => null),
         get(ref(db, "users/" + uid + "/playerProfile")).catch(() => null),
