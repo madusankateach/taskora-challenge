@@ -1056,13 +1056,14 @@ import {
     style.textContent = `
       :root {
         --tka-accent: var(--accent-primary, #6366f1);
-        --tka-glow: var(--accent-glow, rgba(99, 102, 241, 0.36));
-        --tka-base: var(--bg-base, #05070d);
-        --tka-border: rgba(255, 255, 255, 0.09);
+        --tka-glow: var(--accent-glow, rgba(99, 102, 241, 0.38));
+        --tka-base: var(--bg-base, #04060c);
+        --tka-border: rgba(255, 255, 255, 0.08);
         --tka-border-strong: rgba(255, 255, 255, 0.14);
-        --tka-sub-bg: rgba(11, 16, 30, 0.72);
-        --tka-input-bg: rgba(4, 7, 16, 0.85);
-        --tka-card-grad: linear-gradient(165deg, rgba(16, 23, 42, 0.92) 0%, rgba(8, 11, 22, 0.96) 100%);
+        --tka-specular: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+        --tka-sub-bg: rgba(13, 19, 36, 0.62);
+        --tka-input-bg: rgba(4, 7, 16, 0.82);
+        --tka-card-grad: linear-gradient(165deg, rgba(19, 27, 49, 0.82) 0%, rgba(8, 12, 24, 0.92) 100%);
       }
       body.tka-no-scroll {
         overflow: hidden !important;
@@ -1071,7 +1072,7 @@ import {
         display: none !important;
       }
 
-      /* FULL ARENA OVERLAY (LOBBY / CREATE / FIND / JOIN / MATCH) */
+      /* SPATIAL MESH AURORA BACKDROP */
       #tkaFullArena {
         position: fixed !important;
         inset: 0 !important;
@@ -1081,10 +1082,11 @@ import {
         height: 100dvh;
         z-index: 9980 !important;
         background:
-          radial-gradient(65% 42% at 88% -6%, var(--tka-glow) 0%, transparent 70%),
-          radial-gradient(48% 36% at -8% 28%, rgba(34, 211, 238, 0.08) 0%, transparent 70%),
+          radial-gradient(75% 48% at 92% -8%, var(--tka-glow) 0%, transparent 68%),
+          radial-gradient(55% 42% at -10% 24%, rgba(34, 211, 238, 0.11) 0%, transparent 68%),
+          radial-gradient(50% 38% at 50% 108%, rgba(168, 85, 247, 0.09) 0%, transparent 70%),
           var(--tka-base) !important;
-        color: #f1f5f9;
+        color: #f8fafc;
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
         display: none;
         flex-direction: column;
@@ -1092,11 +1094,22 @@ import {
         overflow-x: hidden;
         -webkit-overflow-scrolling: touch;
       }
+      #tkaFullArena::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0);
+        background-size: 22px 22px;
+        mask-image: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent 75%);
+        -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent 75%);
+        z-index: 0;
+      }
       #tkaFullArena.active {
         display: flex !important;
       }
 
-      /* ARENA LOBBY TOPBAR */
+      /* FLOATING FROSTED TOPBAR + SEGMENTED NAV DOCK */
       .tka-topbar {
         position: sticky !important;
         top: 0 !important;
@@ -1104,30 +1117,30 @@ import {
         right: 0 !important;
         z-index: 40 !important;
         width: 100% !important;
-        background: rgba(5, 7, 13, 0.86) !important;
-        backdrop-filter: blur(24px) saturate(160%);
-        -webkit-backdrop-filter: blur(24px) saturate(160%);
+        background: rgba(5, 8, 17, 0.76) !important;
+        backdrop-filter: blur(28px) saturate(180%);
+        -webkit-backdrop-filter: blur(28px) saturate(180%);
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         padding-top: env(safe-area-inset-top, 0px);
         flex-shrink: 0;
       }
       .tka-topbar-inner {
         width: 100% !important;
-        max-width: 100% !important;
-        margin: 0 !important;
+        max-width: 38rem !important;
+        margin: 0 auto !important;
         padding: 0 16px !important;
-        height: 4rem !important;
+        height: 3.85rem !important;
         display: flex !important;
         flex-direction: row !important;
         align-items: center !important;
         justify-content: space-between !important;
-        gap: 12px !important;
+        gap: 10px !important;
       }
       .tka-topbar-left {
         display: flex !important;
         flex-direction: row !important;
         align-items: center !important;
-        gap: 11px !important;
+        gap: 10px !important;
         min-width: 0 !important;
         flex: 1 1 auto !important;
       }
@@ -1146,19 +1159,75 @@ import {
         gap: 8px !important;
         flex-shrink: 0 !important;
       }
+      .tka-balance-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 11px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(251, 191, 36, 0.07));
+        border: 1px solid rgba(251, 191, 36, 0.32);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        color: #fbbf24;
+        font-size: 12px;
+        font-weight: 800;
+      }
+      .tka-nav-dock-wrap {
+        width: 100%;
+        max-width: 38rem;
+        margin: 0 auto;
+        padding: 0 16px 10px;
+      }
+      .tka-nav-dock {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding: 4px;
+        border-radius: 16px;
+        background: rgba(2, 6, 18, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+      }
+      .tka-nav-tab {
+        position: relative;
+        border: none;
+        border-radius: 12px;
+        padding: 7px 8px;
+        background: transparent;
+        color: #94a3b8;
+        font-size: 11.5px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        cursor: pointer;
+        transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .tka-nav-tab:hover {
+        color: #e2e8f0;
+      }
+      .tka-nav-tab.active {
+        background: linear-gradient(135deg, color-mix(in srgb, var(--tka-accent) 32%, rgba(30, 41, 59, 0.9)), rgba(15, 23, 42, 0.95));
+        color: #ffffff;
+        box-shadow: 0 4px 14px -4px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      }
+
       .tka-icon-btn {
         position: relative;
-        width: 38px;
-        height: 38px;
-        border-radius: 13px;
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
         background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.09);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: var(--tka-specular);
         color: #cbd5e1;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: transform 0.15s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+        transition: transform 0.14s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
         flex-shrink: 0;
       }
       .tka-icon-btn:hover {
@@ -1167,20 +1236,20 @@ import {
         color: #ffffff;
       }
       .tka-icon-btn:active {
-        transform: scale(0.94);
+        transform: scale(0.93);
       }
       .tka-bell-badge {
         position: absolute;
         top: -4px;
         right: -4px;
-        min-width: 18px;
-        height: 18px;
+        min-width: 17px;
+        height: 17px;
         padding: 0 4px;
         border-radius: 9999px;
-        background: #f43f5e;
+        background: linear-gradient(135deg, #f43f5e, #e11d48);
         color: #ffffff;
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 9.5px;
+        font-weight: 800;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1192,7 +1261,7 @@ import {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        padding: 2px 8px;
+        padding: 3px 9px;
         border-radius: 999px;
         font-size: 10px;
         font-weight: 800;
@@ -1200,16 +1269,17 @@ import {
         text-transform: uppercase;
         background: color-mix(in srgb, var(--tka-accent) 22%, rgba(15, 23, 42, 0.88));
         border: 1px solid color-mix(in srgb, var(--tka-accent) 50%, transparent);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
         color: #e0e7ff;
       }
       .tka-vs-crest {
         position: relative;
-        width: 36px;
-        height: 36px;
-        border-radius: 11px;
-        background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(244, 63, 94, 0.25));
-        border: 1px solid rgba(251, 191, 36, 0.45);
-        box-shadow: 0 0 20px rgba(245, 158, 11, 0.28);
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(244, 63, 94, 0.28));
+        border: 1px solid rgba(251, 191, 36, 0.48);
+        box-shadow: 0 0 22px rgba(245, 158, 11, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1237,17 +1307,17 @@ import {
       .tka-momentum-bar {
         position: relative;
         display: flex;
-        height: 7px;
+        height: 8px;
         border-radius: 999px;
         overflow: hidden;
-        background: rgba(2, 6, 23, 0.85);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+        background: rgba(2, 6, 23, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
       }
       .tka-momentum-you {
         height: 100%;
         background: linear-gradient(90deg, var(--tka-accent), #22d3ee);
-        box-shadow: 0 0 12px var(--tka-glow);
+        box-shadow: 0 0 14px var(--tka-glow);
         transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .tka-momentum-opp {
@@ -1262,10 +1332,11 @@ import {
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        padding: 7px 11px;
-        border-radius: 12px;
-        background: rgba(2, 6, 23, 0.68);
+        padding: 8px 12px;
+        border-radius: 13px;
+        background: rgba(2, 6, 23, 0.72);
         border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
         font-size: 10.5px;
         font-weight: 800;
         letter-spacing: 0.05em;
@@ -1278,31 +1349,57 @@ import {
         to { transform: rotate(360deg); }
       }
       @keyframes tkaReactorPulse {
-        0%, 100% { box-shadow: 0 0 28px -4px var(--tka-glow), inset 0 0 22px rgba(34, 211, 238, 0.12); }
-        50% { box-shadow: 0 0 46px 2px var(--tka-glow), inset 0 0 32px rgba(34, 211, 238, 0.22); }
+        0%, 100% { box-shadow: 0 0 30px -4px var(--tka-glow), inset 0 0 24px rgba(34, 211, 238, 0.14); }
+        50% { box-shadow: 0 0 52px 4px var(--tka-glow), inset 0 0 36px rgba(34, 211, 238, 0.24); }
       }
       .tka-ring-orbit {
         position: absolute;
-        inset: -6px;
+        inset: -7px;
         border-radius: 50%;
         border: 1.5px dashed rgba(255, 255, 255, 0.14);
         pointer-events: none;
         transition: border-color 0.3s ease;
       }
       .tka-ring-box.engaged .tka-ring-orbit {
-        border-color: color-mix(in srgb, var(--tka-accent) 60%, #22d3ee);
-        animation: tkaOrbitSpin 22s linear infinite;
+        border-color: color-mix(in srgb, var(--tka-accent) 65%, #22d3ee);
+        animation: tkaOrbitSpin 20s linear infinite;
       }
       .tka-ring-box.engaged .tka-ring-core {
         border-radius: 50%;
         animation: tkaReactorPulse 2.4s ease-in-out infinite;
       }
 
+      /* SESSION PIPS */
+      .tka-session-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 6px;
+      }
+      .tka-session-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+        transition: all 0.25s ease;
+      }
+      .tka-session-dot.done {
+        background: #34d399;
+        box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
+      }
+      .tka-session-dot.current {
+        width: 16px;
+        background: var(--tka-accent);
+        box-shadow: 0 0 10px var(--tka-glow);
+      }
+
       .tka-arena-body {
+        position: relative;
+        z-index: 1;
         width: 100%;
-        max-width: 36rem;
+        max-width: 38rem;
         margin: 0 auto;
-        padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+        padding: 14px 16px calc(36px + env(safe-area-inset-bottom, 0px));
         flex: 1;
         display: flex;
         flex-direction: column;
@@ -1310,7 +1407,7 @@ import {
 
       .tka-root {
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-        color: #f1f5f9;
+        color: #f8fafc;
         width: 100%;
         box-sizing: border-box;
       }
@@ -1325,24 +1422,68 @@ import {
         font-variant-numeric: tabular-nums;
       }
 
-      /* CARDS */
+      /* SPATIAL GLASS CARDS */
       .tka-card {
         background: var(--tka-card-grad);
+        backdrop-filter: blur(24px) saturate(160%);
+        -webkit-backdrop-filter: blur(24px) saturate(160%);
         border: 1px solid var(--tka-border-strong);
-        border-radius: 28px;
+        border-radius: 26px;
         padding: 18px;
-        box-shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-        color: #f1f5f9;
-        animation: tkaCardIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+        box-shadow: 0 24px 50px -24px rgba(0, 0, 0, 0.88), var(--tka-specular);
+        color: #f8fafc;
+        animation: tkaCardIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
       }
       .tka-subcard {
         background: var(--tka-sub-bg);
         border: 1px solid var(--tka-border);
-        border-radius: 20px;
+        border-radius: 18px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.16s ease;
+      }
+      button.tka-subcard:hover {
+        border-color: color-mix(in srgb, var(--tka-accent) 45%, rgba(255, 255, 255, 0.16));
+        background: rgba(18, 26, 48, 0.78);
+        transform: translateY(-1px);
       }
       @keyframes tkaCardIn {
-        from { opacity: 0; transform: translateY(10px) scale(0.99); }
+        from { opacity: 0; transform: translateY(10px) scale(0.988); }
         to { opacity: 1; transform: none; }
+      }
+
+      /* BENTO ACTION TILES */
+      .tka-bento-cta {
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 15px;
+        border-radius: 20px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        text-align: left;
+        cursor: pointer;
+        transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease;
+      }
+      .tka-bento-cta:hover {
+        transform: translateY(-2px);
+        filter: brightness(1.06);
+      }
+      .tka-bento-cta:active {
+        transform: scale(0.97);
+      }
+      .tka-bento-cta.primary {
+        background: linear-gradient(145deg, var(--tka-accent) 0%, color-mix(in srgb, var(--tka-accent) 48%, #0ea5e9) 100%);
+        box-shadow: 0 16px 32px -12px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+        color: #ffffff;
+      }
+      .tka-bento-cta.secondary {
+        background: linear-gradient(145deg, rgba(245, 158, 11, 0.2) 0%, rgba(244, 63, 94, 0.16) 100%);
+        border-color: rgba(251, 191, 36, 0.34);
+        box-shadow: 0 16px 32px -14px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        color: #ffffff;
       }
 
       /* CUSTOM DROPDOWNS */
@@ -1353,10 +1494,10 @@ import {
         align-items: center;
         gap: 10px;
         padding: 11px 13px;
-        border-radius: 16px;
+        border-radius: 15px;
         background: var(--tka-input-bg);
         border: 1px solid var(--tka-border);
-        color: #f1f5f9;
+        color: #f8fafc;
         font-size: 13px;
         font-weight: 600;
         text-align: left;
@@ -1391,9 +1532,10 @@ import {
         overflow-y: auto;
         padding: 6px;
         border-radius: 18px;
-        background: #0d1220;
+        background: rgba(11, 16, 30, 0.96);
+        backdrop-filter: blur(20px);
         border: 1px solid var(--tka-border-strong);
-        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.7);
+        box-shadow: 0 22px 44px rgba(0, 0, 0, 0.78);
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -1481,25 +1623,25 @@ import {
 
       /* TYPOGRAPHY */
       .tka-section-label {
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.09em;
         text-transform: uppercase;
         color: #94a3b8;
       }
       .tka-title {
         font-size: 20px;
         font-weight: 800;
-        letter-spacing: -0.02em;
+        letter-spacing: -0.025em;
         color: #ffffff;
         margin: 0;
         line-height: 1.2;
       }
       .tka-label {
         display: block;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.06em;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.07em;
         text-transform: uppercase;
         color: #94a3b8;
         margin-bottom: 7px;
@@ -1513,22 +1655,23 @@ import {
         margin-bottom: 16px;
       }
       .tka-mode-card {
+        position: relative;
         text-align: left;
-        padding: 13px;
+        padding: 14px;
         border-radius: 20px;
         background: var(--tka-sub-bg);
-        border: 1px solid var(--tka-border);
-        color: #f1f5f9;
+        border: 1.5px solid var(--tka-border);
+        color: #f8fafc;
         cursor: pointer;
-        transition: all 0.16s ease;
+        transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
       }
-      .tka-mode-card:hover { border-color: rgba(255, 255, 255, 0.18); }
+      .tka-mode-card:hover { border-color: rgba(255, 255, 255, 0.2); }
       .tka-mode-card.active {
         background:
-          radial-gradient(120% 120% at 100% 0%, var(--tka-glow) 0%, transparent 70%),
+          radial-gradient(120% 120% at 100% 0%, var(--tka-glow) 0%, transparent 72%),
           rgba(255, 255, 255, 0.06);
         border-color: var(--tka-accent);
-        box-shadow: 0 12px 26px -14px var(--tka-glow);
+        box-shadow: 0 14px 28px -14px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.15);
       }
 
       .tka-status-bar {
@@ -1562,35 +1705,36 @@ import {
         gap: 8px;
         min-height: 44px;
         padding: 11px 16px;
-        border-radius: 16px;
+        border-radius: 15px;
         border: none;
         font-size: 12.5px;
         font-weight: 700;
+        letter-spacing: 0.01em;
         cursor: pointer;
-        transition: transform 0.15s ease, filter 0.18s ease, opacity 0.18s ease;
+        transition: transform 0.14s ease, filter 0.18s ease, opacity 0.18s ease;
       }
       .tka-btn:disabled {
         opacity: 0.45;
         cursor: not-allowed;
         transform: none !important;
       }
-      .tka-btn:hover:not(:disabled) { filter: brightness(1.07); }
-      .tka-btn:active:not(:disabled) { transform: scale(0.97); }
+      .tka-btn:hover:not(:disabled) { filter: brightness(1.08); }
+      .tka-btn:active:not(:disabled) { transform: scale(0.96); }
 
       .tka-btn-primary {
-        background-image: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 55%, #22d3ee));
+        background-image: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 52%, #22d3ee));
         color: #ffffff;
-        box-shadow: 0 12px 26px -10px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        box-shadow: 0 12px 26px -10px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       }
       .tka-btn-warm {
         background-image: linear-gradient(135deg, #f59e0b, #ef4444);
         color: #ffffff;
-        box-shadow: 0 12px 26px -10px rgba(245, 158, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        box-shadow: 0 12px 26px -10px rgba(245, 158, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       }
       .tka-btn-emerald {
         background-image: linear-gradient(135deg, #10b981, #06b6d4);
         color: #ffffff;
-        box-shadow: 0 12px 26px -10px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        box-shadow: 0 12px 26px -10px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       }
       .tka-btn-coral {
         background-image: linear-gradient(135deg, #f43f5e, #e11d48);
@@ -1605,6 +1749,7 @@ import {
       .tka-btn-ghost {
         background: rgba(255, 255, 255, 0.05);
         border: 1px solid var(--tka-border);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
         color: #e2e8f0;
       }
       .tka-btn-ghost:hover:not(:disabled) {
@@ -1615,7 +1760,7 @@ import {
       .tka-input {
         width: 100%;
         padding: 11px 14px;
-        border-radius: 16px;
+        border-radius: 15px;
         background: var(--tka-input-bg);
         border: 1px solid var(--tka-border);
         color: #ffffff;
@@ -1657,9 +1802,10 @@ import {
         white-space: nowrap;
       }
       .tka-stake-pill.active {
-        background: color-mix(in srgb, var(--tka-accent) 22%, transparent);
+        background: color-mix(in srgb, var(--tka-accent) 24%, transparent);
         border-color: var(--tka-accent);
         color: #ffffff;
+        box-shadow: 0 6px 16px -6px var(--tka-glow);
       }
 
       .tka-field-row {
@@ -1708,6 +1854,10 @@ import {
         user-select: none;
         overflow: hidden;
         position: relative;
+        transition: box-shadow 0.25s ease, transform 0.25s ease;
+      }
+      .tka-avatar.live-glow {
+        box-shadow: 0 0 0 2px var(--tka-accent), 0 0 20px var(--tka-glow);
       }
       .tka-avatar img {
         width: 100%;
@@ -1724,7 +1874,7 @@ import {
         box-shadow: 0 8px 20px -6px rgba(245, 158, 11, 0.4);
       }
       .tka-avatar.sm { width: 38px; height: 38px; border-radius: 13px; font-size: 12px; }
-      .tka-avatar.lg { width: 52px; height: 52px; border-radius: 18px; font-size: 16px; }
+      .tka-avatar.lg { width: 54px; height: 54px; border-radius: 18px; font-size: 16px; }
 
       .tka-gamer-grid {
         display: grid;
@@ -1837,8 +1987,8 @@ import {
       .tka-prog-track {
         height: 8px;
         border-radius: 999px;
-        background: rgba(2, 6, 23, 0.75);
-        border: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(2, 6, 23, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.07);
         padding: 1px;
         overflow: hidden;
       }
@@ -1862,10 +2012,10 @@ import {
         z-index: 9990 !important;
         background:
           radial-gradient(65% 45% at 88% -8%, var(--tka-glow) 0%, transparent 72%),
-          radial-gradient(55% 40% at -10% 35%, rgba(34, 211, 238, 0.09) 0%, transparent 72%),
-          radial-gradient(50% 35% at 50% 105%, rgba(244, 63, 94, 0.07) 0%, transparent 70%),
+          radial-gradient(55% 40% at -10% 35%, rgba(34, 211, 238, 0.1) 0%, transparent 72%),
+          radial-gradient(50% 35% at 50% 105%, rgba(244, 63, 94, 0.08) 0%, transparent 70%),
           var(--tka-base) !important;
-        color: #f1f5f9;
+        color: #f8fafc;
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
         display: none;
         flex-direction: column;
@@ -1890,11 +2040,11 @@ import {
         width: 100%;
         flex: 1;
         padding: 16px 15px;
-        border-radius: 26px;
+        border-radius: 28px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        border-color: color-mix(in srgb, var(--tka-accent) 32%, rgba(255, 255, 255, 0.12));
+        border-color: color-mix(in srgb, var(--tka-accent) 34%, rgba(255, 255, 255, 0.12));
       }
 
       /* COMPACT FLOATING HUD CONTROL STRIP (REPLACES TOPBAR HEADER) */
@@ -1908,11 +2058,12 @@ import {
       .tka-hud-pill {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 5px 10px;
+        gap: 7px;
+        padding: 6px 12px;
         border-radius: 999px;
-        background: rgba(2, 6, 23, 0.72);
-        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(2, 6, 23, 0.76);
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
         font-size: 10.5px;
         font-weight: 800;
         letter-spacing: 0.05em;
@@ -1922,8 +2073,8 @@ import {
 
       .tka-ring-box {
         position: relative;
-        width: clamp(202px, 53vw, 244px);
-        height: clamp(202px, 53vw, 244px);
+        width: clamp(206px, 54vw, 248px);
+        height: clamp(206px, 54vw, 248px);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1977,8 +2128,8 @@ import {
         inset: 0 !important;
         z-index: 10010 !important;
         background: rgba(2, 4, 10, 0.84) !important;
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
         display: none;
         align-items: center;
         justify-content: center;
@@ -1995,7 +2146,7 @@ import {
         inset: 0 !important;
         z-index: 10035 !important;
         background: rgba(2, 4, 10, 0.85) !important;
-        backdrop-filter: blur(12px);
+        backdrop-filter: blur(16px);
         display: none !important;
         align-items: center;
         justify-content: center;
@@ -2007,7 +2158,7 @@ import {
         inset: 0 !important;
         z-index: 10045 !important;
         background: rgba(2, 4, 10, 0.86) !important;
-        backdrop-filter: blur(12px);
+        backdrop-filter: blur(16px);
         display: none !important;
         align-items: center;
         justify-content: center;
@@ -2044,8 +2195,9 @@ import {
         font-size: 12px;
         font-weight: 600;
         text-align: center;
-        color: #e2e8f0;
-        background: rgba(15, 23, 42, 0.96);
+        color: #f8fafc;
+        background: rgba(15, 23, 42, 0.94);
+        backdrop-filter: blur(16px);
         border: 1px solid rgba(255, 255, 255, 0.14);
         box-shadow: 0 16px 32px -12px rgba(0, 0, 0, 0.78);
         transition: opacity 0.25s ease;
@@ -2323,16 +2475,33 @@ import {
                 <i class="fa-solid fa-arrow-left" style="font-size:13px;"></i>
               </button>
               <div class="tka-topbar-titles">
-                <div style="font-size:10.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#94a3b8;line-height:1.1;margin-bottom:3px;" id="tkaHeaderSub">Taskora</div>
-                <h1 style="font-size:16.5px;font-weight:800;color:#ffffff;margin:0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="tkaHeaderTitle">Focus Arena</h1>
+                <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#94a3b8;line-height:1.1;margin-bottom:2px;" id="tkaHeaderSub">Taskora</div>
+                <h1 style="font-size:16px;font-weight:800;color:#ffffff;margin:0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="tkaHeaderTitle">Focus Arena</h1>
               </div>
             </div>
             <div class="tka-topbar-right">
+              <div class="tka-balance-chip" title="Your Arena Balance">
+                <i class="fa-solid fa-coins" style="font-size:11px;"></i>
+                <span id="tkaHeaderBalance" class="tka-mono">0</span>
+              </div>
               <button type="button" class="tka-icon-btn" onclick="taskoraOpenNotifications()" aria-label="Notifications">
                 <i class="fa-regular fa-bell" style="font-size:13px;"></i>
                 <span id="tkaBellBadge" class="tka-bell-badge tka-hidden">0</span>
               </button>
             </div>
+          </div>
+          <div id="tkaNavDockWrap" class="tka-nav-dock-wrap">
+            <nav class="tka-nav-dock" aria-label="Arena Navigation">
+              <button type="button" data-arena-tab="lobby" class="tka-nav-tab active" onclick="taskoraSetArenaView('lobby')">
+                <i class="fa-solid fa-shield-halved" style="font-size:11px;"></i><span>Lobby</span>
+              </button>
+              <button type="button" data-arena-tab="create" class="tka-nav-tab" onclick="taskoraSetArenaView('create')">
+                <i class="fa-solid fa-plus" style="font-size:11px;"></i><span>Create</span>
+              </button>
+              <button type="button" data-arena-tab="find" class="tka-nav-tab" onclick="taskoraSetArenaView('find')">
+                <i class="fa-solid fa-compass" style="font-size:11px;"></i><span>Browse</span>
+              </button>
+            </nav>
           </div>
         </header>
         <main id="tkaFullArenaBody" class="tka-arena-body"></main>
@@ -2386,7 +2555,10 @@ import {
                   </div>
                 </div>
 
-                <div class="tka-vs-crest">VS</div>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:4px;flex-shrink:0;">
+                  <div class="tka-vs-crest">VS</div>
+                  <span id="battleDiffPill" class="tka-mono" style="font-size:9.5px;font-weight:800;color:#94a3b8;background:rgba(2,6,23,0.75);border:1px solid rgba(255,255,255,0.08);padding:1px 6px;border-radius:999px;">TIED</span>
+                </div>
 
                 <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex:1;text-align:right;">
                   <div style="min-width:0;">
@@ -2442,12 +2614,13 @@ import {
                         <stop offset="100%" stop-color="#06b6d4" />
                       </linearGradient>
                     </defs>
-                    <circle cx="55" cy="55" r="46" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="6.5" />
+                    <circle cx="55" cy="55" r="49.5" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="2 4" />
+                    <circle cx="55" cy="55" r="45.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="6.5" />
                     <circle
                       id="battleTimerRingProgress"
                       cx="55"
                       cy="55"
-                      r="46"
+                      r="45.5"
                       fill="none"
                       stroke="url(#tkaRingWork)"
                       stroke-width="6.5"
@@ -2456,9 +2629,10 @@ import {
                     />
                   </svg>
                   <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;">
-                    <div id="battleTimerClock" class="tka-mono" style="font-size:38px;font-weight:800;color:#ffffff;letter-spacing:-0.03em;line-height:1;">25:00</div>
-                    <div id="battlePomodoroPhase" style="font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#a5b4fc;margin-top:7px;">Focus</div>
-                    <div id="battlePomodoroSession" class="tka-mono" style="font-size:11px;color:#64748b;margin-top:3px;">1 / 4</div>
+                    <div id="battleTimerClock" class="tka-mono" style="font-size:39px;font-weight:800;color:#ffffff;letter-spacing:-0.03em;line-height:1;">25:00</div>
+                    <div id="battlePomodoroPhase" style="font-size:10.5px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#a5b4fc;margin-top:7px;">Focus</div>
+                    <div id="battlePomodoroSessionDots" class="tka-session-dots"></div>
+                    <div id="battlePomodoroSession" class="tka-mono" style="font-size:10px;color:#64748b;margin-top:4px;">1 / 4</div>
                   </div>
                 </div>
               </div>
@@ -3323,6 +3497,11 @@ import {
     const drawsOrExp = history.filter(
       ([, h]) => h.status === "draw" || h.status === "failed" || h.status === "cancelled"
     ).length;
+    const decidedMatches = wins + losses;
+    const winRatePct = decidedMatches > 0 ? Math.round((wins / decidedMatches) * 100) : 0;
+    const openLobbyCount = Object.values(publicChallenges || {}).filter(
+      (ch) => ch && ch.status === "open" && ch.createdBy !== uid
+    ).length;
     const rank = getFighterRank(wins);
     const unclaimedWins = history.filter(
       ([, h]) => h.status === "completed" && h.winnerUid === uid && !h.members?.[uid]?.payoutApplied
@@ -3333,29 +3512,30 @@ import {
 
     return `
       <div style="display:flex;flex-direction:column;gap:14px;">
+        <!-- HERO FIGHTER BENTO CARD -->
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-              ${avatarHTML(displayName, "", "lg", playerProfile)}
+              ${avatarHTML(displayName, "live-glow", "lg", playerProfile)}
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:16.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(displayName)}</span>
-                  <button type="button" onclick="taskoraEditPlayerName()" aria-label="Edit fighter profile" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:#cbd5e1;cursor:pointer;padding:4px 7px;">
+                  <span style="font-size:17px;font-weight:800;color:#ffffff;letter-spacing:-0.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(displayName)}</span>
+                  <button type="button" onclick="taskoraEditPlayerName()" aria-label="Edit fighter profile" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:9px;color:#cbd5e1;cursor:pointer;padding:4px 7px;">
                     <i class="fa-solid fa-pen" style="font-size:10px;"></i>
                   </button>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap;">
                   <span class="tka-rank-pill"><i class="fa-solid ${rank.icon}" style="font-size:9px;color:#fbbf24;"></i> ${rank.title}</span>
-                  <span class="tka-mono" style="font-size:10.5px;color:#64748b;">${esc(pid)}</span>
+                  <span class="tka-mono" style="font-size:10px;font-weight:700;color:#94a3b8;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);padding:2px 7px;border-radius:999px;">${esc(pid)}</span>
                 </div>
               </div>
             </div>
 
-            <div style="text-align:right;flex-shrink:0;">
-              <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;">Balance</div>
-              <div class="tka-mono" style="display:flex;align-items:baseline;justify-content:flex-end;gap:4px;margin-top:2px;">
-                <span style="font-size:22px;font-weight:800;color:#fbbf24;">${points().toLocaleString()}</span>
-                <span style="font-size:10px;font-weight:700;color:rgba(251,191,36,0.75);">PTS</span>
+            <div class="tka-subcard" style="padding:8px 12px;text-align:right;flex-shrink:0;border-color:rgba(251,191,36,0.28);background:rgba(251,191,36,0.07);">
+              <div style="font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#fbbf24;">Vault</div>
+              <div class="tka-mono" style="display:flex;align-items:baseline;justify-content:flex-end;gap:3px;margin-top:1px;">
+                <span style="font-size:19px;font-weight:800;color:#ffffff;">${points().toLocaleString()}</span>
+                <span style="font-size:9.5px;font-weight:700;color:#fbbf24;">PTS</span>
               </div>
             </div>
           </div>
@@ -3363,15 +3543,15 @@ import {
           ${
             unclaimedWins.length
               ? `
-            <div class="tka-subcard" style="padding:11px 13px;margin-bottom:14px;border-color:rgba(251,191,36,0.35);background:rgba(251,191,36,0.08);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div class="tka-subcard" style="padding:11px 13px;margin-bottom:14px;border-color:rgba(251,191,36,0.4);background:linear-gradient(135deg, rgba(251,191,36,0.14), rgba(245,158,11,0.05));display:flex;align-items:center;justify-content:space-between;gap:10px;">
               <div style="display:flex;align-items:center;gap:9px;min-width:0;">
                 <span class="tka-outcome-badge tka-outcome-win">${miniTrophySVG(16)}</span>
                 <div style="min-width:0;">
-                  <div style="font-size:12.5px;font-weight:700;color:#fbbf24;">Unclaimed Reward · +${Number(unclaimedWins[0][1].stake || 0) * 2} PTS</div>
-                  <div style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(unclaimedWins[0][1].title || "Focus Battle")}</div>
+                  <div style="font-size:12.5px;font-weight:800;color:#fbbf24;">Prize Ready · +${Number(unclaimedWins[0][1].stake || 0) * 2} PTS</div>
+                  <div style="font-size:11px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(unclaimedWins[0][1].title || "Focus Battle")}</div>
                 </div>
               </div>
-              <button type="button" class="tka-btn tka-btn-warm" style="min-height:34px;padding:6px 13px;font-size:11.5px;" onclick="taskoraOpenBet('${escJsAttr(unclaimedWins[0][0])}')">
+              <button type="button" class="tka-btn tka-btn-warm" style="min-height:34px;padding:6px 14px;font-size:11.5px;" onclick="taskoraOpenBet('${escJsAttr(unclaimedWins[0][0])}')">
                 Claim
               </button>
             </div>
@@ -3379,20 +3559,42 @@ import {
               : ""
           }
 
-          <div class="tka-grid-2">
-            <button type="button" class="tka-btn tka-btn-primary" onclick="taskoraSetArenaView('create')">
-              <i class="fa-solid fa-plus"></i> Create Battle
+          <!-- BENTO PRIMARY ACTION TILES -->
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+            <button type="button" class="tka-bento-cta primary" onclick="taskoraSetArenaView('create')">
+              <div style="width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,0.18);display:inline-flex;align-items:center;justify-content:center;">
+                <i class="fa-solid fa-fire" style="font-size:14px;"></i>
+              </div>
+              <div>
+                <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.01em;">Create Battle</div>
+                <div style="font-size:10.5px;opacity:0.86;margin-top:2px;">Host 1v1 room</div>
+              </div>
             </button>
-            <button type="button" class="tka-btn tka-btn-warm" onclick="taskoraSetArenaView('find')">
-              <i class="fa-solid fa-bolt"></i> Join Battle
+
+            <button type="button" class="tka-bento-cta secondary" onclick="taskoraSetArenaView('find')">
+              <div style="width:100%;display:flex;align-items:center;justify-content:space-between;">
+                <div style="width:34px;height:34px;border-radius:11px;background:rgba(251,191,36,0.2);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;">
+                  <i class="fa-solid fa-bolt" style="font-size:14px;"></i>
+                </div>
+                ${
+                  openLobbyCount > 0
+                    ? `<span class="tka-mono" style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(52,211,153,0.18);border:1px solid rgba(52,211,153,0.35);color:#6ee7b7;">${openLobbyCount} LIVE</span>`
+                    : ""
+                }
+              </div>
+              <div>
+                <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.01em;">Join Battle</div>
+                <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px;">Browse or enter code</div>
+              </div>
             </button>
           </div>
         </div>
 
+        <!-- ACTIVE MATCHES -->
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
             <span class="tka-section-label">Active Matches</span>
-            <span class="tka-mono" style="font-size:11px;font-weight:700;color:#94a3b8;">${mine.length}</span>
+            <span class="tka-mono" style="font-size:11px;font-weight:800;color:#c7d2fe;background:rgba(99,102,241,0.16);padding:2px 8px;border-radius:999px;">${mine.length}</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;">
             ${
@@ -3405,16 +3607,16 @@ import {
                       return `
                         <button type="button" onclick="taskoraOpenBet('${escJsAttr(code)}')" class="tka-subcard" style="width:100%;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;">
                           <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                            ${avatarHTML(opp ? opp.name : ch.title, isLive ? "" : "amber", "sm", opp)}
+                            ${avatarHTML(opp ? opp.name : ch.title, isLive ? "live-glow" : "amber", "sm", opp)}
                             <div style="min-width:0;">
-                              <div style="font-size:13.5px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
+                              <div style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
                               <div style="font-size:11px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                                 <span style="color:#c7d2fe;font-weight:700;">${isMini ? "Timer + Tasks" : "Focus Timer"}</span>
                                 <span>·</span>
                                 <span class="tka-mono" style="color:#fbbf24;font-weight:700;">${Number(ch.stake || 0) * 2} pts</span>
                                 <span>· ${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
-                                <span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;background:${
-                                  isLive ? "rgba(52,211,153,0.16);color:#6ee7b7;" : "rgba(251,191,36,0.14);color:#fbbf24;"
+                                <span style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;background:${
+                                  isLive ? "rgba(52,211,153,0.18);color:#6ee7b7;" : "rgba(251,191,36,0.15);color:#fbbf24;"
                                 }">${esc(ch.status || "open")}</span>
                               </div>
                             </div>
@@ -3424,30 +3626,40 @@ import {
                       `;
                     })
                     .join("")
-                : `<div style="padding:18px 12px;text-align:center;font-size:12px;color:#64748b;">No active matches</div>`
+                : `<div style="padding:18px 12px;text-align:center;font-size:12px;color:#64748b;border:1px dashed rgba(255,255,255,0.08);border-radius:16px;">No active matches right now</div>`
             }
           </div>
         </div>
 
+        <!-- RECORD & WIN RATE -->
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-            <span class="tka-section-label">Record</span>
-            <span class="tka-mono" style="font-size:11px;color:#64748b;">${history.length} total</span>
+            <span class="tka-section-label">Battle Record</span>
+            <span class="tka-mono" style="font-size:11px;font-weight:700;color:#94a3b8;">${decidedMatches > 0 ? `${winRatePct}% Win Rate` : `${history.length} total`}</span>
           </div>
 
-          <div class="tka-subcard" style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:12px 6px;margin-bottom:10px;">
-            <div>
-              <div style="font-size:11px;color:#94a3b8;font-weight:600;display:inline-flex;align-items:center;gap:4px;">${miniTrophySVG(13)}<span>Won</span></div>
-              <div class="tka-mono" style="font-size:20px;font-weight:800;color:#34d399;margin-top:2px;">${wins}</div>
+          <div class="tka-subcard" style="padding:12px 8px;margin-bottom:10px;">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;">
+              <div>
+                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniTrophySVG(13)}<span>Won</span></div>
+                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#34d399;margin-top:2px;">${wins}</div>
+              </div>
+              <div style="border-left:1px solid var(--tka-border);border-right:1px solid var(--tka-border);">
+                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniSwordsSVG(13)}<span>Lost</span></div>
+                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fb7185;margin-top:2px;">${losses}</div>
+              </div>
+              <div>
+                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniClockSVG(13)}<span>Draw/End</span></div>
+                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fbbf24;margin-top:2px;">${drawsOrExp}</div>
+              </div>
             </div>
-            <div style="border-left:1px solid var(--tka-border);border-right:1px solid var(--tka-border);">
-              <div style="font-size:11px;color:#94a3b8;font-weight:600;display:inline-flex;align-items:center;gap:4px;">${miniSwordsSVG(13)}<span>Lost</span></div>
-              <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fb7185;margin-top:2px;">${losses}</div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:#94a3b8;font-weight:600;display:inline-flex;align-items:center;gap:4px;">${miniClockSVG(13)}<span>Draw/End</span></div>
-              <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fbbf24;margin-top:2px;">${drawsOrExp}</div>
-            </div>
+            ${
+              decidedMatches > 0
+                ? `<div class="tka-prog-track" style="height:5px;margin:10px 8px 2px;">
+                    <div class="tka-prog-fill" style="width:${winRatePct}%;background-image:linear-gradient(90deg, #10b981, #22d3ee);"></div>
+                  </div>`
+                : ""
+            }
           </div>
 
           <div style="display:flex;flex-direction:column;gap:7px;">
@@ -3544,11 +3756,14 @@ import {
             class="tka-mode-card ${!isMini ? "active" : ""}"
             onclick="taskoraSetCreateMode('timer')"
           >
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-              <i class="fa-solid fa-stopwatch" style="color:var(--accent-primary);font-size:14px;"></i>
-              <span style="font-size:13px;font-weight:800;color:#ffffff;">Focus Timer</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="width:28px;height:28px;border-radius:9px;background:rgba(99,102,241,0.2);color:#a5b4fc;display:inline-flex;align-items:center;justify-content:center;">
+                <i class="fa-solid fa-stopwatch" style="font-size:13px;"></i>
+              </span>
+              <span class="tka-mono" style="font-size:9.5px;font-weight:800;color:#a5b4fc;">1V1 RACE</span>
             </div>
-            <div style="font-size:11px;color:#94a3b8;">First to finish timer wins · +${POINTS_PER_FOCUS_MIN} PTS/min</div>
+            <div style="font-size:13px;font-weight:800;color:#ffffff;">Focus Timer</div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">First to finish wins · +${POINTS_PER_FOCUS_MIN} PTS/min</div>
           </button>
 
           <button
@@ -3556,11 +3771,14 @@ import {
             class="tka-mode-card ${isMini ? "active" : ""}"
             onclick="taskoraSetCreateMode('minitasks')"
           >
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-              <i class="fa-solid fa-list-check" style="color:#22d3ee;font-size:14px;"></i>
-              <span style="font-size:13px;font-weight:800;color:#ffffff;">Timer + Tasks</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="width:28px;height:28px;border-radius:9px;background:rgba(34,211,238,0.18);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;">
+                <i class="fa-solid fa-list-check" style="font-size:13px;"></i>
+              </span>
+              <span class="tka-mono" style="font-size:9.5px;font-weight:800;color:#67e8f9;">HYBRID</span>
             </div>
-            <div style="font-size:11px;color:#94a3b8;">+${POINTS_PER_FOCUS_MIN} PTS/min · +${POINTS_PER_MINI_TASK}/task · +${FIRST_FINISH_BONUS_PTS} 1st finish</div>
+            <div style="font-size:13px;font-weight:800;color:#ffffff;">Timer + Tasks</div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">+${POINTS_PER_FOCUS_MIN}/min · +${POINTS_PER_MINI_TASK}/task · +${FIRST_FINISH_BONUS_PTS} 1st</div>
           </button>
         </div>
 
@@ -3614,7 +3832,7 @@ import {
         <div style="margin-bottom:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
             <label class="tka-label" for="tkaCreateStakeInput" style="margin:0;">Stake</label>
-            <span style="font-size:11px;color:#94a3b8;">Pool: <strong id="tkaPrizeBadge" class="tka-mono" style="color:#fbbf24;">${createForm.stake * 2} PTS</strong></span>
+            <span style="font-size:11px;color:#94a3b8;">Winner Takes: <strong id="tkaPrizeBadge" class="tka-mono" style="color:#fbbf24;">${createForm.stake * 2} PTS</strong></span>
           </div>
           <input
             id="tkaCreateStakeInput"
@@ -3674,7 +3892,7 @@ import {
         </div>
 
         <button id="tkaGenerateBattleBtn" type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="createTaskoraChallenge()">
-          <i class="fa-solid fa-fire"></i> Create Battle
+          <i class="fa-solid fa-fire"></i> Launch Battle Room
         </button>
       </div>
     `;
@@ -4142,6 +4360,24 @@ import {
   function updateArenaHeaderTitle(activeCh) {
     const sub = $("tkaHeaderSub");
     const title = $("tkaHeaderTitle");
+    const balEl = $("tkaHeaderBalance");
+    const navWrap = $("tkaNavDockWrap");
+
+    if (balEl) {
+      balEl.textContent = points().toLocaleString();
+    }
+
+    const showNavDock = !isBootstrapping && !!(uid && playerProfile?.name) && !activeCh;
+    if (navWrap) {
+      navWrap.classList.toggle("tka-hidden", !showNavDock);
+      if (showNavDock) {
+        const activeTab = currentView === "create" ? "create" : currentView === "find" || currentView === "join" ? "find" : "lobby";
+        navWrap.querySelectorAll("[data-arena-tab]").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-arena-tab") === activeTab);
+        });
+      }
+    }
+
     if (!sub || !title) return;
 
     if (activeCh) {
@@ -5220,6 +5456,9 @@ import {
     const myNameStr = me?.name || getMyDisplayName();
     if ($("battleMyName")) $("battleMyName").textContent = myNameStr;
     applyAvatarToElement($("battleMyAvatarBox"), myNameStr, me || playerProfile);
+    if ($("battleMyAvatarBox")) {
+      $("battleMyAvatarBox").classList.toggle("live-glow", !!me?.runningSince && !me?.finishedAt);
+    }
 
     if ($("battleMyScorePill")) {
       $("battleMyScorePill").textContent = `${fmtScoreNum(myScoreObj.totalPoints)} PTS`;
@@ -5241,6 +5480,23 @@ import {
     if ($("battleMomentumOpp")) $("battleMomentumOpp").style.width = oppPct.toFixed(1) + "%";
 
     const diffPts = Math.round((myScoreObj.totalPoints - oppScoreObj.totalPoints) * 10) / 10;
+    const diffPill = $("battleDiffPill");
+    if (diffPill) {
+      if (diffPts > 0.2) {
+        diffPill.textContent = `+${fmtScoreNum(diffPts)}`;
+        diffPill.style.color = "#34d399";
+        diffPill.style.borderColor = "rgba(52, 211, 153, 0.35)";
+      } else if (diffPts < -0.2) {
+        diffPill.textContent = `−${fmtScoreNum(Math.abs(diffPts))}`;
+        diffPill.style.color = "#fb7185";
+        diffPill.style.borderColor = "rgba(244, 63, 94, 0.35)";
+      } else {
+        diffPill.textContent = "TIED";
+        diffPill.style.color = "#94a3b8";
+        diffPill.style.borderColor = "rgba(255, 255, 255, 0.08)";
+      }
+    }
+
     const teleEl = $("battleTelemetryText");
     if (teleEl) {
       if (me?.finishedAt) {
@@ -5364,13 +5620,21 @@ import {
     }
     if ($("battlePomodoroSession")) {
       const longEvery = Math.max(1, Number(f?.longEvery || defaults.every));
-      const curNum = ((Number(f?.sessionCount) || 0) % longEvery) + 1;
+      const completedInCycle = (Number(f?.sessionCount) || 0) % longEvery;
+      const curNum = completedInCycle + 1;
       $("battlePomodoroSession").textContent = `${curNum} / ${longEvery}`;
+      const dotsEl = $("battlePomodoroSessionDots");
+      if (dotsEl) {
+        dotsEl.innerHTML = Array.from({ length: longEvery }, (_, idx) => {
+          const cls = idx < completedInCycle ? "done" : idx === completedInCycle ? "current" : "";
+          return `<span class="tka-session-dot ${cls}"></span>`;
+        }).join("");
+      }
     }
 
     const ring = $("battleTimerRingProgress");
     if (ring) {
-      const r = 46;
+      const r = 45.5;
       const circ = 2 * Math.PI * r;
       ring.setAttribute("stroke-dasharray", circ.toFixed(2));
       const ratio = totalSec > 0 ? Math.min(1, Math.max(0, remSec / totalSec)) : 0;
