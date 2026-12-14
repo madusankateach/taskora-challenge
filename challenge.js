@@ -272,6 +272,34 @@ import {
           subtree: true,
         });
       }
+
+      // Directly hook host bottom-nav / tab triggers for Challenge
+      document.addEventListener(
+        "click",
+        (ev) => {
+          const target = ev.target;
+          if (!target || target.closest?.("#tkaFullArena, #battleTimerScreen, #battleResultModal")) return;
+          const navTrigger = target.closest?.(
+            '[data-tab="challenge"], [data-tab="challenges"], [data-view="challenge"], [data-screen="challenge"], #navChallengeBtn, #challengeTabBtn, nav button, .bottom-nav button, .nav-item'
+          );
+          if (!navTrigger) return;
+          const label = String(
+            navTrigger.getAttribute("data-tab") ||
+              navTrigger.getAttribute("data-view") ||
+              navTrigger.textContent ||
+              ""
+          )
+            .trim()
+            .toLowerCase();
+          if (label === "challenge" || label === "challenges") {
+            isChallengeOpen = true;
+            currentView = "lobby";
+            render(true);
+            syncBodyScrollLock();
+          }
+        },
+        true
+      );
     } catch (_) {}
   }
 
@@ -4404,7 +4432,27 @@ import {
 
     document.querySelectorAll(".ch-hero").forEach((el) => el.classList.add("tka-legacy-hidden"));
     const legacyEntry = $("challengeEntryPanel");
-    if (legacyEntry) legacyEntry.classList.add("tka-legacy-hidden");
+    if (legacyEntry) {
+      legacyEntry.classList.remove("hidden", "tka-legacy-hidden");
+      legacyEntry.innerHTML = `
+        <button
+          type="button"
+          onclick="taskoraOpenChallengeArena('lobby')"
+          style="width:100%;padding:11px 14px;border-radius:16px;background:linear-gradient(135deg, rgba(99,102,241,0.18), rgba(34,211,238,0.1));border:1px solid rgba(99,102,241,0.34);color:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;text-align:left;"
+        >
+          <span style="display:flex;align-items:center;gap:9px;min-width:0;">
+            <span style="width:28px;height:28px;border-radius:9px;background:rgba(251,191,36,0.16);border:1px solid rgba(251,191,36,0.32);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <i class="fa-solid fa-trophy" style="font-size:12px;"></i>
+            </span>
+            <span style="min-width:0;">
+              <span style="display:block;font-size:12.5px;font-weight:800;color:#ffffff;">Focus Arena · 1v1 Battles</span>
+              <span style="display:block;font-size:10.5px;color:#94a3b8;">Stake points &amp; race your focus timer</span>
+            </span>
+          </span>
+          <span style="font-size:11px;font-weight:800;color:#fbbf24;white-space:nowrap;">Enter <i class="fa-solid fa-chevron-right" style="font-size:9px;margin-left:3px;"></i></span>
+        </button>
+      `;
+    }
 
     const fullArena = $("tkaFullArena");
     const fullArenaBody = $("tkaFullArenaBody");
