@@ -2,37 +2,37 @@
  * Taskora Focus Battle 2.0 — Unified Tactical Arena Module (challenge.js)
  * --------------------------------------------------------------------------
  * Features:
- * - Headerless, immersive full-viewport Focus Battle HUD (#battleTimerScreen)
- * - Instant first-open takeover over lazy-loaded host challenge containers
- * - Free Focus-Themed Gamer Avatars powered by DiceBear 9.x & RoboHash APIs
- *   with live "Load More Avatars" generator & Taskora theme color matching
- * - Real-time 1v1 Esports Combat HUD: Live Tug-of-War Momentum Bar, Dynamic
- *   Battle Telemetry Callouts, Web Audio Tactical SFX, and Animated Plasma Ring
- * - Seamless Firebase Realtime Database matchmaking, Pomodoro sync, and
- *   two-way Taskora mini-task synchronization
+ * - Universal Loader Compatibility: Dynamic Firebase SDK version matching &
+ *   zero top-level static imports (works in both ES module & classic script loaders)
+ * - Instant First-Open Takeover: Hooks bottom-nav Challenge tab, openChallenges(),
+ *   and host container visibility immediately on load
+ * - Spatial Glassmorphic UI: Bento lobby cards, segmented navigation dock,
+ *   live Vault balance chip, and headerless Focus Battle HUD (#battleTimerScreen)
+ * - Free Focus-Themed Gamer Avatars (DiceBear 9.x & RoboHash) with live shuffle
+ * - Atomic Firebase RTDB matchmaking, Pomodoro sync, and two-way mini-task sync
  */
 
-import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
-import {
-  getDatabase,
-  ref,
-  get,
-  set,
-  update,
-  onValue,
-  runTransaction,
-  remove,
-} from "https://www.gstatic.com/firebasejs/13.3.0/firebase-database.js";
-
 (function () {
-  const app = getApp();
-  const auth = getAuth(app);
-  const db = getDatabase(app);
+  if (window.__taskoraChallengeModuleLoaded) return;
+  window.__taskoraChallengeModuleLoaded = true;
 
   // Preserve original host functions before overriding
   const origOpenChallenges = typeof window.openChallenges === "function" ? window.openChallenges : null;
   const origCloseChallenges = typeof window.closeChallenges === "function" ? window.closeChallenges : null;
+
+  // Dynamic Firebase runtime handles (populated by initFirebaseBridge)
+  let app = null;
+  let auth = null;
+  let db = null;
+  let fbDbMod = null; // { ref, get, set, update, onValue, runTransaction, remove }
+
+  const ref = (...args) => fbDbMod.ref(...args);
+  const get = (...args) => fbDbMod.get(...args);
+  const set = (...args) => fbDbMod.set(...args);
+  const update = (...args) => fbDbMod.update(...args);
+  const onValue = (...args) => fbDbMod.onValue(...args);
+  const runTransaction = (...args) => fbDbMod.runTransaction(...args);
+  const remove = (...args) => fbDbMod.remove(...args);
 
   // Scoring Constants: Points per focus minute & per completed mini-task
   const POINTS_PER_FOCUS_MIN = 2;
@@ -115,7 +115,7 @@ import {
     },
   ];
 
-  // Active avatar roster (starts with curated 8 and can be shuffled with more free avatars)
+  // Active avatar roster
   let gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
   let avatarShuffleBatch = 0;
 
@@ -189,7 +189,91 @@ import {
   } catch (_) {}
 
   /* ==========================================================================
-     HOST CHALLENGE CONTAINER DETECTION (FIXES FIRST-OPEN PLACEHOLDER BUG)
+     DYNAMIC FIREBASE SDK AUTO-DETECTION BRIDGE
+     ========================================================================== */
+
+  function detectHostFirebaseVersion() {
+    try {
+      const candidates = [];
+      document.querySelectorAll('script[src*="firebase"]').forEach((s) => {
+        if (s.src) candidates.push(s.src);
+      });
+      if (typeof performance !== "undefined" && performance.getEntriesByType) {
+        performance.getEntriesByType("resource").forEach((r) => {
+          if (r && r.name && r.name.includes("firebase")) candidates.push(r.name);
+        });
+      }
+      for (const src of candidates) {
+        const m = src.match(/firebasejs\/(\d+\.\d+\.\d+)\//);
+        if (m && m[1]) return m[1];
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function resolveFirebaseModules() {
+    const detected = detectHostFirebaseVersion();
+    const versionsToTry = Array.from(
+      new Set([detected, "13.3.0", "12.1.0", "11.10.0", "11.6.0", "11.0.2", "10.14.1"].filter(Boolean))
+    );
+
+    let lastErr = null;
+    for (const ver of versionsToTry) {
+      try {
+        const base = `https://www.gstatic.com/firebasejs/${ver}`;
+        const [appMod, authMod, dbMod] = await Promise.all([
+          import(`${base}/firebase-app.js`),
+          import(`${base}/firebase-auth.js`),
+          import(`${base}/firebase-database.js`),
+        ]);
+        const apps = typeof appMod.getApps === "function" ? appMod.getApps() : [];
+        if (apps.length > 0) {
+          const foundApp = appMod.getApp();
+          return {
+            app: foundApp,
+            auth: authMod.getAuth(foundApp),
+            db: dbMod.getDatabase(foundApp),
+            dbMod,
+          };
+        }
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+
+    // Fallback: if window.firebaseConfig is exposed, initialize on detected or 13.3.0
+    const fallbackVer = detected || "13.3.0";
+    const base = `https://www.gstatic.com/firebasejs/${fallbackVer}`;
+    const [appMod, authMod, dbMod] = await Promise.all([
+      import(`${base}/firebase-app.js`),
+      import(`${base}/firebase-auth.js`),
+      import(`${base}/firebase-database.js`),
+    ]);
+
+    if (window.firebaseApp) {
+      return {
+        app: window.firebaseApp,
+        auth: window.firebaseAuth || authMod.getAuth(window.firebaseApp),
+        db: window.firebaseDb || dbMod.getDatabase(window.firebaseApp),
+        dbMod,
+      };
+    }
+
+    if (window.firebaseConfig) {
+      const created = appMod.initializeApp(window.firebaseConfig);
+      return {
+        app: created,
+        auth: authMod.getAuth(created),
+        db: dbMod.getDatabase(created),
+        dbMod,
+      };
+    }
+
+    throw lastErr || new Error("Firebase app not initialized on host page.");
+  }
+
+  /* ==========================================================================
+     HOST CHALLENGE CONTAINER DETECTION & BOTTOM-NAV HOOKS
      ========================================================================== */
 
   function isElementActuallyVisible(el) {
@@ -242,9 +326,24 @@ import {
     }
   }
 
+  function isBottomNavChallengeSelected() {
+    try {
+      const activeBtns = document.querySelectorAll(
+        'nav button.active, .bottom-nav button.active, .nav-item.active, [aria-selected="true"]'
+      );
+      for (const btn of activeBtns) {
+        const lbl = String(btn.getAttribute("data-tab") || btn.getAttribute("data-view") || btn.textContent || "")
+          .trim()
+          .toLowerCase();
+        if (lbl === "challenge" || lbl === "challenges") return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   function installHostChallengeVisibilityWatcher() {
     hostContainerWasVisible = isHostChallengeViewVisible();
-    if (hostContainerWasVisible) {
+    if (hostContainerWasVisible || isBottomNavChallengeSelected()) {
       isChallengeOpen = true;
       currentView = "lobby";
     }
@@ -280,7 +379,7 @@ import {
           const target = ev.target;
           if (!target || target.closest?.("#tkaFullArena, #battleTimerScreen, #battleResultModal")) return;
           const navTrigger = target.closest?.(
-            '[data-tab="challenge"], [data-tab="challenges"], [data-view="challenge"], [data-screen="challenge"], #navChallengeBtn, #challengeTabBtn, nav button, .bottom-nav button, .nav-item'
+            '[data-tab="challenge"], [data-tab="challenges"], [data-view="challenge"], [data-screen="challenge"], #navChallengeBtn, #challengeTabBtn, nav button, .bottom-nav button, .nav-item, a'
           );
           if (!navTrigger) return;
           const label = String(
@@ -372,13 +471,6 @@ import {
      SERVER TIME, SCORING & UTILITIES
      ========================================================================== */
 
-  onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
-    const val = snap.val();
-    if (typeof val === "number" && Number.isFinite(val)) {
-      serverTimeOffsetMs = val;
-    }
-  });
-
   function nowMs() {
     return Date.now() + serverTimeOffsetMs;
   }
@@ -427,7 +519,6 @@ import {
     }
   }
 
-  // Calculate unified battle score: 2 PTS/min + 10 PTS/task + 15 PTS speed bonus if first to finish
   function computeBattleScore(validFocusMs, completedTasksCount, isMiniMode, isFirstFinisher = false) {
     const focusMins = Math.max(0, Number(validFocusMs) || 0) / 60000;
     const focusPoints = Math.round(focusMins * POINTS_PER_FOCUS_MIN * 10) / 10;
@@ -445,7 +536,7 @@ import {
 
   function getHostProfileInfo() {
     const s = state();
-    const u = auth.currentUser;
+    const u = auth?.currentUser;
     const domName =
       document.getElementById("headerProfileName")?.textContent ||
       document.getElementById("profileNameDisplay")?.textContent ||
@@ -583,7 +674,6 @@ import {
     });
   }
 
-  // Push battle lifecycle events to Taskora's native Notification drawer + toast
   function pushBattleNotification(title, body, type = "info") {
     try {
       const s = state();
@@ -632,7 +722,6 @@ import {
     }, 3200);
   }
 
-  // Show errors as an unmistakable centered popup modal + toast
   window.taskoraShowErrorPopup = (msg, title = "Action Required") => {
     ensureArenaOverlays();
     const modal = $("tkaErrorPopupModal");
@@ -669,6 +758,7 @@ import {
 
   async function indexCode(code) {
     remember(code);
+    if (!db || !uid) return;
     try {
       await set(ref(db, "users/" + uid + "/challengeCodes/" + code), true);
     } catch (e) {
@@ -2545,12 +2635,10 @@ import {
     }
     if (!timerScreen.classList.contains("tka-upgraded")) {
       timerScreen.classList.add("tka-upgraded");
-      // HEADERLESS FOCUS TIMER SECTION — Immersive full-screen tactical HUD without topbar header
       timerScreen.innerHTML = `
         <div class="tka-timer-shell">
           <div class="tka-card">
             <div>
-              <!-- Compact Floating Battle Controls Strip (No Header) -->
               <div class="tka-hud-strip">
                 <button type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraCloseBattleTimer()" aria-label="Back to Lobby" title="Back to Lobby">
                   <i class="fa-solid fa-chevron-left" style="font-size:12px;"></i>
@@ -2572,7 +2660,6 @@ import {
                 </div>
               </div>
 
-              <!-- 1v1 Head-to-Head Combat HUD -->
               <div class="tka-subcard" style="padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
                 <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
                   <div id="battleMyAvatarBox" class="tka-avatar sm"><span id="battleMyAvatar">YO</span></div>
@@ -2600,13 +2687,11 @@ import {
                 </div>
               </div>
 
-              <!-- Tug-of-War Momentum Bar -->
               <div class="tka-momentum-bar" style="margin-bottom:8px;" title="Live Battle Score Momentum">
                 <div id="battleMomentumYou" class="tka-momentum-you" style="width:50%;"></div>
                 <div id="battleMomentumOpp" class="tka-momentum-opp" style="width:50%;"></div>
               </div>
 
-              <!-- Live Combat Telemetry Callout -->
               <div id="battleTelemetryStrip" class="tka-telemetry-strip" style="margin-bottom:10px;">
                 <span id="battleTelemetryText" style="color:#a5b4fc;display:inline-flex;align-items:center;gap:6px;">
                   <i class="fa-solid fa-crosshairs"></i><span>READY TO ENGAGE</span>
@@ -2615,7 +2700,6 @@ import {
               </div>
             </div>
 
-            <!-- Target Progress Bar -->
             <div style="margin-bottom:8px;">
               <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:5px;">
                 <span id="battleModeGoalHint" style="color:#94a3b8;">First to finish wins</span>
@@ -2626,7 +2710,6 @@ import {
               </div>
             </div>
 
-            <!-- Tactical Reactor Focus Ring -->
             <div style="position:relative;display:flex;align-items:center;justify-content:center;flex:1;margin:6px 0 10px;">
               <div id="battleRingBox" class="tka-ring-box">
                 <div class="tka-ring-orbit"></div>
@@ -2666,7 +2749,6 @@ import {
               </div>
             </div>
 
-            <!-- Action Controls, Private Mini-Tasks & Telemetry Footer -->
             <div>
               <div id="battlePomodoroControls" class="tka-timer-controls">
                 <button id="battleTimerToggle" type="button" class="tka-btn tka-btn-primary" onclick="taskoraToggleBattleTimer()" style="width:100%;">
@@ -2868,7 +2950,7 @@ import {
      ========================================================================== */
 
   function watchPrivateSelection(code) {
-    if (privateListeners[code]) return;
+    if (!db || !uid || privateListeners[code]) return;
     const unsub = onValue(
       ref(db, "challenges/" + code + "/privateSelections/" + uid),
       (snap) => {
@@ -2889,6 +2971,7 @@ import {
   }
 
   function watchCode(code) {
+    if (!db) return Promise.resolve(false);
     if (listeners[code]) return listeners[code].ready;
     watchPrivateSelection(code);
     let done;
@@ -2905,7 +2988,6 @@ import {
           ch.code = code;
           allChallenges[code] = ch;
 
-          // Notify opponent join & reveal
           if (prev && prev.status === "open" && (ch.status === "ready" || ch.status === "active")) {
             const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
             playTacticalSfx("engage");
@@ -2916,7 +2998,6 @@ import {
             );
           }
 
-          // Notify final score reveal when battle concludes
           if (
             prev &&
             prev.status === "active" &&
@@ -3017,7 +3098,7 @@ import {
   }
 
   async function checkBattleCompletionOrDeadline(code, ch) {
-    if (!ch || ch.status !== "active" || finalizePending.has(code)) return;
+    if (!db || !ch || ch.status !== "active" || finalizePending.has(code)) return;
     const members = Object.values(ch.members || {});
     if (members.length < 2) return;
 
@@ -3025,7 +3106,6 @@ import {
     const goalMs = Number(ch.goalMinutes || 30) * 60000;
     const deadlinePassed = !!(ch.endsAt && nowMs() >= Number(ch.endsAt));
 
-    // Record my own completion timestamp as soon as I hit the focus target
     const me = ch.members?.[uid];
     if (me && !me.finishedAt) {
       const myValidMs = getValidElapsedMs(me, goalMs);
@@ -3214,6 +3294,7 @@ import {
   }
 
   async function payMyStake(code, ch) {
+    if (!db || !uid) return;
     const me = ch?.members?.[uid];
     if (!me || me.stakePaid || stakePending.has(code)) return;
     stakePending.add(code);
@@ -3236,7 +3317,6 @@ import {
     }
   }
 
-  // Intercept host "Challenge code error" popups from GitHub script loaders and open the Arena cleanly
   function installGitHubChallengeErrorInterceptor() {
     const isGitHubChallengeErrorText = (text) => {
       const s = String(text || "");
@@ -3337,6 +3417,7 @@ import {
   }
 
   async function refundCancelledStake(code, ch) {
+    if (!db || !uid) return;
     const me = ch?.members?.[uid];
     if (
       ch?.status !== "cancelled" ||
@@ -3365,6 +3446,7 @@ import {
   }
 
   async function refundDrawStake(code, ch) {
+    if (!db || !uid) return;
     const me = ch?.members?.[uid];
     if (
       ch?.status !== "draw" ||
@@ -3394,6 +3476,7 @@ import {
   }
 
   async function autoStartReadyChallenge(code) {
+    if (!db) return;
     try {
       await runSafeTransaction(ref(db, "challenges/" + code), (cur) => {
         if (
@@ -3419,6 +3502,7 @@ import {
   }
 
   function watchAll() {
+    if (!db || !uid) return;
     myCodes.forEach(watchCode);
     onValue(
       ref(db, "users/" + uid + "/challengeCodes"),
@@ -3540,7 +3624,6 @@ import {
 
     return `
       <div style="display:flex;flex-direction:column;gap:14px;">
-        <!-- HERO FIGHTER BENTO CARD -->
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:12px;min-width:0;">
@@ -3587,7 +3670,6 @@ import {
               : ""
           }
 
-          <!-- BENTO PRIMARY ACTION TILES -->
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
             <button type="button" class="tka-bento-cta primary" onclick="taskoraSetArenaView('create')">
               <div style="width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,0.18);display:inline-flex;align-items:center;justify-content:center;">
@@ -3618,7 +3700,6 @@ import {
           </div>
         </div>
 
-        <!-- ACTIVE MATCHES -->
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
             <span class="tka-section-label">Active Matches</span>
@@ -3659,7 +3740,6 @@ import {
           </div>
         </div>
 
-        <!-- RECORD & WIN RATE -->
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
             <span class="tka-section-label">Battle Record</span>
@@ -4646,22 +4726,33 @@ import {
       } catch (_) {}
     } else if (typeof window.switchTab === "function") {
       try {
-        window.switchTab("tasks");
-      } catch (_) {}
+        window.switchTab("home");
+      } catch (_) {
+        try {
+          window.switchTab("tasks");
+        } catch (__) {}
+      }
     } else if (typeof window.showView === "function") {
       try {
         window.showView("main");
       } catch (_) {}
-    } else {
-      const mainNavBtn = document.querySelector(
-        '[data-tab="tasks"], [data-view="tasks"], [data-view="main"], #navTasksBtn, #tasksTabBtn'
-      );
-      if (mainNavBtn && typeof mainNavBtn.click === "function") {
-        try {
-          mainNavBtn.click();
-        } catch (_) {}
-      }
     }
+
+    // Ensure host bottom-nav highlights Home instead of leaving Challenge selected
+    try {
+      const navBtns = document.querySelectorAll(
+        '[data-tab="home"], [data-tab="tasks"], [data-view="home"], [data-view="tasks"], #navHomeBtn, #navTasksBtn, nav button, .bottom-nav button, .nav-item'
+      );
+      for (const btn of navBtns) {
+        const lbl = String(btn.getAttribute("data-tab") || btn.getAttribute("data-view") || btn.textContent || "")
+          .trim()
+          .toLowerCase();
+        if (lbl === "home" || lbl === "tasks") {
+          btn.click();
+          break;
+        }
+      }
+    } catch (_) {}
   };
 
   window.taskoraToggleCustomDropdown = (id, ev) => {
@@ -4846,6 +4937,11 @@ import {
       render(true);
       return;
     }
+    if (!db) {
+      joinLookupError = "Connecting to database…";
+      render(true);
+      return;
+    }
     joinLookupPending = true;
     joinLookupError = "";
     render(true);
@@ -4936,7 +5032,7 @@ import {
     return new Promise((resolve) => {
       const modal = $("tkaConfirmCancelModal");
       if (!modal) {
-        resolve(window.confirm(desc));
+        resolve(false);
         return;
       }
       if ($("tkaConfirmTitle")) $("tkaConfirmTitle").textContent = title;
@@ -5072,7 +5168,7 @@ import {
       if (err) err.textContent = "Enter a fighter name.";
       return;
     }
-    if (!uid) {
+    if (!uid || !db) {
       if (err) err.textContent = "Not signed in.";
       return;
     }
@@ -5125,10 +5221,10 @@ import {
      ========================================================================== */
 
   function ensureBattlePomodoro(code, ch) {
-    const app = state();
-    if (!app) return null;
+    const appState = state();
+    if (!appState) return null;
     const taskId = "__taskora_battle__" + code;
-    let task = (app.tasks || []).find((t) => t.id === taskId);
+    let task = (appState.tasks || []).find((t) => t.id === taskId);
     const defaults = getPomoDefaults();
     const goalMin = Math.max(1, Number(ch.goalMinutes ?? ch.goal ?? defaults.work));
     if (!task) {
@@ -5152,8 +5248,8 @@ import {
           completedPomodoros: 0,
         },
       };
-      app.tasks = Array.isArray(app.tasks) ? app.tasks : [];
-      app.tasks.push(task);
+      appState.tasks = Array.isArray(appState.tasks) ? appState.tasks : [];
+      appState.tasks.push(task);
     }
     const effectiveWork = getEffectiveWorkMinutes(ch, task);
     if (task.focus.workMin !== effectiveWork) {
@@ -5162,8 +5258,8 @@ import {
         task.focus.remainingSec = effectiveWork * 60;
       }
     }
-    if (!app.focusTimer || app.focusTimer.taskId !== taskId) {
-      app.focusTimer = {
+    if (!appState.focusTimer || appState.focusTimer.taskId !== taskId) {
+      appState.focusTimer = {
         taskId,
         running: false,
         endAt: null,
@@ -5171,7 +5267,7 @@ import {
         lastTickAt: null,
       };
     }
-    return { app, task, timer: app.focusTimer };
+    return { app: appState, task, timer: appState.focusTimer };
   }
 
   function advanceBattlePomodoroPhase(task, timer, ch, now = nowMs()) {
@@ -5493,7 +5589,6 @@ import {
         : "First to finish focus timer wins";
     }
 
-    // Update sound toggle button icon
     const sfxBtn = $("battleSfxToggleBtn");
     if (sfxBtn) {
       sfxBtn.innerHTML = battleSoundEnabled
@@ -5520,7 +5615,6 @@ import {
       $("battleOppScorePill").textContent = `${fmtScoreNum(oppScoreObj.totalPoints)} PTS`;
     }
 
-    // Update Live Tug-of-War Momentum Bar & Combat Telemetry Callout
     const totalCombatPts = myScoreObj.totalPoints + oppScoreObj.totalPoints;
     const youPct = totalCombatPts > 0 ? Math.min(92, Math.max(8, (myScoreObj.totalPoints / totalCombatPts) * 100)) : 50;
     const oppPct = 100 - youPct;
@@ -5567,7 +5661,6 @@ import {
       }
     }
 
-    // Opponent stage badge
     const oppPill = $("battleOppStatusPill");
     if (oppPill) {
       const oppDone = !!opp?.finishedAt || oppElapsed >= goalMs;
@@ -5589,7 +5682,6 @@ import {
     if ($("battleMyProgressText")) $("battleMyProgressText").textContent = myPercent + "%";
     if ($("battleMyProgressLabel")) $("battleMyProgressLabel").textContent = `${fmt(myElapsed)} / ${fmt(goalMs)}`;
 
-    // Private mini-tasks panel
     const checklistBox = $("battlePrivateChecklistBox");
     if (checklistBox) {
       if (isMini) {
@@ -5783,7 +5875,7 @@ import {
   window.taskoraClaimPrize = async () => {
     const ch = activeCode ? allChallenges[activeCode] : null;
     const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "completed" || ch.winnerUid !== uid || !me || me.payoutApplied) return;
+    if (!db || !ch || ch.status !== "completed" || ch.winnerUid !== uid || !me || me.payoutApplied) return;
     try {
       const tx = await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
         if (!cur || cur.payoutApplied) return;
@@ -5812,7 +5904,7 @@ import {
     if (btn) btn.disabled = true;
     try {
       setStatusMessage("");
-      if (!uid) throw Error("Not signed in yet");
+      if (!uid || !db) throw Error("Not signed in yet");
       if (!playerProfile?.name) {
         render(true);
         throw Error("Set your fighter profile first");
@@ -5939,7 +6031,7 @@ import {
         .replace(/[^A-Z0-9]/g, "")
         .slice(0, 6);
       if (code.length < 6) throw Error("Enter a 6-character code");
-      if (!uid) throw Error("Not signed in yet");
+      if (!uid || !db) throw Error("Not signed in yet");
       if (!playerProfile?.name) {
         render(true);
         throw Error("Set your fighter profile first");
@@ -5949,7 +6041,6 @@ import {
       if (!snap.exists()) throw Error("Battle not found");
       const ch = snap.val();
 
-      // If user is already in this match, open it directly
       if (ch.members?.[uid] || ch.createdBy === uid) {
         await indexCode(code);
         watchCode(code);
@@ -5977,7 +6068,6 @@ import {
       const myPhotoUrl = playerProfile?.photoUrl || "";
       const now = nowMs();
 
-      // Subscribe live before committing so RTDB sync cache stays hot
       watchCode(code);
 
       const tx = await runSafeTransaction(ref(db, "challenges/" + code), (cur) => {
@@ -6031,7 +6121,7 @@ import {
   window.taskoraLeaveChallenge = async (code) => {
     const c = code || activeCode;
     const ch = allChallenges[c];
-    if (!ch || !uid) return;
+    if (!ch || !uid || !db) return;
 
     const isOpen = ch.status === "open" && ch.createdBy === uid;
     const confirmed = await showConfirmModal(
@@ -6077,7 +6167,7 @@ import {
   window.taskoraDeleteEnded = async (code) => {
     const c = code || activeCode;
     const ch = allChallenges[c];
-    if (!ch || !uid) return;
+    if (!ch || !uid || !db) return;
     if (!["completed", "draw", "failed", "cancelled"].includes(ch.status)) return;
     if (ch.status === "completed" && ch.winnerUid === uid && !ch.members?.[uid]?.payoutApplied) {
       showError("Claim your prize first.");
@@ -6107,6 +6197,7 @@ import {
   };
 
   window.taskoraRefreshPublicChallenges = async () => {
+    if (!db) return;
     try {
       const snap = await get(ref(db, "publicChallenges"));
       publicChallenges = snap.val() || {};
@@ -6123,8 +6214,13 @@ import {
     out.textContent = "Checking Firebase…";
     const lines = [
       "Auth UID: " + (uid || "NOT SIGNED IN"),
-      "DB URL: " + (app.options.databaseURL || "MISSING"),
+      "DB URL: " + (app?.options?.databaseURL || "MISSING"),
     ];
+    if (!db) {
+      lines.push("DB Instance: NOT INITIALIZED");
+      out.textContent = lines.join("\n");
+      return;
+    }
     try {
       const s = await get(ref(db, ".info/connected"));
       lines.push("Connected: " + Boolean(s.val()));
@@ -6187,7 +6283,7 @@ import {
       if (msg) msg.textContent = "Enter your fighter name.";
       return;
     }
-    if (!uid) {
+    if (!uid || !db) {
       if (msg) msg.textContent = "Waiting for sign-in…";
       return;
     }
@@ -6225,7 +6321,7 @@ import {
   };
 
   /* ==========================================================================
-     INIT & AUTH BOOTSTRAP
+     INIT & DYNAMIC FIREBASE AUTH BOOTSTRAP
      ========================================================================== */
 
   ensureArenaOverlays();
@@ -6233,53 +6329,75 @@ import {
   installHostChallengeVisibilityWatcher();
   render(true);
 
-  auth.onAuthStateChanged(async (u) => {
-    Object.keys(listeners).forEach(unwatchCode);
-    allChallenges = {};
-    publicChallenges = {};
-    myPrivateSelections = {};
-    prevChallengeStates = {};
-    activeCode = "";
-    uid = u ? u.uid : null;
-    playerProfile = null;
-
-    if (!uid) {
-      isBootstrapping = false;
-      bootStatusText = "Sign in to play";
-      render(true);
-      return;
-    }
-
-    isBootstrapping = true;
-    bootStatusText = "Loading Fighter Profile…";
-    render(true);
-
+  (async function bootFirebaseArena() {
     try {
-      const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
-      if (snap.exists() && snap.val()?.name) {
-        playerProfile = snap.val();
-        if (!playerProfile.avatarUrl && playerProfile.avatarId) {
-          playerProfile.avatarUrl = getGamerAvatarPreset(playerProfile.avatarId)?.url || "";
+      const resolved = await resolveFirebaseModules();
+      app = resolved.app;
+      auth = resolved.auth;
+      db = resolved.db;
+      fbDbMod = resolved.dbMod;
+
+      onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
+        const val = snap.val();
+        if (typeof val === "number" && Number.isFinite(val)) {
+          serverTimeOffsetMs = val;
         }
-        const nameInput = $("challengePlayerName");
-        if (nameInput) nameInput.value = playerProfile.name;
-      }
-    } catch (e) {
-      console.warn("Could not read playerProfile:", permHint(e));
+      });
+
+      auth.onAuthStateChanged(async (u) => {
+        Object.keys(listeners).forEach(unwatchCode);
+        allChallenges = {};
+        publicChallenges = {};
+        myPrivateSelections = {};
+        prevChallengeStates = {};
+        activeCode = "";
+        uid = u ? u.uid : null;
+        playerProfile = null;
+
+        if (!uid) {
+          isBootstrapping = false;
+          bootStatusText = "Sign in to play";
+          render(true);
+          return;
+        }
+
+        isBootstrapping = true;
+        bootStatusText = "Loading Fighter Profile…";
+        render(true);
+
+        try {
+          const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
+          if (snap.exists() && snap.val()?.name) {
+            playerProfile = snap.val();
+            if (!playerProfile.avatarUrl && playerProfile.avatarId) {
+              playerProfile.avatarUrl = getGamerAvatarPreset(playerProfile.avatarId)?.url || "";
+            }
+            const nameInput = $("challengePlayerName");
+            if (nameInput) nameInput.value = playerProfile.name;
+          }
+        } catch (e) {
+          console.warn("Could not read playerProfile:", permHint(e));
+        }
+
+        isBootstrapping = false;
+        watchAll();
+        render(true);
+
+        clearInterval(ticker);
+        ticker = setInterval(() => {
+          const ch = activeCode ? allChallenges[activeCode] : null;
+          if (ch && ch.status === "active") {
+            updateBattleTimerUI();
+            checkBattleCompletionOrDeadline(activeCode, ch);
+          }
+          syncNotificationBadge();
+        }, 1000);
+      });
+    } catch (err) {
+      isBootstrapping = false;
+      bootStatusText = "Arena Offline";
+      setStatusMessage("Firebase connection error: " + permHint(err));
+      render(true);
     }
-
-    isBootstrapping = false;
-    watchAll();
-    render(true);
-
-    clearInterval(ticker);
-    ticker = setInterval(() => {
-      const ch = activeCode ? allChallenges[activeCode] : null;
-      if (ch && ch.status === "active") {
-        updateBattleTimerUI();
-        checkBattleCompletionOrDeadline(activeCode, ch);
-      }
-      syncNotificationBadge();
-    }, 1000);
-  });
+  })();
 })();
