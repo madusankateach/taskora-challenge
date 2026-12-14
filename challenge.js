@@ -326,7 +326,11 @@
     );
   }
 
-  const state = () => (typeof window.taskoraGetAppState === "function" ? window.taskoraGetAppState() : null);
+  // Uses the host bridge if present, otherwise the host's global `appState`
+  const state = () => {
+    if (typeof window.taskoraGetAppState === "function") return window.taskoraGetAppState();
+    return typeof appState !== "undefined" ? appState : null;
+  };
 
   const save = () => {
     if (typeof window.saveStateToStorage === "function") window.saveStateToStorage();
@@ -410,11 +414,12 @@
     return Math.min(defaultWork, goalMin);
   }
 
-  function getValidElapsedMs(member, goalMs) {
+  function getValidElapsedMs(member, goalMs, endsAt) {
     if (!member) return 0;
     let base = Math.max(0, Number(member.elapsedMs || 0));
     if (member.runningSince && !member.finishedAt) {
-      base += Math.max(0, nowMs() - Number(member.runningSince));
+      const until = endsAt ? Math.min(nowMs(), Number(endsAt)) : nowMs();
+      base += Math.max(0, until - Number(member.runningSince));
     }
     if (goalMs && goalMs > 0) {
       return Math.min(goalMs, base);
@@ -2663,7 +2668,7 @@
   function watchPrivateSelection(code) {
     if (!fbReady || !uid || privateListeners[code]) return;
     const unsub = onValue(
-      ref(db, "challenges/" + code + "/privateSelections/" + uid),
+      ref(db, "battleSelections/" + code + "/" + uid),
       (snap) => {
         if (snap.exists()) {
           myPrivateSelections[code] = snap.val();
@@ -2854,10 +2859,10 @@
     const latestCh = allChallenges[code] || ch;
     const latestMembers = Object.values(latestCh.members || {});
     const anyFinished = latestMembers.some(
-      (m) => !!m.finishedAt || getValidElapsedMs(m, goalMs) >= goalMs
+      (m) => !!m.finishedAt || getValidElapsedMs(m, goalMs, latestCh.endsAt) >= goalMs
     );
     const bothFinished = latestMembers.every(
-      (m) => !!m.finishedAt || getValidElapsedMs(m, goalMs) >= goalMs
+      (m) => !!m.finishedAt || getValidElapsedMs(m, goalMs, latestCh.endsAt) >= goalMs
     );
 
     if (mode === "timer") {
@@ -2871,7 +2876,7 @@
       let revealedSelections = {};
       if (mode === "minitasks") {
         try {
-          const privSnap = await get(ref(db, "challenges/" + code + "/privateSelections"));
+          const privSnap = await get(ref(db, "battleSelections/" + code));
           if (privSnap.exists()) {
             revealedSelections = privSnap.val() || {};
           }
@@ -2893,23 +2898,23 @@
         const now = nowMs();
         const isDeadline = !!(cur.endsAt && now >= Number(cur.endsAt));
         const someoneFinished = curMembers.some(
-          (m) => !!m.finishedAt || getValidElapsedMs(m, gMs) >= gMs
+          (m) => !!m.finishedAt || getValidElapsedMs(m, gMs, cur.endsAt) >= gMs
         );
         const everyoneFinished = curMembers.every(
-          (m) => !!m.finishedAt || getValidElapsedMs(m, gMs) >= gMs
+          (m) => !!m.finishedAt || getValidElapsedMs(m, gMs, cur.endsAt) >= gMs
         );
 
         if (curMode === "timer" && !someoneFinished && !isDeadline) return;
         if (curMode === "minitasks" && !everyoneFinished && !isDeadline) return;
 
         const finishers = curMembers
-          .filter((m) => !!m.finishedAt || getValidElapsedMs(m, gMs) >= gMs)
+          .filter((m) => !!m.finishedAt || getValidElapsedMs(m, gMs, cur.endsAt) >= gMs)
           .sort((a, b) => Number(a.finishedAt || now) - Number(b.finishedAt || now));
         const firstFinisherUid = finishers.length ? finishers[0].uid : null;
 
         const resultsSummary = {};
         curMembers.forEach((m) => {
-          const validMs = getValidElapsedMs(m, gMs);
+          const validMs = getValidElapsedMs(m, gMs, cur.endsAt);
           cur.members[m.uid].elapsedMs = validMs;
           cur.members[m.uid].runningSince = null;
           if (!cur.members[m.uid].finishedAt && validMs >= gMs) {
@@ -3021,8 +3026,8 @@
     if (!fbReady || !uid) return;
     const me = ch?.members?.[uid];
     if (!me || me.stakePaid || stakePending.has(code) || localStakeApplied.has(code)) return;
-    const appState = state();
-    if (!appState || !appState.profile) return;
+    const hostState = state();
+    if (!hostState || !hostState.profile) return;
 
     stakePending.add(code);
     try {
@@ -3326,8 +3331,10 @@
     }
   }
 
+  let watchingUid = null;
   function watchAll() {
-    if (!fbReady || !uid) return;
+    if (!fbReady || !uid || watchingUid === uid) return;
+    watchingUid = uid;
     myCodes.forEach(watchCode);
     onValue(
       ref(db, "users/" + uid + "/challengeCodes"),
@@ -4879,7 +4886,7 @@
 
       await set(ref(db, "challenges/" + code), data);
       if (privateSelectionPayload) {
-        await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privateSelectionPayload);
+        await set(ref(db, "battleSelections/" + code + "/" + uid), privateSelectionPayload);
         myPrivateSelections[code] = privateSelectionPayload;
       }
 
@@ -4935,15 +4942,6 @@
       const ch = snap.val();
       const mode = getBattleMode(ch);
 
-      let privateSelectionPayload = null;
-      if (mode === "minitasks") {
-        try {
-          privateSelectionPayload = buildPrivateSelectionPayload(joinTaskForm);
-        } catch (e) {
-          return showError(e.message, "Task Required");
-        }
-      }
-
       if (ch.members && ch.members[uid]) {
         await indexCode(code);
         activeCode = code;
@@ -4953,6 +4951,15 @@
         render(true);
         return;
       }
+      let privateSelectionPayload = null;
+      if (mode === "minitasks") {
+        try {
+          privateSelectionPayload = buildPrivateSelectionPayload(joinTaskForm);
+        } catch (e) {
+          return showError(e.message, "Task Required");
+        }
+      }
+
       if (ch.status !== "open") return showError("Challenge is already " + ch.status + ".");
       if (Object.keys(ch.members || {}).length >= 2) return showError("Challenge is full.");
       if (points() < Number(ch.stake)) {
@@ -4993,7 +5000,7 @@
       }
 
       if (privateSelectionPayload) {
-        await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privateSelectionPayload);
+        await set(ref(db, "battleSelections/" + code + "/" + uid), privateSelectionPayload);
         myPrivateSelections[code] = privateSelectionPayload;
       }
 
@@ -5105,39 +5112,22 @@
     return p.workMin * 60000;
   }
 
-  window.taskoraEnsureBattlePomodoro = (ch, me) => {
+  // Removes the fake "Focus Battle" tasks older versions added to the task list
+  // (they had no due date, which crashes the host's task renderer)
+  function removeLegacyBattleTasks() {
     const app = state();
-    if (!app) return null;
-    const id = "__taskora_battle__" + ch.code;
-    const defaults = getPomoDefaults();
-    const effWork = getEffectiveWorkMinutes(ch, null);
-    app.tasks = app.tasks || [];
-    let t = app.tasks.find((x) => x.id === id);
-    if (!t) {
-      t = {
-        id,
-        title: "Focus Battle: " + (ch.title || ch.code),
-        category: "work",
-        priority: "high",
-        completed: false,
-        focus: {
-          workMin: effWork,
-          shortMin: defaults.short,
-          longMin: defaults.long,
-          every: defaults.every,
-          cycles: 0,
-        },
-      };
-      app.tasks.push(t);
-      save();
-    } else if (t.focus) {
-      t.focus.workMin = effWork;
-      t.focus.shortMin = defaults.short;
-      t.focus.longMin = defaults.long;
-      t.focus.every = defaults.every;
-    }
-    return t;
-  };
+    if (!app || !Array.isArray(app.tasks)) return;
+    const kept = app.tasks.filter((t) => !String(t?.id || "").startsWith("__taskora_battle__"));
+    if (kept.length === app.tasks.length) return;
+    app.tasks = kept;
+    save();
+    try {
+      window.renderApp?.();
+    } catch (_) {}
+  }
+
+  // The battle timer is self-contained, so no host task is created
+  window.taskoraEnsureBattlePomodoro = () => null;
 
   window.taskoraOpenBattleTimer = () => {
     const ch = allChallenges[activeCode];
@@ -5145,7 +5135,6 @@
     if (!ch || !me) return;
     ensureArenaOverlays();
     isChallengeOpen = true;
-    window.taskoraEnsureBattlePomodoro(ch, me);
     getBattlePomodoroState(activeCode, ch, me);
     $("tkaFullArena")?.classList.add("active");
     $("battleTimerScreen")?.classList.add("active");
@@ -5164,7 +5153,6 @@
     if (!fbReady || !uid || !ch || ch.status !== "active" || !me || me.finishedAt) return;
 
     const code = activeCode;
-    const task = window.taskoraEnsureBattlePomodoro(ch, me);
     const p = getBattlePomodoroState(code, ch, me);
     const now = nowMs();
 
@@ -5181,12 +5169,6 @@
         const addedWork = p.optimisticRunningSince ? Math.max(0, now - p.optimisticRunningSince) : deltaMs;
         p.optimisticElapsedMs = Math.max(Number(me.elapsedMs || 0), p.optimisticElapsedMs) + addedWork;
         p.optimisticRunningSince = null;
-      }
-
-      if (typeof window.pauseFocusTimer === "function") {
-        try {
-          window.pauseFocusTimer();
-        } catch (_) {}
       }
 
       updateBattleTimerUI();
@@ -5215,12 +5197,6 @@
       if (p.phase === "work") {
         p.optimisticElapsedMs = Math.max(Number(me.elapsedMs || 0), p.optimisticElapsedMs || 0);
         p.optimisticRunningSince = now;
-      }
-
-      if (task && typeof window.startFocusTimer === "function") {
-        try {
-          window.startFocusTimer(task.id);
-        } catch (_) {}
       }
 
       updateBattleTimerUI();
@@ -5280,12 +5256,21 @@
     p.phaseStartedAt = p.localRunning ? now : null;
     p.optimisticRunningSince = p.localRunning && p.phase === "work" ? now : null;
 
-    if (typeof window.skipFocusPhase === "function") {
-      try {
-        window.skipFocusPhase();
-      } catch (_) {}
-    }
     updateBattleTimerUI();
+
+    if (p.localRunning && p.phase === "work") {
+      try {
+        await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
+          if (cur === null && me) cur = JSON.parse(JSON.stringify(me));
+          if (!cur || cur.finishedAt) return;
+          cur.stage = "in_progress";
+          if (!cur.runningSince) cur.runningSince = nowMs();
+          return cur;
+        });
+      } catch (e) {
+        console.warn("[Taskora skip]", e);
+      }
+    }
   };
 
   window.taskoraBattleRestart = () => {
@@ -5299,12 +5284,6 @@
     const now = nowMs();
     p.phaseElapsedMs = 0;
     p.phaseStartedAt = p.localRunning ? now : null;
-
-    if (typeof window.restartFocusSection === "function") {
-      try {
-        window.restartFocusSection();
-      } catch (_) {}
-    }
     updateBattleTimerUI();
   };
 
@@ -5361,7 +5340,7 @@
     updateBattleTimerUI();
 
     try {
-      await update(ref(db, "challenges/" + code + "/privateSelections/" + uid), {
+      await update(ref(db, "battleSelections/" + code + "/" + uid), {
         miniTasks: updatedTasks,
         completedCount,
         miniTaskScore: scoreBreakdown.taskPoints,
@@ -5514,7 +5493,7 @@
       currentPhaseElapsedMs = 0;
     }
 
-    const oppElapsed = opp ? getValidElapsedMs(opp, goalMs) : 0;
+    const oppElapsed = opp ? getValidElapsedMs(opp, goalMs, ch.endsAt) : 0;
     const isRunning = !!(p.localRunning && !me.finishedAt);
 
     const ringBox = $("battleRingBox");
@@ -6404,6 +6383,7 @@
 
     isBootstrapping = false;
     bootFailedError = "";
+    removeLegacyBattleTasks();
     watchAll();
     render(true);
 
