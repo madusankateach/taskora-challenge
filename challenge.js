@@ -2167,37 +2167,6 @@
     }
     notifyToast("Loaded new free cartoon icons!", "success");
   };
-    });
-  }
-
-  window.taskoraShuffleGamerAvatars = (context = "edit") => {
-    avatarShuffleBatch += 1;
-    if (avatarShuffleBatch % 2 === 1) {
-      gamerAvatarRoster = generateDynamicGamerBatch(avatarShuffleBatch);
-    } else {
-      gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
-    }
-    playTacticalSfx("click");
-
-    if (context === "reg") {
-      const first = gamerAvatarRoster[0];
-      if (first) {
-        selectedRegAvatarId = first.id;
-        selectedRegAvatarUrl = first.url;
-      }
-      render(true);
-    } else {
-      const first = gamerAvatarRoster[0];
-      if (first) {
-        selectedEditAvatarId = first.id;
-        selectedEditAvatarUrl = first.url;
-        selectedEditPhotoUrl = "";
-      }
-      renderEditGamerAvatarGrid();
-      window.taskoraRefreshEditAvatarPreview();
-    }
-    notifyToast("Loaded new gamer avatars!", "success");
-  };
 
   function getGamerAvatarPreset(avatarId, explicitUrl = "") {
     if (!avatarId && !explicitUrl) return null;
@@ -3260,6 +3229,68 @@
 
         <!-- YOUR BATTLES SECTION -->
         <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <span style="font-size:15px;font-weight:800;color:#ffffff;">Your Battles</span>
+            <span class="tka-mono" style="font-size:11px;font-weight:700;color:#c4b5fd;">${mine.length} active</span>
+          </div>
+
+          ${
+            mine.length
+              ? `<div style="display:flex;flex-direction:column;gap:10px;">
+                  ${mine
+                    .map(([code, ch]) => {
+                      const me = ch.members?.[uid];
+                      const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
+                      const isLive = ch.status === "active";
+                      const goalMs = Number(ch.goalMinutes || 25) * 60000;
+                      const remMs = ch.endsAt ? Math.max(0, Number(ch.endsAt) - nowMs()) : goalMs;
+                      return `
+                        <button type="button" class="tka-active-match-card" onclick="taskoraOpenBet('${escJsAttr(code)}')">
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+                            <span style="font-size:13px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+                              ch.title || "Focus Battle"
+                            )}</span>
+                            <span class="tka-mono" style="font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:999px;background:${
+                              isLive ? "rgba(52,211,153,0.22)" : "rgba(251,191,36,0.22)"
+                            };color:${isLive ? "#6ee7b7" : "#fde047"};flex-shrink:0;">
+                              ${isLive ? fmt(remMs) : ch.status === "open" ? "WAITING" : "READY"}
+                            </span>
+                          </div>
+
+                          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                            <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                              ${duelAvatarHTML(me?.name || getMyDisplayName(), "cyan", 42, me || playerProfile)}
+                              <span style="font-size:12.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+                                me?.name || getMyDisplayName()
+                              )}</span>
+                            </div>
+
+                            <div class="tka-vs-bolt" style="font-size:18px;">VS</div>
+
+                            <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;flex:1;">
+                              <span style="font-size:12.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+                                opp?.name || "Waiting…"
+                              )}</span>
+                              ${duelAvatarHTML(opp?.name || "?", "crimson", 42, opp)}
+                            </div>
+                          </div>
+                        </button>
+                      `;
+                    })
+                    .join("")}
+                </div>`
+              : `
+                <div class="tka-panel" style="padding:20px 16px;text-align:center;">
+                  <div style="font-size:13px;font-weight:700;color:#e2e8f0;">No active focus battles yet</div>
+                  <div style="font-size:11.5px;color:#a5b4fc;margin-top:4px;">Tap Create Battle or Find Battle above to start!</div>
+                </div>
+              `
+          }
+        </div>
+      </div>
+    `;
+  }
+
   /* SCREEN 2: CREATE BATTLE (Mode Cards + Custom 1min–24hr Settings + Create & Share Gold Pill) */
   function renderCreateView() {
     const isMini = createForm.mode === "minitasks";
@@ -5079,15 +5110,11 @@
       if (isMini) {
         checklistBox.classList.remove("tka-hidden");
         checklistBox.innerHTML = `
-          <div style="margin-bottom:10px;">
+          <div class="tka-panel" style="padding:10px 12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <span class="tka-label" style="margin:0;">Cartoon Icons</span>
-              <button type="button" onclick="taskoraShuffleGamerAvatars('edit')" style="background:rgba(251,191,36,0.16);border:1px solid rgba(251,191,36,0.45);border-radius:999px;color:#fbbf24;font-size:10.5px;font-weight:800;padding:4px 11px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
-                <i class="fa-solid fa-wand-magic-sparkles"></i> Load More Cartoons
-              </button>
+              <span style="font-size:11px;font-weight:800;color:#e2e8f0;">Private Mini-Tasks</span>
+              <span class="tka-mono" style="font-size:10.5px;font-weight:800;color:#fbbf24;">${myDoneMiniCount}/${privTasks.length} Done</span>
             </div>
-            <div id="tkaEditGamerGrid" class="tka-gamer-grid"></div>
-          </div>
             <div style="display:flex;flex-direction:column;gap:5px;max-height:105px;overflow-y:auto;">
               ${
                 privTasks.length
@@ -5280,6 +5307,22 @@
     }
     return { app: appState, task, timer: appState.focusTimer };
   }
+
+  /* ==========================================================================
+     CHALLENGE CREATION & MATCHMAKING ACTIONS
+     ========================================================================== */
+
+  window.createTaskoraChallenge = async () => {
+    const createBtn = $("tkaGenerateBattleBtn");
+    if (createBtn && createBtn.disabled) return;
+    try {
+      if (!db || !uid) throw Error("Not signed in.");
+      const me = getMyDisplayName();
+      if (!playerProfile?.name) {
+        currentView = "lobby";
+        render(true);
+        throw Error("Create your fighter profile first.");
+      }
 
       const mode = createForm.mode === "minitasks" ? "minitasks" : "timer";
       const titleInput = $("tkaCreateTitle")?.value;
