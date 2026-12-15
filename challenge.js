@@ -92,6 +92,37 @@
   let gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
   let avatarShuffleBatch = 0;
 
+  const BATTLE_LAYOUTS = [
+    {
+      id: "royal_indigo",
+      title: "Royal Indigo Arena",
+      subtitle: "Classic Violet & Gold Stage",
+      badge: "Classic",
+    },
+    {
+      id: "cyber_neon",
+      title: "Cyber Neon Grid",
+      subtitle: "Electric Cyan & Magenta HUD",
+      badge: "Neon",
+    },
+    {
+      id: "crimson_colosseum",
+      title: "Crimson Colosseum",
+      subtitle: "Scarlet & Ember Duel Stage",
+      badge: "Arena",
+    },
+    {
+      id: "emerald_dojo",
+      title: "Emerald Zen Dojo",
+      subtitle: "Jade & Forest Focus Sanctuary",
+      badge: "Zen",
+    },
+  ];
+
+  function getBattleLayoutMeta(layoutId) {
+    return BATTLE_LAYOUTS.find((l) => l.id === layoutId) || BATTLE_LAYOUTS[0];
+  }
+
   let uid = null;
   let isBootstrapping = true;
   let bootStatusText = "Connecting to Arena…";
@@ -99,6 +130,8 @@
   let allChallenges = {};
   let publicChallenges = {};
   let myPrivateSelections = {};
+  let battleChats = {};
+  let lastChatCountByCode = {};
   let activeCode = "";
   let ticker = null;
   let resultShownCode = "";
@@ -131,6 +164,7 @@
   const createForm = {
     mode: "timer", // 'timer' | 'minitasks'
     title: "Focus Battle",
+    layout: "royal_indigo",
     goalValue: 25,
     goalUnit: "min",
     stake: 100,
@@ -142,6 +176,7 @@
   };
 
   const joinTaskForm = {
+    layout: "royal_indigo",
     projectId: "",
     mainTaskId: "",
     selectedMiniTaskIds: [],
@@ -154,6 +189,7 @@
   const myCodes = new Set();
   const listeners = {};
   const privateListeners = {};
+  const chatListeners = {};
 
   try {
     JSON.parse(localStorage.getItem("taskora_challenge_codes") || "[]").forEach((c) => myCodes.add(c));
@@ -551,7 +587,8 @@
   function getValidElapsedMs(member, goalMs) {
     if (!member) return 0;
     let base = Math.max(0, Number(member.elapsedMs || 0));
-    if (member.runningSince && !member.finishedAt) {
+    const isWorkPhase = !member.phase || member.phase === "work";
+    if (member.runningSince && !member.finishedAt && isWorkPhase) {
       base += Math.max(0, nowMs() - Number(member.runningSince));
     }
     if (goalMs && goalMs > 0) {
@@ -1657,6 +1694,84 @@
       #battleTimerScreen.tka-upgraded.active {
         display: flex !important;
       }
+      #battleTimerScreen.tka-upgraded.tka-layout-cyber_neon {
+        background:
+          radial-gradient(65% 45% at 20% 20%, rgba(6, 182, 212, 0.28) 0%, transparent 70%),
+          radial-gradient(65% 45% at 80% 75%, rgba(217, 70, 239, 0.22) 0%, transparent 70%),
+          linear-gradient(180deg, #06182c 0%, #070d24 58%, #040714 100%) !important;
+      }
+      #battleTimerScreen.tka-upgraded.tka-layout-crimson_colosseum {
+        background:
+          radial-gradient(65% 45% at 50% 18%, rgba(244, 63, 94, 0.28) 0%, transparent 70%),
+          radial-gradient(60% 45% at 80% 80%, rgba(245, 158, 11, 0.18) 0%, transparent 70%),
+          linear-gradient(180deg, #2a0a18 0%, #170818 58%, #0b040d 100%) !important;
+      }
+      #battleTimerScreen.tka-upgraded.tka-layout-emerald_dojo {
+        background:
+          radial-gradient(65% 45% at 50% 20%, rgba(16, 185, 129, 0.26) 0%, transparent 70%),
+          radial-gradient(60% 45% at 20% 80%, rgba(56, 189, 248, 0.15) 0%, transparent 70%),
+          linear-gradient(180deg, #06241e 0%, #07171a 58%, #040c0f 100%) !important;
+      }
+      .tka-room-stage.tka-layout-cyber_neon {
+        background:
+          radial-gradient(65% 45% at 20% 25%, rgba(6, 182, 212, 0.28) 0%, transparent 70%),
+          linear-gradient(180deg, rgba(8, 28, 52, 0.95) 0%, rgba(5, 12, 30, 0.98) 100%);
+        border-color: rgba(34, 211, 238, 0.4);
+      }
+      .tka-room-stage.tka-layout-crimson_colosseum {
+        background:
+          radial-gradient(65% 45% at 50% 25%, rgba(244, 63, 94, 0.28) 0%, transparent 70%),
+          linear-gradient(180deg, rgba(46, 12, 28, 0.95) 0%, rgba(20, 6, 18, 0.98) 100%);
+        border-color: rgba(251, 113, 133, 0.4);
+      }
+      .tka-room-stage.tka-layout-emerald_dojo {
+        background:
+          radial-gradient(65% 45% at 50% 25%, rgba(16, 185, 129, 0.26) 0%, transparent 70%),
+          linear-gradient(180deg, rgba(8, 38, 32, 0.95) 0%, rgba(5, 20, 22, 0.98) 100%);
+        border-color: rgba(52, 211, 153, 0.4);
+      }
+
+      /* BREAK-ONLY BATTLE CHAT */
+      .tka-chat-card {
+        background: rgba(16, 13, 44, 0.88);
+        border: 1px solid rgba(167, 139, 250, 0.26);
+        border-radius: 18px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
+      }
+      .tka-chat-card.unlocked {
+        border-color: rgba(251, 191, 36, 0.5);
+        box-shadow: 0 0 20px -6px rgba(251, 191, 36, 0.35);
+      }
+      .tka-chat-feed {
+        max-height: 96px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 8px 0;
+        padding-right: 2px;
+      }
+      .tka-chat-msg {
+        max-width: 82%;
+        padding: 6px 10px;
+        border-radius: 13px;
+        font-size: 11.5px;
+        line-height: 1.35;
+        word-break: break-word;
+      }
+      .tka-chat-msg.mine {
+        align-self: flex-end;
+        background: linear-gradient(135deg, rgba(37, 99, 235, 0.55), rgba(56, 189, 248, 0.35));
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #ffffff;
+      }
+      .tka-chat-msg.theirs {
+        align-self: flex-start;
+        background: rgba(136, 19, 55, 0.45);
+        border: 1px solid rgba(251, 113, 133, 0.4);
+        color: #ffe4e6;
+      }
       .tka-timer-shell {
         width: 100%;
         max-width: 30rem;
@@ -2374,6 +2489,41 @@
 
             <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
 
+            <!-- BREAK-ONLY BATTLE CHAT (Unlocked during Short & Long Breaks) -->
+            <div id="battleChatBox" class="tka-chat-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="font-size:11px;font-weight:800;color:#e2e8f0;display:inline-flex;align-items:center;gap:6px;">
+                  <i class="fa-solid fa-comments" style="color:#fbbf24;"></i> Break Chat
+                </span>
+                <span id="battleChatLockBadge" class="tka-mono" style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(244,63,94,0.18);border:1px solid rgba(244,63,94,0.35);color:#fda4af;">
+                  <i class="fa-solid fa-lock" style="margin-right:4px;"></i>LOCKED (FOCUS)
+                </span>
+              </div>
+
+              <div id="battleChatMessages" class="tka-chat-feed tka-hidden"></div>
+
+              <form onsubmit="event.preventDefault();taskoraSendBattleChat();" style="display:flex;align-items:center;gap:6px;margin-top:8px;">
+                <input
+                  id="battleChatInput"
+                  type="text"
+                  maxlength="160"
+                  disabled
+                  placeholder="Chat unlocks during Break…"
+                  class="tka-input"
+                  style="padding:7px 11px;font-size:12px;border-radius:12px;"
+                />
+                <button
+                  id="battleChatSendBtn"
+                  type="submit"
+                  disabled
+                  class="tka-btn tka-btn-gold"
+                  style="min-height:34px;padding:6px 13px;font-size:11.5px;border-radius:12px;flex-shrink:0;"
+                >
+                  Send
+                </button>
+              </form>
+            </div>
+
             <!-- STAY FOCUSED MOTIVATIONAL PILL (Matches Screenshot 4) -->
             <div class="tka-stay-focused-pill" style="margin-bottom:8px;">
               <span style="font-size:16px;">💡</span>
@@ -2570,10 +2720,41 @@
     privateListeners[code] = unsub;
   }
 
+  function watchBattleChat(code) {
+    if (!db || !uid || chatListeners[code]) return;
+    const unsub = onValue(
+      ref(db, "challenges/" + code + "/chat"),
+      (snap) => {
+        const raw = snap.val() || {};
+        const msgs = Object.values(raw)
+          .filter((m) => m && m.text)
+          .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+        const prevCount = lastChatCountByCode[code] || 0;
+        battleChats[code] = msgs;
+        lastChatCountByCode[code] = msgs.length;
+
+        if (msgs.length > prevCount && prevCount > 0) {
+          const newest = msgs[msgs.length - 1];
+          if (newest && newest.uid !== uid) {
+            playTacticalSfx("click");
+          }
+        }
+        if (activeCode === code) {
+          updateBattleTimerUI();
+        }
+      },
+      (err) => {
+        console.warn("[Taskora battleChat]", permHint(err));
+      }
+    );
+    chatListeners[code] = unsub;
+  }
+
   function watchCode(code) {
     if (!db) return Promise.resolve(false);
     if (listeners[code]) return listeners[code].ready;
     watchPrivateSelection(code);
+    watchBattleChat(code);
     let done;
     const ready = new Promise((r) => {
       done = r;
@@ -2692,8 +2873,16 @@
       } catch (_) {}
       delete privateListeners[code];
     }
+    if (chatListeners[code]) {
+      try {
+        chatListeners[code]();
+      } catch (_) {}
+      delete chatListeners[code];
+    }
     delete allChallenges[code];
     delete myPrivateSelections[code];
+    delete battleChats[code];
+    delete lastChatCountByCode[code];
     delete prevChallengeStates[code];
   }
 
@@ -3440,6 +3629,24 @@
               </select>
             </div>
           </div>
+
+          <!-- Row 4: Battle Layout Dropdown -->
+          <div style="padding-top:12px;">
+            <label class="tka-label">Arena Layout</label>
+            ${renderCustomDropdown({
+              id: "create-layout",
+              icon: "fa-layer-group",
+              selectedTitle: getBattleLayoutMeta(createForm.layout).title,
+              badgeText: getBattleLayoutMeta(createForm.layout).badge,
+              items: BATTLE_LAYOUTS.map((l) => ({
+                value: l.id,
+                title: l.title,
+                subtitle: l.subtitle,
+                selected: l.id === createForm.layout,
+              })),
+              onSelectFn: "taskoraSelectBattleLayout_create",
+            })}
+          </div>
         </div>
 
         <button id="tkaGenerateBattleBtn" type="button" class="tka-btn tka-btn-gold" style="width:100%;font-size:15px;" onclick="createTaskoraChallenge()">
@@ -3458,11 +3665,12 @@
     const opp = members.find((m) => m.uid !== uid);
     const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
     const stakeValue = Number(ch.stake ?? 0);
+    const layoutClass = `tka-layout-${getBattleLayoutMeta(ch.layout || createForm.layout).id}`;
 
     // Waiting for opponent (Matches Screenshot 3: Dashed Cyan Room Code + Neon Ring Spinner + Cancel Battle)
     if (ch.status === "open") {
       return `
-        <div class="tka-room-stage">
+        <div class="tka-room-stage ${layoutClass}">
           <div style="font-size:18px;font-weight:800;color:#ffffff;">Waiting for opponent…</div>
           <div style="font-size:12.5px;color:#c4b5fd;margin-top:4px;">Share this code with your friend</div>
 
@@ -3675,6 +3883,23 @@
         </div>
 
         ${isMini ? renderTaskSelectorUI(joinTaskForm, "join") : ""}
+
+        <div style="margin-bottom:14px;">
+          <label class="tka-label">Arena Layout</label>
+          ${renderCustomDropdown({
+            id: "join-layout",
+            icon: "fa-layer-group",
+            selectedTitle: getBattleLayoutMeta(joinTaskForm.layout).title,
+            badgeText: getBattleLayoutMeta(joinTaskForm.layout).badge,
+            items: BATTLE_LAYOUTS.map((l) => ({
+              value: l.id,
+              title: l.title,
+              subtitle: l.subtitle,
+              selected: l.id === joinTaskForm.layout,
+            })),
+            onSelectFn: "taskoraSelectBattleLayout_join",
+          })}
+        </div>
 
         <div style="display:flex;align-items:center;justify-content:center;gap:20px;margin:16px 0 18px;">
           <div style="display:flex;flex-direction:column;align-items:center;gap:6px;max-width:110px;">
@@ -3901,6 +4126,7 @@
       joinLookupError,
       openCustomDropdown,
       createMode: createForm.mode,
+      createLayout: createForm.layout,
       createStake: createForm.stake,
       createGoalVal: createForm.goalValue,
       createGoalUnit: createForm.goalUnit,
@@ -3909,6 +4135,7 @@
       createProj: createForm.projectId,
       createTask: createForm.mainTaskId,
       createMinis: createForm.selectedMiniTaskIds.join(","),
+      joinLayout: joinTaskForm.layout,
       joinProj: joinTaskForm.projectId,
       joinTask: joinTaskForm.mainTaskId,
       joinMinis: joinTaskForm.selectedMiniTaskIds.join(","),
@@ -4360,6 +4587,20 @@
     render(true);
   };
 
+  window.taskoraSelectBattleLayout = (prefix, layoutId) => {
+    const valid = getBattleLayoutMeta(layoutId).id;
+    if (prefix === "join") {
+      joinTaskForm.layout = valid;
+    } else {
+      createForm.layout = valid;
+    }
+    openCustomDropdown = null;
+    playTacticalSfx("click");
+    render(true);
+  };
+  window.taskoraSelectBattleLayout_create = (layoutId) => window.taskoraSelectBattleLayout("create", layoutId);
+  window.taskoraSelectBattleLayout_join = (layoutId) => window.taskoraSelectBattleLayout("join", layoutId);
+
   window.taskoraToggleHistoryRow = (code) => {
     expandedHistoryCode = expandedHistoryCode === code ? null : code;
     render(true);
@@ -4421,6 +4662,7 @@
         joinPreview = {
           code,
           mode: getBattleMode(ch),
+          layout: getBattleLayoutMeta(ch.layout).id,
           title: ch.title || "Focus Battle",
           stake: Number(ch.stake || 0),
           goalMinutes: Number(ch.goalMinutes || 25),
@@ -4432,6 +4674,7 @@
           rivalAvatarUrl: ch.creatorAvatarUrl || creator?.avatarUrl || "",
           rivalPhotoUrl: ch.creatorPhotoUrl || creator?.photoUrl || "",
         };
+        joinTaskForm.layout = joinPreview.layout;
         if (joinPreview.mode === "minitasks") {
           syncTaskSelectionForm(joinTaskForm);
         }
@@ -4603,12 +4846,31 @@
     const input = $("taskoraNameEditInput");
     const err = $("taskoraNameEditError");
     if (!modal || !input) return;
+
+    // Reset to first-loaded avatar roster window when opening Edit Profile
+    avatarShuffleBatch = 0;
+    gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
+    if (
+      playerProfile?.avatarId &&
+      playerProfile?.avatarUrl &&
+      !gamerAvatarRoster.some((g) => g.id === playerProfile.avatarId)
+    ) {
+      gamerAvatarRoster.unshift({
+        id: playerProfile.avatarId,
+        label: "Equipped",
+        url: playerProfile.avatarUrl,
+        grad: "linear-gradient(135deg, #2563eb, #38bdf8)",
+      });
+    }
+
     input.value = getMyDisplayName();
     selectedEditAvatarId = playerProfile?.avatarId || "azure_hero";
     selectedEditAvatarUrl = playerProfile?.avatarUrl || getGamerAvatarPreset(selectedEditAvatarId)?.url || "";
     selectedEditPhotoUrl = playerProfile?.photoUrl || "";
     if (err) err.textContent = "";
     renderEditGamerAvatarGrid();
+    const grid = $("tkaEditGamerGrid");
+    if (grid) grid.scrollTop = 0;
     window.taskoraRefreshEditAvatarPreview();
     modal.classList.remove("hidden");
     modal.classList.add("active");
@@ -4682,14 +4944,47 @@
   };
 
   /* ==========================================================================
-     ACTIVE POMODORO FOCUS TIMER ENGINE
+     ACTIVE POMODORO FOCUS TIMER ENGINE (Break Time Excluded from Focus Score)
      ========================================================================== */
+
+  const battleEphemeralTasks = {};
+  const breakCommitPending = new Set();
+
+  function cleanupEphemeralBattleTask(code) {
+    if (code) delete battleEphemeralTasks[code];
+    const appState = state();
+    if (!appState) return;
+    if (Array.isArray(appState.tasks)) {
+      const cleaned = appState.tasks.filter((t) => !String(t?.id || "").startsWith("__taskora_battle__"));
+      if (cleaned.length !== appState.tasks.length) {
+        appState.tasks = cleaned;
+        save();
+      }
+    }
+    if (appState.focusTimer && String(appState.focusTimer.taskId || "").startsWith("__taskora_battle__")) {
+      appState.focusTimer = {
+        taskId: null,
+        running: false,
+        endAt: null,
+        phaseEndAt: null,
+        lastTickAt: null,
+      };
+      save();
+    }
+  }
 
   function ensureBattlePomodoro(code, ch) {
     const appState = state();
     if (!appState) return null;
     const taskId = "__taskora_battle__" + code;
-    let task = (appState.tasks || []).find((t) => t.id === taskId);
+
+    // Purge any legacy battle tasks from appState.tasks so they never appear on the home screen
+    if (Array.isArray(appState.tasks) && appState.tasks.some((t) => String(t?.id || "").startsWith("__taskora_battle__"))) {
+      appState.tasks = appState.tasks.filter((t) => !String(t?.id || "").startsWith("__taskora_battle__"));
+      save();
+    }
+
+    let task = battleEphemeralTasks[code];
     const defaults = getPomoDefaults();
     const goalMin = Math.max(1, Number(ch.goalMinutes ?? ch.goal ?? defaults.work));
     if (!task) {
@@ -4697,10 +4992,6 @@
       task = {
         id: taskId,
         title: ch.title || "Focus Battle",
-        category: "other",
-        completed: false,
-        archived: true,
-        battleOnly: true,
         focus: {
           workMin: effectiveWork,
           shortMin: defaults.short,
@@ -4713,8 +5004,7 @@
           completedPomodoros: 0,
         },
       };
-      appState.tasks = Array.isArray(appState.tasks) ? appState.tasks : [];
-      appState.tasks.push(task);
+      battleEphemeralTasks[code] = task;
     }
     const effectiveWork = getEffectiveWorkMinutes(ch, task);
     if (task.focus.workMin !== effectiveWork) {
@@ -4733,6 +5023,37 @@
       };
     }
     return { app: appState, task, timer: appState.focusTimer };
+  }
+
+  async function commitWorkToBreakInDb(code, ch, expiredAt, nextPhase) {
+    if (!db || !uid || !code || !ch || breakCommitPending.has(code)) return;
+    const me = ch.members?.[uid];
+    if (!me || !me.runningSince) return;
+    breakCommitPending.add(code);
+    try {
+      const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
+      const isMini = getBattleMode(ch) === "minitasks";
+      const stopTs = Math.min(nowMs(), Math.max(Number(me.runningSince), Number(expiredAt) || nowMs()));
+      await runSafeTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
+        if (!cur || !cur.runningSince) return;
+        const delta = Math.max(0, stopTs - Number(cur.runningSince));
+        const nextMs = Math.min(goalMs, Number(cur.elapsedMs || 0) + delta);
+        const done = nextMs >= goalMs;
+        const scoreObj = computeBattleScore(nextMs, Number(cur.completedMiniTasksCount || 0), isMini, done);
+        cur.elapsedMs = nextMs;
+        cur.runningSince = null;
+        cur.phase = done ? "work" : nextPhase || "short";
+        cur.stage = done ? "completed" : "break";
+        if (done) cur.finishedAt = stopTs;
+        cur.battleScore = scoreObj.totalPoints;
+        return cur;
+      });
+      await checkBattleCompletionOrDeadline(code, allChallenges[code] || ch);
+    } catch (e) {
+      console.warn("[Taskora break commit]", e);
+    } finally {
+      breakCommitPending.delete(code);
+    }
   }
 
   function advanceBattlePomodoroPhase(task, timer, ch, now = nowMs()) {
@@ -4767,30 +5088,62 @@
     const { task, timer } = ctx;
     const f = task.focus;
     const now = nowMs();
+    const isBreakPhase = f.phase === "short" || f.phase === "long";
 
-    if (me?.runningSince) {
-      timer.running = true;
-      if (!timer.phaseEndAt) {
-        timer.phaseEndAt = now + Math.max(1, Number(f.remainingSec || 1)) * 1000;
-        timer.endAt = timer.phaseEndAt;
+    if (!isBreakPhase) {
+      if (me?.runningSince) {
+        timer.running = true;
+        if (!timer.phaseEndAt) {
+          timer.phaseEndAt = now + Math.max(1, Number(f.remainingSec || 1)) * 1000;
+          timer.endAt = timer.phaseEndAt;
+        }
+      } else {
+        timer.running = false;
+        timer.phaseEndAt = null;
+        timer.endAt = null;
       }
-    } else {
-      timer.running = false;
-      timer.phaseEndAt = null;
-      timer.endAt = null;
+    } else if (timer.running && !timer.phaseEndAt) {
+      timer.phaseEndAt = now + Math.max(1, Number(f.remainingSec || 1)) * 1000;
+      timer.endAt = timer.phaseEndAt;
     }
 
     if (timer.running && timer.phaseEndAt) {
       let guard = 0;
+      let workExpiredAt = null;
+      let endedBreakToWork = false;
       while (timer.phaseEndAt <= now && guard < 12) {
         guard += 1;
-        if (f.phase === "work") {
+        const wasWork = f.phase === "work";
+        if (wasWork) {
           f.totalFocusSec = (Number(f.totalFocusSec) || 0) + getEffectiveWorkMinutes(ch, task) * 60;
+          if (!workExpiredAt) workExpiredAt = timer.phaseEndAt;
         }
         const expiredAt = timer.phaseEndAt;
         advanceBattlePomodoroPhase(task, timer, ch, expiredAt);
+        if (!wasWork && f.phase === "work") {
+          // Pause automatically when a break ends so AFK break end never adds unstarted focus time
+          endedBreakToWork = true;
+          timer.running = false;
+          timer.phaseEndAt = null;
+          timer.endAt = null;
+          break;
+        }
       }
-      f.remainingSec = Math.max(0, Math.ceil((timer.phaseEndAt - now) / 1000));
+      if (timer.running && timer.phaseEndAt) {
+        f.remainingSec = Math.max(0, Math.ceil((timer.phaseEndAt - now) / 1000));
+      }
+      if (workExpiredAt && me?.runningSince) {
+        // Freeze focus elapsedMs at the exact moment the break started
+        commitWorkToBreakInDb(code, ch, workExpiredAt, f.phase);
+      } else if (endedBreakToWork && db && uid) {
+        update(ref(db, "challenges/" + code + "/members/" + uid), {
+          runningSince: null,
+          phase: "work",
+          stage: "in_progress",
+        }).catch(() => {});
+        playTacticalSfx("click");
+        notifyToast("Break finished! Tap Play to resume focusing.", "info");
+      }
     }
     return ctx;
   }
@@ -4911,6 +5264,41 @@
     const isMini = mode === "minitasks";
     const { task, timer } = ctx;
     const now = nowMs();
+    const phase = task.focus.phase || "work";
+    const isBreakPhase = phase === "short" || phase === "long";
+
+    // Break timer runs locally only — never sets runningSince or adds to focus elapsedMs
+    if (isBreakPhase) {
+      const defaults = getPomoDefaults();
+      const defaultBreakSec =
+        (phase === "short" ? Number(task.focus.shortMin || defaults.short) : Number(task.focus.longMin || defaults.long)) *
+        60;
+      if (!timer.running) {
+        const remSec = Math.max(1, Number(task.focus.remainingSec || defaultBreakSec));
+        timer.running = true;
+        timer.phaseEndAt = now + remSec * 1000;
+        timer.endAt = timer.phaseEndAt;
+        playTacticalSfx("engage");
+      } else {
+        if (timer.phaseEndAt) {
+          task.focus.remainingSec = Math.max(1, Math.ceil((timer.phaseEndAt - now) / 1000));
+        }
+        timer.running = false;
+        timer.phaseEndAt = null;
+        timer.endAt = null;
+        playTacticalSfx("pause");
+      }
+      save();
+      await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
+        if (!cur) return;
+        cur.runningSince = null;
+        cur.phase = phase;
+        cur.stage = "break";
+        return cur;
+      });
+      updateBattleTimerUI();
+      return;
+    }
 
     if (!me.runningSince) {
       const remSec = Math.max(1, Number(task.focus.remainingSec || getEffectiveWorkMinutes(ch, task) * 60));
@@ -4922,6 +5310,7 @@
       await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
         if (!cur || cur.runningSince || cur.finishedAt) return;
         cur.runningSince = now;
+        cur.phase = "work";
         cur.stage = "in_progress";
         return cur;
       });
@@ -4948,6 +5337,7 @@
         const scoreObj = computeBattleScore(nextMs, Number(cur.completedMiniTasksCount || 0), isMini, done);
         cur.elapsedMs = nextMs;
         cur.runningSince = null;
+        cur.phase = "work";
         if (done) {
           cur.finishedAt = now;
           cur.stage = "completed";
@@ -4970,28 +5360,42 @@
     const { task, timer } = ctx;
     const now = nowMs();
     const me = ch.members?.[uid];
+    const wasWorkPhase = (task.focus.phase || "work") === "work";
 
-    if (me?.runningSince) {
-      const added = Math.max(0, now - Number(me.runningSince));
+    timer.running = false;
+    advanceBattlePomodoroPhase(task, timer, ch, now);
+    const nextPhase = task.focus.phase || "work";
+
+    if (me?.runningSince || db) {
       const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
       const isMini = getBattleMode(ch) === "minitasks";
       await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
-        if (!cur || !cur.runningSince) return;
-        const nextMs = Math.min(goalMs, Number(cur.elapsedMs || 0) + added);
-        const scoreObj = computeBattleScore(nextMs, Number(cur.completedMiniTasksCount || 0), isMini, nextMs >= goalMs);
+        if (!cur) return;
+        let nextMs = Number(cur.elapsedMs || 0);
+        // Only credit elapsed time if we were actually in a Focus ("work") phase
+        if (cur.runningSince && wasWorkPhase && (!cur.phase || cur.phase === "work")) {
+          const added = Math.max(0, now - Number(cur.runningSince));
+          nextMs = Math.min(goalMs, nextMs + added);
+        }
+        const done = nextMs >= goalMs;
+        const scoreObj = computeBattleScore(nextMs, Number(cur.completedMiniTasksCount || 0), isMini, done);
         cur.elapsedMs = nextMs;
         cur.runningSince = null;
-        if (nextMs >= goalMs) {
+        cur.phase = done ? "work" : nextPhase;
+        if (done) {
           cur.finishedAt = now;
           cur.stage = "completed";
+        } else {
+          cur.stage = nextPhase === "work" ? "in_progress" : "break";
         }
         cur.battleScore = scoreObj.totalPoints;
         return cur;
       });
+      if (wasWorkPhase) {
+        await checkBattleCompletionOrDeadline(activeCode, allChallenges[activeCode]);
+      }
     }
 
-    timer.running = false;
-    advanceBattlePomodoroPhase(task, timer, ch, now);
     save();
     playTacticalSfx("click");
     updateBattleTimerUI();
@@ -5021,9 +5425,52 @@
     updateBattleTimerUI();
   };
 
+  window.taskoraSendBattleChat = async () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    if (!db || !uid || !ch || ch.status !== "active") return;
+    const me = ch.members?.[uid];
+    const ctx = tickBattlePomodoro(activeCode, ch, me);
+    const phase = ctx?.task?.focus?.phase || "work";
+
+    if (phase !== "short" && phase !== "long") {
+      notifyToast("Chat is only available during a Break!", "error");
+      updateBattleTimerUI();
+      return;
+    }
+
+    const inp = $("battleChatInput");
+    const text = String(inp?.value || "").trim().slice(0, 160);
+    if (!text) return;
+
+    try {
+      const ts = nowMs();
+      const msgId = `${ts}_${uid.slice(0, 6)}_${Math.random().toString(36).slice(2, 5)}`;
+      if (inp) inp.value = "";
+      await set(ref(db, "challenges/" + activeCode + "/chat/" + msgId), {
+        id: msgId,
+        uid,
+        name: me?.name || getMyDisplayName(),
+        text,
+        phase,
+        createdAt: ts,
+      });
+      playTacticalSfx("click");
+    } catch (e) {
+      showError(permHint(e));
+    }
+  };
+
   function updateBattleTimerUI() {
     const ch = activeCode ? allChallenges[activeCode] : null;
     if (!ch) return;
+
+    const timerScreen = $("battleTimerScreen");
+    if (timerScreen) {
+      BATTLE_LAYOUTS.forEach((l) => timerScreen.classList.remove(`tka-layout-${l.id}`));
+      const activeLayout = getBattleLayoutMeta(joinTaskForm.layout || ch.layout || createForm.layout).id;
+      timerScreen.classList.add(`tka-layout-${activeLayout}`);
+    }
+
     const me = ch.members?.[uid];
     const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
     const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
@@ -5092,10 +5539,14 @@
     const oppPill = $("battleOppStatusPill");
     if (oppPill) {
       const oppDone = !!opp?.finishedAt || oppElapsed >= goalMs;
+      const oppOnBreak = opp?.phase === "short" || opp?.phase === "long" || opp?.stage === "break";
       const oppActive = !!opp?.runningSince || oppElapsed > 0 || opp?.stage === "in_progress";
       if (oppDone) {
         oppPill.textContent = "DONE";
         oppPill.style.color = "#34d399";
+      } else if (oppOnBreak && !opp?.runningSince) {
+        oppPill.textContent = "ON BREAK";
+        oppPill.style.color = "#fbbf24";
       } else if (oppActive) {
         oppPill.textContent = opp?.runningSince ? "FOCUSING" : "PAUSED";
         oppPill.style.color = "#7dd3fc";
@@ -5193,15 +5644,75 @@
       ring.setAttribute("stroke", !f || f.phase === "work" ? "url(#tkaRingEmerald)" : "url(#tkaRingBreak)");
     }
 
+    const isBreakPhase = !!f && (f.phase === "short" || f.phase === "long");
+    const isPhaseRunning = isBreakPhase ? !!ctx?.timer?.running : !!me?.runningSince;
+
     const ringBox = $("battleRingBox");
     if (ringBox) {
-      ringBox.classList.toggle("engaged", !!me?.runningSince && !me?.finishedAt);
+      ringBox.classList.toggle("engaged", !isBreakPhase && !!me?.runningSince && !me?.finishedAt);
     }
 
     const skipBtn = $("battleSkipBtn");
     if (skipBtn) {
       const skipSpan = skipBtn.querySelector("span");
-      if (skipSpan) skipSpan.textContent = !f || f.phase === "work" ? "Break" : "Focus";
+      if (skipSpan) skipSpan.textContent = !isBreakPhase ? "Break" : "Focus";
+    }
+
+    // BREAK-ONLY CHAT STATE & MESSAGE FEED SYNC
+    const chatCard = $("battleChatBox");
+    const chatBadge = $("battleChatLockBadge");
+    const chatFeed = $("battleChatMessages");
+    const chatInput = $("battleChatInput");
+    const chatSend = $("battleChatSendBtn");
+    const msgs = battleChats[activeCode] || [];
+
+    if (chatCard) chatCard.classList.toggle("unlocked", isBreakPhase);
+    if (chatBadge) {
+      if (isBreakPhase) {
+        chatBadge.style.background = "rgba(52,211,153,0.2)";
+        chatBadge.style.borderColor = "rgba(52,211,153,0.45)";
+        chatBadge.style.color = "#6ee7b7";
+        chatBadge.innerHTML = '<i class="fa-solid fa-lock-open" style="margin-right:4px;"></i>BREAK CHAT OPEN';
+      } else {
+        chatBadge.style.background = "rgba(244,63,94,0.18)";
+        chatBadge.style.borderColor = "rgba(244,63,94,0.35)";
+        chatBadge.style.color = "#fda4af";
+        chatBadge.innerHTML = `<i class="fa-solid fa-lock" style="margin-right:4px;"></i>BREAK ONLY${msgs.length ? ` (${msgs.length})` : ""}`;
+      }
+    }
+    if (chatInput) {
+      chatInput.disabled = !isBreakPhase;
+      chatInput.placeholder = isBreakPhase
+        ? "Message your rival during break…"
+        : "Chat unlocks during Break…";
+    }
+    if (chatSend) {
+      chatSend.disabled = !isBreakPhase;
+    }
+    if (chatFeed) {
+      if (isBreakPhase) {
+        chatFeed.classList.remove("tka-hidden");
+        const nextFeedHtml = msgs.length
+          ? msgs
+              .map((m) => {
+                const isMine = m.uid === uid;
+                return `
+                  <div class="tka-chat-msg ${isMine ? "mine" : "theirs"}">
+                    ${!isMine ? `<div style="font-size:9.5px;font-weight:800;color:#fda4af;margin-bottom:2px;">${esc(m.name || "Rival")}</div>` : ""}
+                    <div>${esc(m.text)}</div>
+                  </div>
+                `;
+              })
+              .join("")
+          : `<div style="font-size:11px;color:#a5b4fc;text-align:center;padding:6px 0;">Break unlocked! Say hi to your rival 👋</div>`;
+        if (chatFeed.dataset.renderedSig !== `${msgs.length}:${msgs[msgs.length - 1]?.id || ""}`) {
+          chatFeed.dataset.renderedSig = `${msgs.length}:${msgs[msgs.length - 1]?.id || ""}`;
+          chatFeed.innerHTML = nextFeedHtml;
+          chatFeed.scrollTop = chatFeed.scrollHeight;
+        }
+      } else {
+        chatFeed.classList.add("tka-hidden");
+      }
     }
 
     const toggle = $("battleTimerToggle");
@@ -5212,7 +5723,7 @@
         toggle.innerHTML = '<i class="fa-solid fa-check"></i>';
       } else {
         toggle.disabled = false;
-        if (me?.runningSince) {
+        if (isPhaseRunning) {
           toggle.className = "tka-ring-center-btn";
           toggle.innerHTML = '<i class="fa-solid fa-pause"></i>';
         } else {
@@ -5225,87 +5736,6 @@
     if ($("battleTimerDeadline")) {
       $("battleTimerDeadline").textContent = ch.endsAt ? fmt(Math.max(0, ch.endsAt - nowMs())) : "--:--";
     }
-  }
-
-  /* ==========================================================================
-     ACTIVE POMODORO FOCUS TIMER ENGINE (Isolated from Home Task List)
-     ========================================================================== */
-
-  const battleEphemeralTasks = {};
-
-  function cleanupEphemeralBattleTask(code) {
-    if (code) delete battleEphemeralTasks[code];
-    const appState = state();
-    if (!appState) return;
-    if (Array.isArray(appState.tasks)) {
-      const cleaned = appState.tasks.filter((t) => !String(t?.id || "").startsWith("__taskora_battle__"));
-      if (cleaned.length !== appState.tasks.length) {
-        appState.tasks = cleaned;
-        save();
-      }
-    }
-    if (appState.focusTimer && String(appState.focusTimer.taskId || "").startsWith("__taskora_battle__")) {
-      appState.focusTimer = {
-        taskId: null,
-        running: false,
-        endAt: null,
-        phaseEndAt: null,
-        lastTickAt: null,
-      };
-      save();
-    }
-  }
-
-  function ensureBattlePomodoro(code, ch) {
-    const appState = state();
-    if (!appState) return null;
-    const taskId = "__taskora_battle__" + code;
-
-    // Purge any legacy battle tasks from appState.tasks so they never appear on the home screen
-    if (Array.isArray(appState.tasks) && appState.tasks.some((t) => String(t?.id || "").startsWith("__taskora_battle__"))) {
-      appState.tasks = appState.tasks.filter((t) => !String(t?.id || "").startsWith("__taskora_battle__"));
-      save();
-    }
-
-    let task = battleEphemeralTasks[code];
-    const defaults = getPomoDefaults();
-    const goalMin = Math.max(1, Number(ch.goalMinutes ?? ch.goal ?? defaults.work));
-    if (!task) {
-      const effectiveWork = Math.min(defaults.work, goalMin);
-      task = {
-        id: taskId,
-        title: ch.title || "Focus Battle",
-        focus: {
-          workMin: effectiveWork,
-          shortMin: defaults.short,
-          longMin: defaults.long,
-          longEvery: defaults.every,
-          phase: "work",
-          sessionCount: 0,
-          remainingSec: effectiveWork * 60,
-          totalFocusSec: 0,
-          completedPomodoros: 0,
-        },
-      };
-      battleEphemeralTasks[code] = task;
-    }
-    const effectiveWork = getEffectiveWorkMinutes(ch, task);
-    if (task.focus.workMin !== effectiveWork) {
-      task.focus.workMin = effectiveWork;
-      if (task.focus.phase === "work" && task.focus.remainingSec > effectiveWork * 60) {
-        task.focus.remainingSec = effectiveWork * 60;
-      }
-    }
-    if (!appState.focusTimer || appState.focusTimer.taskId !== taskId) {
-      appState.focusTimer = {
-        taskId,
-        running: false,
-        endAt: null,
-        phaseEndAt: null,
-        lastTickAt: null,
-      };
-    }
-    return { app: appState, task, timer: appState.focusTimer };
   }
 
   /* ==========================================================================
@@ -5325,6 +5755,7 @@
       }
 
       const mode = createForm.mode === "minitasks" ? "minitasks" : "timer";
+      const layout = getBattleLayoutMeta(createForm.layout).id;
       const titleInput = $("tkaCreateTitle")?.value;
       const title =
         String(titleInput !== undefined ? titleInput : createForm.title || "").trim().slice(0, 40) ||
@@ -5365,6 +5796,7 @@
       const data = {
         code,
         mode,
+        layout,
         title,
         goalMinutes: goal,
         stake,
@@ -5405,6 +5837,7 @@
       await set(ref(db, "publicChallenges/" + code), {
         code,
         mode,
+        layout,
         title,
         goalMinutes: goal,
         stake,
