@@ -1,30 +1,29 @@
 /**
- * Taskora Focus Battle 2.0 — Unified Tactical Arena Module (challenge.js)
+ * Taskora Focus Battles 3.0 — Arcade Esports UI Edition (challenge.js)
  * --------------------------------------------------------------------------
- * Features:
- * - Universal Loader Compatibility: Dynamic Firebase SDK version matching &
- *   zero top-level static imports (works in both ES module & classic script loaders)
- * - Instant First-Open Takeover: Hooks bottom-nav Challenge tab, openChallenges(),
- *   and host container visibility immediately on load
- * - Spatial Glassmorphic UI: Bento lobby cards, segmented navigation dock,
- *   live Vault balance chip, and headerless Focus Battle HUD (#battleTimerScreen)
- * - Free Focus-Themed Gamer Avatars (DiceBear 9.x & RoboHash) with live shuffle
- * - Atomic Firebase RTDB matchmaking, Pomodoro sync, and two-way mini-task sync
+ * Inspired by the Taskora Focus Battles Mobile Concept:
+ * - Royal Indigo-Violet Atmospheric Arena with ambient trophy silhouettes & rays
+ * - Golden Crown + Crossed Swords Hero Emblem & Gold Pill CTAs
+ * - Cyan vs. Crimson Circular Player Duel Frames with Lightning VS Crest
+ * - Interactive Create Battle Stepper (- / 100 / +), Mode Cards & Dropdown Pills
+ * - Dashed Cyan Room Code Card with Silhouetted Duel Backdrop & Neon Spinner
+ * - Emerald-Glowing Focus Timer Ring, Live Duel Header & Motivational Pill
+ * - Golden Ribbon Victory/Defeat Screen with Winner Crown & Net Point Deltas
+ * - Dedicated Filterable Battle History View (All / Wins / Losses)
+ * - 100% Compatible with existing Firebase RTDB, Pomodoro & Mini-Task Sync
  */
 
 (function () {
   if (window.__taskoraChallengeModuleLoaded) return;
   window.__taskoraChallengeModuleLoaded = true;
 
-  // Preserve original host functions before overriding
   const origOpenChallenges = typeof window.openChallenges === "function" ? window.openChallenges : null;
   const origCloseChallenges = typeof window.closeChallenges === "function" ? window.closeChallenges : null;
 
-  // Dynamic Firebase runtime handles (populated by initFirebaseBridge)
   let app = null;
   let auth = null;
   let db = null;
-  let fbDbMod = null; // { ref, get, set, update, onValue, runTransaction, remove }
+  let fbDbMod = null;
 
   const ref = (...args) => fbDbMod.ref(...args);
   const get = (...args) => fbDbMod.get(...args);
@@ -34,13 +33,24 @@
   const runTransaction = (...args) => fbDbMod.runTransaction(...args);
   const remove = (...args) => fbDbMod.remove(...args);
 
-  // Scoring Constants: Points per focus minute & per completed mini-task
   const POINTS_PER_FOCUS_MIN = 2;
   const POINTS_PER_MINI_TASK = 10;
   const FIRST_FINISH_BONUS_PTS = 15;
 
-  // Curated Free Gamer Avatars from DiceBear 9.x & RoboHash (styled to match Taskora's dark focus themes)
+  // Curated Anime / Arcade Fighter Avatars matching the mockup's crisp illustrated style
   const BASE_GAMER_AVATARS = [
+    {
+      id: "azure_hero",
+      label: "Azure",
+      url: "https://api.dicebear.com/9.x/adventurer/svg?seed=MadusankaHero&backgroundColor=2563eb,38bdf8&backgroundType=gradientLinear",
+      grad: "linear-gradient(135deg, #2563eb, #38bdf8)",
+    },
+    {
+      id: "crimson_rival",
+      label: "Crimson",
+      url: "https://api.dicebear.com/9.x/adventurer/svg?seed=NimeshRival&backgroundColor=dc2626,f43f5e&backgroundType=gradientLinear",
+      grad: "linear-gradient(135deg, #dc2626, #f43f5e)",
+    },
     {
       id: "cyber_unit",
       label: "Unit-01",
@@ -48,21 +58,9 @@
       grad: "linear-gradient(135deg, #6366f1, #22d3ee)",
     },
     {
-      id: "neon_viper",
-      label: "Viper",
-      url: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=NeonViperX&backgroundColor=0891b2,06b6d4&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #06b6d4, #10b981)",
-    },
-    {
-      id: "crimson_reaper",
-      label: "Reaper",
-      url: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=CrimsonReaper&backgroundColor=e11d48,f43f5e&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #f43f5e, #f59e0b)",
-    },
-    {
       id: "shadow_ronin",
       label: "Ronin",
-      url: "https://api.dicebear.com/9.x/adventurer-neutral/svg?seed=ShadowRonin&backgroundColor=7c3aed,8b5cf6&backgroundType=gradientLinear",
+      url: "https://api.dicebear.com/9.x/adventurer/svg?seed=ShadowRonin&backgroundColor=7c3aed,8b5cf6&backgroundType=gradientLinear",
       grad: "linear-gradient(135deg, #8b5cf6, #ec4899)",
     },
     {
@@ -72,54 +70,28 @@
       grad: "linear-gradient(135deg, #eab308, #f59e0b)",
     },
     {
-      id: "quantum_ghost",
-      label: "Ghost",
-      url: "https://api.dicebear.com/9.x/lorelei-neutral/svg?seed=QuantumGhost&backgroundColor=2563eb,3b82f6&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #3b82f6, #1d4ed8)",
+      id: "nova_valkyrie",
+      label: "Nova",
+      url: "https://api.dicebear.com/9.x/adventurer/svg?seed=NovaValkyrie&backgroundColor=db2777,ec4899&backgroundType=gradientLinear",
+      grad: "linear-gradient(135deg, #ec4899, #8b5cf6)",
     },
     {
       id: "pixel_striker",
       label: "Striker",
-      url: "https://api.dicebear.com/9.x/pixel-art-neutral/svg?seed=PixelStriker&backgroundColor=059669,10b981&backgroundType=gradientLinear",
+      url: "https://api.dicebear.com/9.x/pixel-art/svg?seed=PixelStriker&backgroundColor=059669,10b981&backgroundType=gradientLinear",
       grad: "linear-gradient(135deg, #10b981, #059669)",
     },
     {
-      id: "nova_valkyrie",
-      label: "Nova",
-      url: "https://api.dicebear.com/9.x/adventurer-neutral/svg?seed=NovaValkyrie&backgroundColor=db2777,ec4899&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #ec4899, #8b5cf6)",
-    },
-    {
-      id: "mech_sentinel",
-      label: "Sentinel",
-      url: "https://robohash.org/TaskoraSentinel09.png?set=set1&size=160x160",
-      grad: "linear-gradient(135deg, #312e81, #0ea5e9)",
-    },
-    {
-      id: "droid_zero",
-      label: "Zero-X",
-      url: "https://robohash.org/TaskoraZeroX77.png?set=set3&size=160x160",
-      grad: "linear-gradient(135deg, #064e3b, #10b981)",
-    },
-    {
-      id: "cyber_fox",
-      label: "Kitsune",
-      url: "https://api.dicebear.com/9.x/fun-emoji/svg?seed=CyberKitsune&backgroundColor=4338ca,06b6d4&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #4338ca, #06b6d4)",
-    },
-    {
-      id: "void_specter",
-      label: "Specter",
-      url: "https://api.dicebear.com/9.x/avataaars-neutral/svg?seed=VoidSpecter88&backgroundColor=1e1b4b,4f46e5&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #1e1b4b, #6366f1)",
+      id: "neon_viper",
+      label: "Viper",
+      url: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=NeonViperX&backgroundColor=0891b2,06b6d4&backgroundType=gradientLinear",
+      grad: "linear-gradient(135deg, #06b6d4, #10b981)",
     },
   ];
 
-  // Active avatar roster
   let gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
   let avatarShuffleBatch = 0;
 
-  // Core Firebase & Arena state
   let uid = null;
   let isBootstrapping = true;
   let bootStatusText = "Connecting to Arena…";
@@ -134,11 +106,11 @@
   let prevChallengeStates = {};
   window.taskoraFullHistory = false;
 
-  // Arena navigation & UI state
+  // Navigation & UI state ('lobby' | 'create' | 'find' | 'join' | 'match' | 'history')
   let isChallengeOpen = false;
   let hostContainerWasVisible = false;
-  let currentView = "lobby"; // 'lobby' | 'create' | 'find' | 'join' | 'match'
-  let findLayout = "grid"; // 'grid' | 'list'
+  let currentView = "lobby";
+  let historyFilter = "all"; // 'all' | 'wins' | 'losses'
   let expandedHistoryCode = null;
   let diagOpen = false;
   let statusBannerMsg = "";
@@ -151,20 +123,19 @@
   let selectedEditAvatarId = "";
   let selectedEditAvatarUrl = "";
   let selectedEditPhotoUrl = "";
-  let selectedRegAvatarId = "cyber_unit";
+  let selectedRegAvatarId = "azure_hero";
   let selectedRegAvatarUrl = BASE_GAMER_AVATARS[0].url;
   let battleSoundEnabled = localStorage.getItem("taskora_battle_sfx") !== "off";
   let lastLeadState = null;
 
-  // Battle Mode & Task Selection Form State
   const createForm = {
     mode: "timer", // 'timer' | 'minitasks'
     title: "Focus Battle",
-    goalValue: 30,
-    goalUnit: "min", // 'min' | 'hr'
+    goalValue: 25,
+    goalUnit: "min",
     stake: 100,
     deadlineValue: 6,
-    deadlineUnit: "hr", // 'min' | 'hr'
+    deadlineUnit: "hr",
     projectId: "",
     mainTaskId: "",
     selectedMiniTaskIds: [],
@@ -241,7 +212,6 @@
       }
     }
 
-    // Fallback: if window.firebaseConfig is exposed, initialize on detected or 13.3.0
     const fallbackVer = detected || "13.3.0";
     const base = `https://www.gstatic.com/firebasejs/${fallbackVer}`;
     const [appMod, authMod, dbMod] = await Promise.all([
@@ -372,7 +342,6 @@
         });
       }
 
-      // Directly hook host bottom-nav / tab triggers for Challenge
       document.addEventListener(
         "click",
         (ev) => {
@@ -403,7 +372,7 @@
   }
 
   /* ==========================================================================
-     TACTICAL GAMING AUDIO ENGINE (WEB AUDIO SYNTH — ZERO EXTERNAL FILES)
+     TACTICAL ARCADE AUDIO ENGINE
      ========================================================================== */
 
   function playTacticalSfx(kind = "click") {
@@ -604,6 +573,26 @@
     );
   }
 
+  function fmtClockHMS(ms) {
+    const sec = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function fmtHistoryDate(ts) {
+    if (!ts) return "Recent Match";
+    try {
+      const d = new Date(Number(ts));
+      const dateStr = d.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" });
+      const timeStr = d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
+      return `${dateStr} • ${timeStr}`;
+    } catch (_) {
+      return "Completed";
+    }
+  }
+
   function fmtFocusedMinutes(ms) {
     const mins = Math.round((Math.max(0, Number(ms) || 0) / 60000) * 10) / 10;
     return mins % 1 === 0 ? `${mins}m` : `${mins.toFixed(1)}m`;
@@ -626,10 +615,10 @@
 
   function fmtMinutesLabel(totalMin) {
     const m = Math.max(1, Math.round(Number(totalMin) || 1));
-    if (m < 60) return m + "m";
+    if (m < 60) return m + " min";
     const hrs = Math.floor(m / 60);
     const rem = m % 60;
-    if (rem === 0) return hrs + "h";
+    if (rem === 0) return hrs + " hr";
     return hrs + "h " + rem + "m";
   }
 
@@ -1026,10 +1015,10 @@
 
     if (projects.length === 0 || !proj || !mainTask) {
       return `
-        <div class="tka-subcard" style="padding:14px;margin-bottom:14px;border-color:rgba(245,158,11,0.35);">
-          <div style="font-size:13px;font-weight:700;color:#fbbf24;">No Active Tasks Found</div>
-          <p style="font-size:11.5px;color:#94a3b8;margin:4px 0 10px;">Add a task with mini-tasks in Taskora first.</p>
-          <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;min-height:38px;" onclick="taskoraExitChallengeToMain()">
+        <div class="tka-panel" style="padding:14px;margin-bottom:14px;border-color:rgba(251,191,36,0.4);">
+          <div style="font-size:13px;font-weight:800;color:#fbbf24;">No Active Tasks Found</div>
+          <p style="font-size:11.5px;color:#cbd5e1;margin:4px 0 10px;">Add a task with mini-tasks in Taskora first.</p>
+          <button type="button" class="tka-btn tka-btn-purple" style="width:100%;min-height:40px;" onclick="taskoraExitChallengeToMain()">
             <i class="fa-solid fa-plus"></i> Add Tasks in Taskora
           </button>
         </div>
@@ -1037,15 +1026,15 @@
     }
 
     return `
-      <div class="tka-subcard" style="padding:14px;margin-bottom:14px;">
+      <div class="tka-panel" style="padding:14px;margin-bottom:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <span style="font-size:11px;font-weight:700;color:#cbd5e1;display:inline-flex;align-items:center;gap:6px;">
-            <i class="fa-solid fa-lock" style="color:var(--accent-primary);font-size:10px;"></i> Private Task Loadout
+          <span style="font-size:11px;font-weight:800;color:#e2e8f0;display:inline-flex;align-items:center;gap:6px;">
+            <i class="fa-solid fa-lock" style="color:#a78bfa;font-size:10px;"></i> Private Task Loadout
           </span>
-          <span class="tka-mono" style="font-size:10px;font-weight:700;color:#fbbf24;">+${POINTS_PER_FOCUS_MIN} PTS/min · +${POINTS_PER_MINI_TASK} PTS/task</span>
+          <span class="tka-mono" style="font-size:10px;font-weight:800;color:#fbbf24;">+${POINTS_PER_FOCUS_MIN}/min · +${POINTS_PER_MINI_TASK}/task</span>
         </div>
 
-        <div style="margin-bottom:10px;">
+        <div style="margin-bottom:9px;">
           ${renderCustomDropdown({
             id: `${prefix}-project`,
             icon: "fa-folder",
@@ -1061,7 +1050,7 @@
           })}
         </div>
 
-        <div style="margin-bottom:12px;">
+        <div style="margin-bottom:11px;">
           ${renderCustomDropdown({
             id: `${prefix}-task`,
             icon: "fa-bullseye",
@@ -1079,17 +1068,17 @@
 
         <div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
-            <span style="font-size:11px;font-weight:600;color:#94a3b8;">Mini-Tasks (${selectedSet.size}/${availableMiniTasks.length})</span>
+            <span style="font-size:11px;font-weight:700;color:#cbd5e1;">Mini-Tasks (${selectedSet.size}/${availableMiniTasks.length})</span>
             ${
               availableMiniTasks.length > 1
-                ? `<button type="button" onclick="taskoraSelectAllMiniTasks('${escJsAttr(prefix)}')" style="background:transparent;border:none;color:var(--accent-primary);font-size:11px;font-weight:700;cursor:pointer;padding:0;">
+                ? `<button type="button" onclick="taskoraSelectAllMiniTasks('${escJsAttr(prefix)}')" style="background:transparent;border:none;color:#fbbf24;font-size:11px;font-weight:800;cursor:pointer;padding:0;">
                     ${selectedSet.size === availableMiniTasks.length ? "Clear" : "Select all"}
                   </button>`
                 : ""
             }
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:6px;max-height:168px;overflow-y:auto;">
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:155px;overflow-y:auto;">
             ${
               availableMiniTasks.length
                 ? availableMiniTasks
@@ -1102,15 +1091,15 @@
                             ${checked ? "checked" : ""}
                             onchange="taskoraToggleBattleMiniTask('${escJsAttr(prefix)}', '${escJsAttr(mt.id)}')"
                           />
-                          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;">${esc(
+                          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;">${esc(
                             mt.title
                           )}</span>
-                          <span class="tka-mono" style="font-size:10px;font-weight:700;color:#fbbf24;flex-shrink:0;">+${POINTS_PER_MINI_TASK}</span>
+                          <span class="tka-mono" style="font-size:10px;font-weight:800;color:#fbbf24;flex-shrink:0;">+${POINTS_PER_MINI_TASK}</span>
                         </label>
                       `;
                     })
                     .join("")
-                : `<div style="font-size:11px;color:#94a3b8;padding:10px;text-align:center;background:rgba(2,6,23,0.5);border:1px dashed rgba(255,255,255,0.12);border-radius:14px;">
+                : `<div style="font-size:11px;color:#94a3b8;padding:10px;text-align:center;background:rgba(15,12,41,0.5);border:1px dashed rgba(255,255,255,0.14);border-radius:14px;">
                     No incomplete mini-tasks on this task.
                   </div>`
             }
@@ -1121,7 +1110,7 @@
   }
 
   /* ==========================================================================
-     TASKORA THEME & NOTIFICATION BADGE SYNC + MODERN GAMING CSS
+     ARCADE ROYAL INDIGO-VIOLET + GOLD + CYAN/CRIMSON THEME STYLES
      ========================================================================== */
 
   function getUnreadNotificationCount() {
@@ -1151,19 +1140,6 @@
   }
 
   function syncTaskoraThemeTokens() {
-    try {
-      const cs = getComputedStyle(document.documentElement);
-      const accent = cs.getPropertyValue("--accent-primary").trim() || "#6366f1";
-      const glow = cs.getPropertyValue("--accent-glow").trim() || "rgba(99, 102, 241, 0.36)";
-      const base = cs.getPropertyValue("--bg-base").trim() || "#05070d";
-      const targets = [$("tkaFullArena"), $("battleTimerScreen"), $("battleResultModal"), $("taskoraNameEditModal")];
-      targets.forEach((el) => {
-        if (!el) return;
-        el.style.setProperty("--tka-accent", accent);
-        el.style.setProperty("--tka-glow", glow);
-        el.style.setProperty("--tka-base", base);
-      });
-    } catch (_) {}
     syncNotificationBadge();
   }
 
@@ -1173,15 +1149,17 @@
     style.id = "tkaArenaStyles";
     style.textContent = `
       :root {
-        --tka-accent: var(--accent-primary, #6366f1);
-        --tka-glow: var(--accent-glow, rgba(99, 102, 241, 0.38));
-        --tka-base: var(--bg-base, #04060c);
-        --tka-border: rgba(255, 255, 255, 0.08);
-        --tka-border-strong: rgba(255, 255, 255, 0.14);
-        --tka-specular: inset 0 1px 0 rgba(255, 255, 255, 0.13);
-        --tka-sub-bg: rgba(13, 19, 36, 0.62);
-        --tka-input-bg: rgba(4, 7, 16, 0.82);
-        --tka-card-grad: linear-gradient(165deg, rgba(19, 27, 49, 0.82) 0%, rgba(8, 12, 24, 0.92) 100%);
+        --tka-bg-deep: #0b0924;
+        --tka-bg-mid: #16113a;
+        --tka-panel: rgba(29, 23, 68, 0.84);
+        --tka-panel-dark: rgba(16, 13, 44, 0.88);
+        --tka-gold: #fbbf24;
+        --tka-gold-deep: #f59e0b;
+        --tka-cyan: #38bdf8;
+        --tka-crimson: #f43f5e;
+        --tka-emerald: #34d399;
+        --tka-purple: #6d28d9;
+        --tka-border: rgba(167, 139, 250, 0.22);
       }
       body.tka-no-scroll {
         overflow: hidden !important;
@@ -1190,7 +1168,7 @@
         display: none !important;
       }
 
-      /* SPATIAL MESH AURORA BACKDROP */
+      /* FULLSCREEN ATMOSPHERIC ROYAL INDIGO-VIOLET ARENA */
       #tkaFullArena {
         position: fixed !important;
         inset: 0 !important;
@@ -1200,11 +1178,11 @@
         height: 100dvh;
         z-index: 9980 !important;
         background:
-          radial-gradient(75% 48% at 92% -8%, var(--tka-glow) 0%, transparent 68%),
-          radial-gradient(55% 42% at -10% 24%, rgba(34, 211, 238, 0.11) 0%, transparent 68%),
-          radial-gradient(50% 38% at 50% 108%, rgba(168, 85, 247, 0.09) 0%, transparent 70%),
-          var(--tka-base) !important;
-        color: #f8fafc;
+          radial-gradient(75% 42% at 50% 8%, rgba(124, 58, 237, 0.42) 0%, transparent 70%),
+          radial-gradient(50% 35% at 12% 28%, rgba(56, 189, 248, 0.16) 0%, transparent 70%),
+          radial-gradient(50% 35% at 88% 28%, rgba(244, 63, 94, 0.16) 0%, transparent 70%),
+          linear-gradient(180deg, #16113a 0%, #0e0b2b 52%, #09071e 100%) !important;
+        color: #ffffff;
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
         display: none;
         flex-direction: column;
@@ -1212,22 +1190,11 @@
         overflow-x: hidden;
         -webkit-overflow-scrolling: touch;
       }
-      #tkaFullArena::before {
-        content: "";
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0);
-        background-size: 22px 22px;
-        mask-image: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent 75%);
-        -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent 75%);
-        z-index: 0;
-      }
       #tkaFullArena.active {
         display: flex !important;
       }
 
-      /* FLOATING FROSTED TOPBAR + SEGMENTED NAV DOCK */
+      /* TOP HEADER BAR (Matches Screenshot 1, 2, 3, 6) */
       .tka-topbar {
         position: sticky !important;
         top: 0 !important;
@@ -1235,127 +1202,54 @@
         right: 0 !important;
         z-index: 40 !important;
         width: 100% !important;
-        background: rgba(5, 8, 17, 0.76) !important;
-        backdrop-filter: blur(28px) saturate(180%);
-        -webkit-backdrop-filter: blur(28px) saturate(180%);
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(16, 13, 44, 0.78) !important;
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        border-bottom: 1px solid rgba(167, 139, 250, 0.14);
         padding-top: env(safe-area-inset-top, 0px);
         flex-shrink: 0;
       }
       .tka-topbar-inner {
         width: 100% !important;
-        max-width: 38rem !important;
+        max-width: 32rem !important;
         margin: 0 auto !important;
         padding: 0 16px !important;
-        height: 3.85rem !important;
+        height: 3.6rem !important;
         display: flex !important;
-        flex-direction: row !important;
         align-items: center !important;
         justify-content: space-between !important;
         gap: 10px !important;
       }
       .tka-topbar-left {
         display: flex !important;
-        flex-direction: row !important;
         align-items: center !important;
         gap: 10px !important;
         min-width: 0 !important;
         flex: 1 1 auto !important;
       }
-      .tka-topbar-titles {
-        display: flex !important;
-        flex-direction: column !important;
-        justify-content: center !important;
-        min-width: 0 !important;
-        flex: 1 1 auto !important;
-        text-align: left !important;
-      }
       .tka-topbar-right {
         display: flex !important;
-        flex-direction: row !important;
         align-items: center !important;
-        gap: 8px !important;
+        gap: 10px !important;
         flex-shrink: 0 !important;
       }
-      .tka-balance-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        height: 36px;
-        padding: 0 11px;
-        border-radius: 999px;
-        background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(251, 191, 36, 0.07));
-        border: 1px solid rgba(251, 191, 36, 0.32);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-        color: #fbbf24;
-        font-size: 12px;
-        font-weight: 800;
-      }
-      .tka-nav-dock-wrap {
-        width: 100%;
-        max-width: 38rem;
-        margin: 0 auto;
-        padding: 0 16px 10px;
-      }
-      .tka-nav-dock {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 4px;
-        padding: 4px;
-        border-radius: 16px;
-        background: rgba(2, 6, 18, 0.72);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
-      }
-      .tka-nav-tab {
-        position: relative;
-        border: none;
-        border-radius: 12px;
-        padding: 7px 8px;
-        background: transparent;
-        color: #94a3b8;
-        font-size: 11.5px;
-        font-weight: 700;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-        cursor: pointer;
-        transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-      .tka-nav-tab:hover {
-        color: #e2e8f0;
-      }
-      .tka-nav-tab.active {
-        background: linear-gradient(135deg, color-mix(in srgb, var(--tka-accent) 32%, rgba(30, 41, 59, 0.9)), rgba(15, 23, 42, 0.95));
-        color: #ffffff;
-        box-shadow: 0 4px 14px -4px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-      }
-
       .tka-icon-btn {
         position: relative;
         width: 36px;
         height: 36px;
         border-radius: 12px;
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        box-shadow: var(--tka-specular);
-        color: #cbd5e1;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #f8fafc;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: transform 0.14s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+        transition: transform 0.14s ease, background-color 0.18s ease;
         flex-shrink: 0;
       }
-      .tka-icon-btn:hover {
-        background: rgba(255, 255, 255, 0.1);
-        border-color: var(--tka-accent);
-        color: #ffffff;
-      }
-      .tka-icon-btn:active {
-        transform: scale(0.93);
-      }
+      .tka-icon-btn:active { transform: scale(0.93); }
+
       .tka-bell-badge {
         position: absolute;
         top: -4px;
@@ -1364,168 +1258,72 @@
         height: 17px;
         padding: 0 4px;
         border-radius: 9999px;
-        background: linear-gradient(135deg, #f43f5e, #e11d48);
+        background: #f43f5e;
         color: #ffffff;
         font-size: 9.5px;
         font-weight: 800;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        border: 2px solid #05070d;
-      }
-
-      /* GAMING RANK BADGE & ESPORTS HUD ACCENTS */
-      .tka-rank-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        padding: 3px 9px;
-        border-radius: 999px;
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        background: color-mix(in srgb, var(--tka-accent) 22%, rgba(15, 23, 42, 0.88));
-        border: 1px solid color-mix(in srgb, var(--tka-accent) 50%, transparent);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-        color: #e0e7ff;
-      }
-      .tka-vs-crest {
-        position: relative;
-        width: 38px;
-        height: 38px;
-        border-radius: 12px;
-        background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(244, 63, 94, 0.28));
-        border: 1px solid rgba(251, 191, 36, 0.48);
-        box-shadow: 0 0 22px rgba(245, 158, 11, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 12px;
-        font-weight: 900;
-        font-style: italic;
-        color: #fbbf24;
-        flex-shrink: 0;
-      }
-      .tka-live-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: #34d399;
-        box-shadow: 0 0 10px #34d399;
-        display: inline-block;
-        animation: tkaPulseDot 1.6s ease-in-out infinite;
-      }
-      @keyframes tkaPulseDot {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.45; transform: scale(0.8); }
-      }
-
-      /* TUG-OF-WAR MOMENTUM BAR */
-      .tka-momentum-bar {
-        position: relative;
-        display: flex;
-        height: 8px;
-        border-radius: 999px;
-        overflow: hidden;
-        background: rgba(2, 6, 23, 0.88);
-        border: 1px solid rgba(255, 255, 255, 0.11);
-        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
-      }
-      .tka-momentum-you {
-        height: 100%;
-        background: linear-gradient(90deg, var(--tka-accent), #22d3ee);
-        box-shadow: 0 0 14px var(--tka-glow);
-        transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-      }
-      .tka-momentum-opp {
-        height: 100%;
-        background: linear-gradient(90deg, #f59e0b, #f43f5e);
-        transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-      }
-
-      /* TELEMETRY CALLOUT BANNER */
-      .tka-telemetry-strip {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 8px 12px;
-        border-radius: 13px;
-        background: rgba(2, 6, 23, 0.72);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-        font-size: 10.5px;
-        font-weight: 800;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-      }
-
-      /* TACTICAL RING AURA WHEN ENGAGED */
-      @keyframes tkaOrbitSpin {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
-      }
-      @keyframes tkaReactorPulse {
-        0%, 100% { box-shadow: 0 0 30px -4px var(--tka-glow), inset 0 0 24px rgba(34, 211, 238, 0.14); }
-        50% { box-shadow: 0 0 52px 4px var(--tka-glow), inset 0 0 36px rgba(34, 211, 238, 0.24); }
-      }
-      .tka-ring-orbit {
-        position: absolute;
-        inset: -7px;
-        border-radius: 50%;
-        border: 1.5px dashed rgba(255, 255, 255, 0.14);
-        pointer-events: none;
-        transition: border-color 0.3s ease;
-      }
-      .tka-ring-box.engaged .tka-ring-orbit {
-        border-color: color-mix(in srgb, var(--tka-accent) 65%, #22d3ee);
-        animation: tkaOrbitSpin 20s linear infinite;
-      }
-      .tka-ring-box.engaged .tka-ring-core {
-        border-radius: 50%;
-        animation: tkaReactorPulse 2.4s ease-in-out infinite;
-      }
-
-      /* SESSION PIPS */
-      .tka-session-dots {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        margin-top: 6px;
-      }
-      .tka-session-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.14);
-        transition: all 0.25s ease;
-      }
-      .tka-session-dot.done {
-        background: #34d399;
-        box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
-      }
-      .tka-session-dot.current {
-        width: 16px;
-        background: var(--tka-accent);
-        box-shadow: 0 0 10px var(--tka-glow);
+        border: 2px solid #120e33;
       }
 
       .tka-arena-body {
         position: relative;
         z-index: 1;
         width: 100%;
-        max-width: 38rem;
+        max-width: 32rem;
         margin: 0 auto;
-        padding: 14px 16px calc(36px + env(safe-area-inset-bottom, 0px));
+        padding: 12px 16px calc(86px + env(safe-area-inset-bottom, 0px));
         flex: 1;
         display: flex;
         flex-direction: column;
       }
 
+      /* BOTTOM ARCADE NAVIGATION BAR (Matches Screenshot 1: Home / Stats / Battles / Settings) */
+      .tka-bottom-dock {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 45;
+        background: rgba(14, 11, 41, 0.92);
+        backdrop-filter: blur(22px);
+        -webkit-backdrop-filter: blur(22px);
+        border-top: 1px solid rgba(167, 139, 250, 0.18);
+        padding: 8px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+      }
+      .tka-bottom-dock-inner {
+        max-width: 32rem;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+      }
+      .tka-dock-item {
+        background: transparent;
+        border: none;
+        color: #8b85b1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        font-size: 10.5px;
+        font-weight: 700;
+        cursor: pointer;
+        padding: 4px 2px;
+        transition: color 0.16s ease, transform 0.14s ease;
+      }
+      .tka-dock-item i { font-size: 16px; }
+      .tka-dock-item.active {
+        color: #fbbf24;
+      }
+      .tka-dock-item:active { transform: scale(0.94); }
+
       .tka-root {
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-        color: #f8fafc;
+        color: #ffffff;
         width: 100%;
         box-sizing: border-box;
       }
@@ -1540,120 +1338,473 @@
         font-variant-numeric: tabular-nums;
       }
 
-      /* SPATIAL GLASS CARDS */
-      .tka-card {
-        background: var(--tka-card-grad);
-        backdrop-filter: blur(24px) saturate(160%);
-        -webkit-backdrop-filter: blur(24px) saturate(160%);
-        border: 1px solid var(--tka-border-strong);
-        border-radius: 26px;
-        padding: 18px;
-        box-shadow: 0 24px 50px -24px rgba(0, 0, 0, 0.88), var(--tka-specular);
-        color: #f8fafc;
-        animation: tkaCardIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+      /* HERO BANNER & GOLD 3D-STYLED ARCADE TITLE */
+      .tka-hero-stage {
+        position: relative;
+        text-align: center;
+        padding: 6px 8px 16px;
+        overflow: hidden;
+      }
+      .tka-hero-rays {
+        position: absolute;
+        inset: -20px;
+        background: radial-gradient(circle at 50% 34%, rgba(251, 191, 36, 0.24) 0%, rgba(139, 92, 246, 0.18) 42%, transparent 72%);
+        pointer-events: none;
+        z-index: 0;
+      }
+      .tka-hero-title {
+        position: relative;
+        z-index: 1;
+        font-size: 31px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        line-height: 1.08;
+        margin: 4px 0 6px;
+        background: linear-gradient(180deg, #fef08a 0%, #fbbf24 55%, #d97706 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 3px 0 #3b1d06) drop-shadow(0 8px 20px rgba(245, 158, 11, 0.35));
+      }
+
+      /* PANELS & CARDS */
+      .tka-panel {
+        background: var(--tka-panel);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        border: 1px solid var(--tka-border);
+        border-radius: 22px;
+        box-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+        animation: tkaCardIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
       }
       .tka-subcard {
-        background: var(--tka-sub-bg);
-        border: 1px solid var(--tka-border);
+        background: rgba(20, 16, 52, 0.85);
+        border: 1px solid rgba(167, 139, 250, 0.2);
         border-radius: 18px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-        transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.16s ease;
-      }
-      button.tka-subcard:hover {
-        border-color: color-mix(in srgb, var(--tka-accent) 45%, rgba(255, 255, 255, 0.16));
-        background: rgba(18, 26, 48, 0.78);
-        transform: translateY(-1px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
       }
       @keyframes tkaCardIn {
-        from { opacity: 0; transform: translateY(10px) scale(0.988); }
+        from { opacity: 0; transform: translateY(10px) scale(0.985); }
         to { opacity: 1; transform: none; }
       }
 
-      /* BENTO ACTION TILES */
-      .tka-bento-cta {
-        position: relative;
-        overflow: hidden;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 15px;
-        border-radius: 20px;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        text-align: left;
+      /* BUTTONS (Pill Gold Primary & Purple Outline Secondary from Screenshot 1 & 2) */
+      .tka-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        min-height: 50px;
+        padding: 12px 18px;
+        border-radius: 999px;
+        border: none;
+        font-size: 14.5px;
+        font-weight: 800;
+        letter-spacing: 0.01em;
         cursor: pointer;
-        transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease;
+        transition: transform 0.14s ease, filter 0.18s ease, box-shadow 0.18s ease;
       }
-      .tka-bento-cta:hover {
-        transform: translateY(-2px);
-        filter: brightness(1.06);
+      .tka-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .tka-btn:hover:not(:disabled) { filter: brightness(1.06); }
+      .tka-btn:active:not(:disabled) { transform: scale(0.97); }
+
+      .tka-btn-gold {
+        background: linear-gradient(180deg, #fcd34d 0%, #fbbf24 45%, #f59e0b 100%);
+        color: #1c1305;
+        box-shadow: 0 10px 24px -6px rgba(245, 158, 11, 0.55), inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
       }
-      .tka-bento-cta:active {
-        transform: scale(0.97);
-      }
-      .tka-bento-cta.primary {
-        background: linear-gradient(145deg, var(--tka-accent) 0%, color-mix(in srgb, var(--tka-accent) 48%, #0ea5e9) 100%);
-        box-shadow: 0 16px 32px -12px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      .tka-btn-purple-outline {
+        background: rgba(30, 24, 72, 0.85);
+        border: 1.5px solid rgba(167, 139, 250, 0.45);
         color: #ffffff;
+        box-shadow: 0 8px 20px -8px rgba(109, 40, 217, 0.5);
       }
-      .tka-bento-cta.secondary {
-        background: linear-gradient(145deg, rgba(245, 158, 11, 0.2) 0%, rgba(244, 63, 94, 0.16) 100%);
-        border-color: rgba(251, 191, 36, 0.34);
-        box-shadow: 0 16px 32px -14px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      .tka-btn-purple {
+        background: linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%);
         color: #ffffff;
+        box-shadow: 0 10px 24px -8px rgba(124, 58, 237, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      }
+      .tka-btn-coral {
+        background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%);
+        color: #ffffff;
+        box-shadow: 0 10px 22px -8px rgba(225, 29, 72, 0.55);
+      }
+      .tka-btn-ghost {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #f1f5f9;
       }
 
-      /* CUSTOM DROPDOWNS */
+      /* PLAYER DUEL RING FRAMES (Cyan Left vs Crimson Right from Screenshot 1, 4, 5) */
+      .tka-duel-ring {
+        position: relative;
+        border-radius: 50%;
+        padding: 3px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        overflow: visible;
+      }
+      .tka-duel-ring.cyan {
+        background: linear-gradient(135deg, #38bdf8, #0284c7);
+        box-shadow: 0 0 22px rgba(56, 189, 248, 0.55);
+      }
+      .tka-duel-ring.crimson {
+        background: linear-gradient(135deg, #fb7185, #e11d48);
+        box-shadow: 0 0 22px rgba(244, 63, 94, 0.55);
+      }
+      .tka-duel-ring.gold {
+        background: linear-gradient(135deg, #fef08a, #f59e0b);
+        box-shadow: 0 0 26px rgba(251, 191, 36, 0.65);
+      }
+      .tka-duel-inner {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        background: #17133b;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 900;
+        color: #ffffff;
+      }
+      .tka-duel-inner img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .tka-winner-crown {
+        position: absolute;
+        top: -19px;
+        left: 50%;
+        transform: translateX(-50%);
+        filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5));
+        z-index: 5;
+      }
+
+      /* LIGHTNING VS CREST */
+      .tka-vs-bolt {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 22px;
+        font-weight: 900;
+        font-style: italic;
+        letter-spacing: -0.04em;
+        background: linear-gradient(180deg, #fef08a 0%, #fbbf24 55%, #ea580c 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 2px 10px rgba(251, 191, 36, 0.65));
+        user-select: none;
+        flex-shrink: 0;
+      }
+
+      /* YOUR BATTLES ACTIVE CARD (Matches Screenshot 1 Gradient Card) */
+      .tka-active-match-card {
+        position: relative;
+        width: 100%;
+        padding: 14px 16px;
+        border-radius: 22px;
+        background: linear-gradient(115deg, rgba(30, 58, 138, 0.72) 0%, rgba(88, 28, 135, 0.75) 52%, rgba(159, 18, 57, 0.68) 100%);
+        border: 1px solid rgba(196, 181, 253, 0.28);
+        box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        cursor: pointer;
+        text-align: left;
+        transition: transform 0.16s ease;
+      }
+      .tka-active-match-card:active { transform: scale(0.985); }
+
+      /* CREATE BATTLE MODE CARDS (Matches Screenshot 2) */
+      .tka-mode-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .tka-mode-card {
+        text-align: center;
+        padding: 16px 12px;
+        border-radius: 20px;
+        background: rgba(29, 23, 68, 0.78);
+        border: 2px solid rgba(139, 92, 246, 0.28);
+        color: #ffffff;
+        cursor: pointer;
+        transition: all 0.18s ease;
+      }
+      .tka-mode-card.active {
+        background: radial-gradient(120% 100% at 50% 0%, rgba(251, 191, 36, 0.18) 0%, rgba(35, 28, 82, 0.92) 75%);
+        border-color: #fbbf24;
+        box-shadow: 0 0 24px -4px rgba(251, 191, 36, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      }
+
+      /* CREATE BATTLE SETTINGS ROWS (Matches Screenshot 2: Stake Points - 100 +, Focus Goal, Deadline) */
+      .tka-setting-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .tka-setting-row:last-child { border-bottom: none; }
+
+      .tka-stepper {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        padding: 5px 8px;
+        border-radius: 999px;
+        background: rgba(13, 10, 38, 0.85);
+        border: 1px solid rgba(167, 139, 250, 0.25);
+      }
+      .tka-stepper-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: none;
+        background: rgba(124, 58, 237, 0.42);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 800;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+      .tka-stepper-btn:active { transform: scale(0.9); }
+
+      .tka-pill-select {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 14px;
+        border-radius: 999px;
+        background: rgba(13, 10, 38, 0.85);
+        border: 1px solid rgba(167, 139, 250, 0.28);
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      /* WAITING ROOM DASHED CODE BOX & SILHOUETTE DUEL STAGE (Matches Screenshot 3) */
+      .tka-room-stage {
+        position: relative;
+        border-radius: 26px;
+        padding: 22px 16px 24px;
+        text-align: center;
+        overflow: hidden;
+        background:
+          radial-gradient(60% 45% at 15% 45%, rgba(56, 189, 248, 0.22) 0%, transparent 70%),
+          radial-gradient(60% 45% at 85% 45%, rgba(244, 63, 94, 0.22) 0%, transparent 70%),
+          linear-gradient(180deg, rgba(24, 19, 62, 0.94) 0%, rgba(13, 10, 38, 0.98) 100%);
+        border: 1px solid rgba(167, 139, 250, 0.25);
+        box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.85);
+      }
+      .tka-code-dashed-box {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 13px 24px;
+        margin: 14px auto;
+        border-radius: 18px;
+        background: rgba(14, 18, 48, 0.88);
+        border: 1.5px dashed rgba(56, 189, 248, 0.65);
+        box-shadow: 0 0 28px rgba(56, 189, 248, 0.22);
+        cursor: pointer;
+      }
+      .tka-neon-spinner {
+        width: 56px;
+        height: 56px;
+        margin: 18px auto 14px;
+        border-radius: 50%;
+        border: 3.5px solid rgba(139, 92, 246, 0.22);
+        border-top-color: #38bdf8;
+        border-right-color: #a855f7;
+        box-shadow: 0 0 22px rgba(56, 189, 248, 0.4);
+        animation: tkaSpin 1.1s linear infinite;
+      }
+      @keyframes tkaSpin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+
+      /* ACTIVE FOCUS BATTLE HUD (Matches Screenshot 4: Emerald Glow Ring + Stay Focused Pill) */
+      #battleTimerScreen.tka-upgraded {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw;
+        width: 100dvw;
+        height: 100dvh;
+        z-index: 9990 !important;
+        background:
+          radial-gradient(60% 42% at 15% 24%, rgba(56, 189, 248, 0.18) 0%, transparent 70%),
+          radial-gradient(60% 42% at 85% 24%, rgba(244, 63, 94, 0.18) 0%, transparent 70%),
+          radial-gradient(65% 45% at 50% 62%, rgba(52, 211, 153, 0.12) 0%, transparent 72%),
+          linear-gradient(180deg, #16113a 0%, #0d0a29 58%, #08061a 100%) !important;
+        color: #ffffff;
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        display: none;
+        flex-direction: column;
+        overflow-y: auto;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+      }
+      #battleTimerScreen.tka-upgraded.active {
+        display: flex !important;
+      }
+      .tka-timer-shell {
+        width: 100%;
+        max-width: 30rem;
+        margin: 0 auto;
+        padding: max(12px, env(safe-area-inset-top, 12px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .tka-emerald-ring-wrap {
+        position: relative;
+        width: clamp(228px, 60vw, 266px);
+        height: clamp(228px, 60vw, 266px);
+        margin: 4px auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .tka-emerald-ring-wrap.engaged {
+        filter: drop-shadow(0 0 26px rgba(52, 211, 153, 0.45));
+      }
+      .tka-ring-center-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        border: none;
+        background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+        color: #ffffff;
+        font-size: 15px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 6px 18px rgba(37, 99, 235, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        cursor: pointer;
+        margin-top: 10px;
+        transition: transform 0.14s ease;
+      }
+      .tka-ring-center-btn:active { transform: scale(0.92); }
+      .tka-ring-center-btn.paused {
+        background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%);
+        color: #1c1305;
+        box-shadow: 0 6px 18px rgba(245, 158, 11, 0.55);
+      }
+      .tka-stay-focused-pill {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 11px 18px;
+        border-radius: 16px;
+        background: rgba(24, 19, 62, 0.85);
+        border: 1px solid rgba(167, 139, 250, 0.24);
+        font-size: 13px;
+        font-weight: 700;
+        color: #f8fafc;
+      }
+
+      /* HISTORY FILTER PILLS (Matches Screenshot 6: All / Wins / Losses) */
+      .tka-filter-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .tka-filter-pill {
+        padding: 9px 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(167, 139, 250, 0.22);
+        background: rgba(29, 23, 68, 0.78);
+        color: #cbd5e1;
+        font-size: 12.5px;
+        font-weight: 800;
+        cursor: pointer;
+        transition: all 0.16s ease;
+      }
+      .tka-filter-pill.active {
+        background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%);
+        border-color: #fbbf24;
+        color: #1c1305;
+        box-shadow: 0 6px 16px -4px rgba(245, 158, 11, 0.5);
+      }
+
+      /* INPUTS & DROPDOWNS */
+      .tka-input {
+        width: 100%;
+        padding: 11px 14px;
+        border-radius: 14px;
+        background: rgba(13, 10, 38, 0.88);
+        border: 1px solid rgba(167, 139, 250, 0.25);
+        color: #ffffff;
+        font-size: 13.5px;
+        font-weight: 600;
+        outline: none;
+      }
+      .tka-input:focus {
+        border-color: #fbbf24;
+        box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.2);
+      }
+      .tka-label {
+        display: block;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #c4b5fd;
+        margin-bottom: 6px;
+      }
+
       .tka-dd { position: relative; width: 100%; }
       .tka-dd-trigger {
         width: 100%;
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 11px 13px;
-        border-radius: 15px;
-        background: var(--tka-input-bg);
-        border: 1px solid var(--tka-border);
-        color: #f8fafc;
+        padding: 10px 13px;
+        border-radius: 14px;
+        background: rgba(13, 10, 38, 0.88);
+        border: 1px solid rgba(167, 139, 250, 0.25);
+        color: #ffffff;
         font-size: 13px;
-        font-weight: 600;
+        font-weight: 700;
         text-align: left;
         cursor: pointer;
-        transition: border-color 0.16s ease, box-shadow 0.16s ease;
       }
-      .tka-dd-trigger:hover,
-      .tka-dd-trigger.open {
-        border-color: var(--tka-accent);
-        box-shadow: 0 0 0 3px var(--tka-glow);
-      }
-      .tka-dd-icon { color: var(--tka-accent); font-size: 12px; flex-shrink: 0; }
+      .tka-dd-icon { color: #fbbf24; font-size: 12px; flex-shrink: 0; }
       .tka-dd-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .tka-dd-pill {
         font-size: 10px;
-        font-weight: 700;
-        color: #cbd5e1;
-        background: rgba(255, 255, 255, 0.07);
+        font-weight: 800;
+        color: #e9d5ff;
+        background: rgba(124, 58, 237, 0.35);
         padding: 2px 8px;
         border-radius: 999px;
-        flex-shrink: 0;
       }
-      .tka-dd-chev { color: #64748b; font-size: 11px; transition: transform 0.18s ease; flex-shrink: 0; }
-      .tka-dd-trigger.open .tka-dd-chev { transform: rotate(180deg); }
       .tka-dd-menu {
         position: absolute;
         left: 0;
         right: 0;
         top: calc(100% + 6px);
         z-index: 60;
-        max-height: 220px;
+        max-height: 210px;
         overflow-y: auto;
         padding: 6px;
-        border-radius: 18px;
-        background: rgba(11, 16, 30, 0.96);
-        backdrop-filter: blur(20px);
-        border: 1px solid var(--tka-border-strong);
-        box-shadow: 0 22px 44px rgba(0, 0, 0, 0.78);
+        border-radius: 16px;
+        background: #141038;
+        border: 1px solid rgba(167, 139, 250, 0.35);
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.85);
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -1664,335 +1815,49 @@
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        padding: 9px 11px;
-        border-radius: 12px;
-        border: 1px solid transparent;
+        padding: 8px 10px;
+        border-radius: 11px;
+        border: none;
         background: transparent;
-        color: #f1f5f9;
+        color: #ffffff;
         text-align: left;
         cursor: pointer;
       }
-      .tka-dd-item:hover { background: rgba(255, 255, 255, 0.06); }
-      .tka-dd-item.selected {
-        background: color-mix(in srgb, var(--tka-accent) 18%, transparent);
-        border-color: color-mix(in srgb, var(--tka-accent) 45%, transparent);
-      }
-      .tka-dd-item-title { font-size: 12.5px; font-weight: 700; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .tka-dd-item-sub { font-size: 10.5px; color: #94a3b8; margin-top: 2px; }
+      .tka-dd-item.selected { background: rgba(251, 191, 36, 0.16); }
+      .tka-dd-item-title { font-size: 12.5px; font-weight: 700; }
+      .tka-dd-item-sub { font-size: 10.5px; color: #a5b4fc; }
       .tka-dd-radio {
-        width: 20px;
-        height: 20px;
+        width: 18px;
+        height: 18px;
         border-radius: 50%;
-        border: 1.5px solid rgba(255, 255, 255, 0.2);
+        border: 1.5px solid rgba(255, 255, 255, 0.25);
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 10px;
-        color: #ffffff;
-        flex-shrink: 0;
+        font-size: 9px;
       }
       .tka-dd-item.selected .tka-dd-radio {
-        background: var(--tka-accent);
-        border-color: var(--tka-accent);
+        background: #fbbf24;
+        border-color: #fbbf24;
+        color: #1c1305;
       }
 
       .tka-mini-opt {
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 10px 12px;
-        border-radius: 14px;
-        background: var(--tka-input-bg);
-        border: 1px solid var(--tka-border);
+        padding: 9px 11px;
+        border-radius: 13px;
+        background: rgba(13, 10, 38, 0.85);
+        border: 1px solid rgba(167, 139, 250, 0.2);
         cursor: pointer;
         font-size: 12px;
-        color: #e2e8f0;
-        transition: all 0.15s ease;
+        color: #f8fafc;
       }
       .tka-mini-opt.checked {
-        background: color-mix(in srgb, var(--tka-accent) 15%, rgba(2, 6, 23, 0.7));
-        border-color: color-mix(in srgb, var(--tka-accent) 48%, transparent);
+        background: rgba(52, 211, 153, 0.14);
+        border-color: rgba(52, 211, 153, 0.45);
       }
-
-      /* LOADING */
-      .tka-boot-wrap { padding: 36px 20px; text-align: center; }
-      .tka-boot-orb {
-        position: relative;
-        width: 68px;
-        height: 68px;
-        margin: 0 auto 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .tka-boot-ring-outer {
-        position: absolute;
-        inset: 0;
-        border-radius: 50%;
-        border: 2.5px solid rgba(255, 255, 255, 0.08);
-        border-top-color: var(--tka-accent);
-        border-right-color: #22d3ee;
-        animation: tkaSpin 1s linear infinite;
-      }
-      @keyframes tkaSpin {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
-      }
-
-      /* TYPOGRAPHY */
-      .tka-section-label {
-        font-size: 10.5px;
-        font-weight: 800;
-        letter-spacing: 0.09em;
-        text-transform: uppercase;
-        color: #94a3b8;
-      }
-      .tka-title {
-        font-size: 20px;
-        font-weight: 800;
-        letter-spacing: -0.025em;
-        color: #ffffff;
-        margin: 0;
-        line-height: 1.2;
-      }
-      .tka-label {
-        display: block;
-        font-size: 10.5px;
-        font-weight: 800;
-        letter-spacing: 0.07em;
-        text-transform: uppercase;
-        color: #94a3b8;
-        margin-bottom: 7px;
-      }
-
-      /* MODE SELECTOR CARDS */
-      .tka-mode-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-        margin-bottom: 16px;
-      }
-      .tka-mode-card {
-        position: relative;
-        text-align: left;
-        padding: 14px;
-        border-radius: 20px;
-        background: var(--tka-sub-bg);
-        border: 1.5px solid var(--tka-border);
-        color: #f8fafc;
-        cursor: pointer;
-        transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-      .tka-mode-card:hover { border-color: rgba(255, 255, 255, 0.2); }
-      .tka-mode-card.active {
-        background:
-          radial-gradient(120% 120% at 100% 0%, var(--tka-glow) 0%, transparent 72%),
-          rgba(255, 255, 255, 0.06);
-        border-color: var(--tka-accent);
-        box-shadow: 0 14px 28px -14px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.15);
-      }
-
-      .tka-status-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 10px 14px;
-        margin-bottom: 12px;
-        border-radius: 16px;
-        background: color-mix(in srgb, var(--tka-accent) 16%, rgba(13, 18, 32, 0.92));
-        border: 1px solid color-mix(in srgb, var(--tka-accent) 40%, transparent);
-        color: #e2e8f0;
-        font-size: 12px;
-        font-weight: 600;
-      }
-      .tka-status-close {
-        background: transparent;
-        border: none;
-        color: #94a3b8;
-        cursor: pointer;
-        padding: 2px 6px;
-        font-size: 13px;
-      }
-
-      /* BUTTONS */
-      .tka-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        min-height: 44px;
-        padding: 11px 16px;
-        border-radius: 15px;
-        border: none;
-        font-size: 12.5px;
-        font-weight: 700;
-        letter-spacing: 0.01em;
-        cursor: pointer;
-        transition: transform 0.14s ease, filter 0.18s ease, opacity 0.18s ease;
-      }
-      .tka-btn:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-        transform: none !important;
-      }
-      .tka-btn:hover:not(:disabled) { filter: brightness(1.08); }
-      .tka-btn:active:not(:disabled) { transform: scale(0.96); }
-
-      .tka-btn-primary {
-        background-image: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 52%, #22d3ee));
-        color: #ffffff;
-        box-shadow: 0 12px 26px -10px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-      }
-      .tka-btn-warm {
-        background-image: linear-gradient(135deg, #f59e0b, #ef4444);
-        color: #ffffff;
-        box-shadow: 0 12px 26px -10px rgba(245, 158, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-      }
-      .tka-btn-emerald {
-        background-image: linear-gradient(135deg, #10b981, #06b6d4);
-        color: #ffffff;
-        box-shadow: 0 12px 26px -10px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-      }
-      .tka-btn-coral {
-        background-image: linear-gradient(135deg, #f43f5e, #e11d48);
-        color: #ffffff;
-        box-shadow: 0 12px 24px -10px rgba(244, 63, 94, 0.45);
-      }
-      .tka-btn-outline-coral {
-        background: rgba(244, 63, 94, 0.1);
-        border: 1px solid rgba(244, 63, 94, 0.35);
-        color: #fda4af;
-      }
-      .tka-btn-ghost {
-        background: rgba(255, 255, 255, 0.05);
-        border: 1px solid var(--tka-border);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-        color: #e2e8f0;
-      }
-      .tka-btn-ghost:hover:not(:disabled) {
-        background: rgba(255, 255, 255, 0.09);
-      }
-
-      /* INPUTS */
-      .tka-input {
-        width: 100%;
-        padding: 11px 14px;
-        border-radius: 15px;
-        background: var(--tka-input-bg);
-        border: 1px solid var(--tka-border);
-        color: #ffffff;
-        font-size: 13.5px;
-        font-weight: 600;
-        outline: none;
-        transition: border-color 0.16s ease, box-shadow 0.16s ease;
-      }
-      .tka-input:focus {
-        border-color: var(--tka-accent);
-        box-shadow: 0 0 0 3px var(--tka-glow);
-      }
-      .tka-input::placeholder { color: #64748b; }
-
-      .tka-grid-2 {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-      }
-      @media (max-width: 520px) {
-        .tka-grid-2 { grid-template-columns: 1fr; }
-      }
-
-      .tka-stake-grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 8px;
-      }
-      .tka-stake-pill {
-        padding: 8px;
-        border-radius: 12px;
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px solid var(--tka-border);
-        color: #cbd5e1;
-        font-size: 12px;
-        font-weight: 700;
-        cursor: pointer;
-        transition: all 0.15s ease;
-        white-space: nowrap;
-      }
-      .tka-stake-pill.active {
-        background: color-mix(in srgb, var(--tka-accent) 24%, transparent);
-        border-color: var(--tka-accent);
-        color: #ffffff;
-        box-shadow: 0 6px 16px -6px var(--tka-glow);
-      }
-
-      .tka-field-row {
-        display: flex;
-        align-items: stretch;
-        gap: 8px;
-      }
-      .tka-unit-toggle {
-        display: inline-flex;
-        padding: 3px;
-        border-radius: 14px;
-        background: var(--tka-input-bg);
-        border: 1px solid var(--tka-border);
-        flex-shrink: 0;
-      }
-      .tka-unit-btn {
-        border: none;
-        border-radius: 11px;
-        padding: 0 11px;
-        min-height: 36px;
-        background: transparent;
-        color: #94a3b8;
-        font-size: 11px;
-        font-weight: 700;
-        cursor: pointer;
-      }
-      .tka-unit-btn.active {
-        background: var(--tka-accent);
-        color: #ffffff;
-      }
-
-      /* AVATARS & GAMER AVATAR GRID */
-      .tka-avatar {
-        width: 42px;
-        height: 42px;
-        border-radius: 15px;
-        background: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 50%, #22d3ee));
-        box-shadow: 0 8px 20px -6px var(--tka-accent), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 14px;
-        font-weight: 800;
-        color: #ffffff;
-        flex-shrink: 0;
-        user-select: none;
-        overflow: hidden;
-        position: relative;
-        transition: box-shadow 0.25s ease, transform 0.25s ease;
-      }
-      .tka-avatar.live-glow {
-        box-shadow: 0 0 0 2px var(--tka-accent), 0 0 20px var(--tka-glow);
-      }
-      .tka-avatar img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-      }
-      .tka-avatar.rival {
-        background: linear-gradient(135deg, #f59e0b, #ef4444);
-        box-shadow: 0 8px 20px -6px rgba(239, 68, 68, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-      }
-      .tka-avatar.amber {
-        background: linear-gradient(135deg, #f59e0b, #d97706);
-        box-shadow: 0 8px 20px -6px rgba(245, 158, 11, 0.4);
-      }
-      .tka-avatar.sm { width: 38px; height: 38px; border-radius: 13px; font-size: 12px; }
-      .tka-avatar.lg { width: 54px; height: 54px; border-radius: 18px; font-size: 16px; }
 
       .tka-gamer-grid {
         display: grid;
@@ -2006,282 +1871,84 @@
         gap: 5px;
         padding: 7px 4px;
         border-radius: 14px;
-        background: rgba(255, 255, 255, 0.04);
-        border: 1.5px solid var(--tka-border);
-        color: #cbd5e1;
+        background: rgba(13, 10, 38, 0.82);
+        border: 1.5px solid rgba(167, 139, 250, 0.22);
+        color: #e2e8f0;
         cursor: pointer;
-        transition: all 0.15s ease;
-      }
-      .tka-gamer-opt:hover {
-        border-color: rgba(255, 255, 255, 0.22);
-        transform: translateY(-1px);
       }
       .tka-gamer-opt.selected {
-        border-color: var(--tka-accent);
-        background: color-mix(in srgb, var(--tka-accent) 20%, rgba(2, 6, 23, 0.78));
+        border-color: #fbbf24;
+        background: rgba(251, 191, 36, 0.16);
         color: #ffffff;
-        box-shadow: 0 6px 18px -6px var(--tka-glow);
       }
       .tka-gamer-badge {
         width: 40px;
         height: 40px;
-        border-radius: 12px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        overflow: hidden;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-      }
-      .tka-gamer-badge img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-      }
-
-      .tka-outcome-badge {
-        width: 28px;
-        height: 28px;
-        border-radius: 9px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-      }
-      .tka-outcome-win { background: rgba(251, 191, 36, 0.14); border: 1px solid rgba(251, 191, 36, 0.28); }
-      .tka-outcome-loss { background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.28); }
-      .tka-outcome-exp { background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.22); }
-
-      /* RADAR */
-      .tka-radar-wrap {
-        position: relative;
-        width: 170px;
-        height: 170px;
-        margin: 16px auto;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .tka-radar-dish {
-        position: relative;
-        width: 100%;
-        height: 100%;
         border-radius: 50%;
-        border: 1px solid color-mix(in srgb, var(--tka-accent) 45%, transparent);
-        background: radial-gradient(circle, color-mix(in srgb, var(--tka-accent) 22%, #090d17) 0%, #070b14 75%);
-        box-shadow: inset 0 0 28px var(--tka-glow), 0 0 30px var(--tka-glow);
         overflow: hidden;
       }
-      .tka-radar-ring {
-        position: absolute;
-        border-radius: 50%;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-      }
-      .tka-radar-sweep {
-        position: absolute;
-        inset: 0;
-        border-radius: 50%;
-        background: conic-gradient(from 0deg, var(--tka-accent) 0deg, var(--tka-glow) 45deg, transparent 85deg, transparent 360deg);
-        opacity: 0.55;
-        animation: tkaSweep 3s linear infinite;
-      }
-      .tka-radar-blip {
-        position: absolute;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        animation: tkaBlip 2s ease-in-out infinite;
-      }
-      @keyframes tkaSweep {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
-      }
-      @keyframes tkaBlip {
-        0%, 100% { transform: scale(1); opacity: 0.95; }
-        50% { transform: scale(1.45); opacity: 0.35; }
-      }
+      .tka-gamer-badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-      /* PROGRESS BAR */
-      .tka-prog-track {
-        height: 8px;
-        border-radius: 999px;
-        background: rgba(2, 6, 23, 0.78);
-        border: 1px solid rgba(255, 255, 255, 0.07);
-        padding: 1px;
-        overflow: hidden;
-      }
-      .tka-prog-fill {
-        height: 100%;
-        border-radius: 999px;
-        background-image: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 55%, #22d3ee));
-        box-shadow: 0 0 12px var(--tka-glow);
-        transition: width 0.4s ease;
-      }
-
-      /* HEADERLESS ACTIVE FOCUS BATTLE SCREEN */
-      #battleTimerScreen.tka-upgraded {
-        position: fixed !important;
-        inset: 0 !important;
-        width: 100vw;
-        width: 100dvw;
-        min-height: 100vh;
-        min-height: 100dvh;
-        height: 100dvh;
-        z-index: 9990 !important;
-        background:
-          radial-gradient(65% 45% at 88% -8%, var(--tka-glow) 0%, transparent 72%),
-          radial-gradient(55% 40% at -10% 35%, rgba(34, 211, 238, 0.1) 0%, transparent 72%),
-          radial-gradient(50% 35% at 50% 105%, rgba(244, 63, 94, 0.08) 0%, transparent 70%),
-          var(--tka-base) !important;
-        color: #f8fafc;
-        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-        display: none;
-        flex-direction: column;
-        overflow-y: auto;
-        overflow-x: hidden;
-        -webkit-overflow-scrolling: touch;
-        overscroll-behavior: contain;
-      }
-      #battleTimerScreen.tka-upgraded.active {
-        display: flex !important;
-      }
-      .tka-timer-shell {
-        width: 100%;
-        max-width: 34rem;
-        margin: 0 auto;
-        padding: max(12px, env(safe-area-inset-top, 12px)) 14px calc(18px + env(safe-area-inset-bottom, 0px));
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-      }
-      .tka-timer-shell > .tka-card {
-        width: 100%;
-        flex: 1;
-        padding: 16px 15px;
-        border-radius: 28px;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        border-color: color-mix(in srgb, var(--tka-accent) 34%, rgba(255, 255, 255, 0.12));
-      }
-
-      /* COMPACT FLOATING HUD CONTROL STRIP (REPLACES TOPBAR HEADER) */
-      .tka-hud-strip {
+      .tka-status-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        margin-bottom: 10px;
+        gap: 10px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        border-radius: 14px;
+        background: rgba(124, 58, 237, 0.28);
+        border: 1px solid rgba(196, 181, 253, 0.4);
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 600;
       }
-      .tka-hud-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 6px 12px;
-        border-radius: 999px;
-        background: rgba(2, 6, 23, 0.76);
-        border: 1px solid rgba(255, 255, 255, 0.11);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-        font-size: 10.5px;
-        font-weight: 800;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
+      .tka-status-close {
+        background: transparent;
+        border: none;
         color: #e2e8f0;
+        cursor: pointer;
       }
 
-      .tka-ring-box {
-        position: relative;
-        width: clamp(206px, 54vw, 248px);
-        height: clamp(206px, 54vw, 248px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .tka-timer-controls {
-        display: grid;
-        grid-template-columns: 1fr auto auto;
-        gap: 8px;
-        align-items: stretch;
-        margin-bottom: 10px;
-      }
-      .tka-timer-hud {
-        padding: 10px 12px;
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 6px;
-        align-items: center;
-      }
-
-      .tka-opp-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        padding: 2px 8px;
-        border-radius: 999px;
-        font-size: 9.5px;
-        font-weight: 800;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-      }
-      .tka-opp-pill.waiting {
-        background: rgba(251, 191, 36, 0.14);
-        border: 1px solid rgba(251, 191, 36, 0.3);
-        color: #fbbf24;
-      }
-      .tka-opp-pill.in_progress {
-        background: color-mix(in srgb, var(--tka-accent) 22%, transparent);
-        border: 1px solid color-mix(in srgb, var(--tka-accent) 45%, transparent);
-        color: #a5f3fc;
-      }
-      .tka-opp-pill.completed {
-        background: rgba(52, 211, 153, 0.16);
-        border: 1px solid rgba(52, 211, 153, 0.35);
-        color: #6ee7b7;
-      }
-
-      /* MODALS — HIGH Z-INDEX SO THEY ALWAYS APPEAR ABOVE ARENA & TIMER */
+      /* MODALS */
       .tka-modal-backdrop,
       #battleResultModal.tka-upgraded {
         position: fixed !important;
         inset: 0 !important;
         z-index: 10010 !important;
-        background: rgba(2, 4, 10, 0.84) !important;
+        background:
+          radial-gradient(60% 45% at 50% 25%, rgba(124, 58, 237, 0.45) 0%, transparent 72%),
+          rgba(9, 7, 30, 0.92) !important;
         backdrop-filter: blur(16px);
         -webkit-backdrop-filter: blur(16px);
         display: none;
         align-items: center;
         justify-content: center;
-        padding: max(14px, env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom, 0px));
+        padding: 16px;
         overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
       }
-      #taskoraNameEditModal,
-      #chPointsModal {
-        z-index: 10025 !important;
-      }
+      #taskoraNameEditModal, #chPointsModal { z-index: 10025 !important; }
       #tkaConfirmCancelModal {
         position: fixed !important;
         inset: 0 !important;
         z-index: 10035 !important;
-        background: rgba(2, 4, 10, 0.85) !important;
-        backdrop-filter: blur(16px);
+        background: rgba(9, 7, 30, 0.88) !important;
+        backdrop-filter: blur(14px);
         display: none !important;
         align-items: center;
         justify-content: center;
-        padding: max(14px, env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom, 0px));
-        overflow-y: auto;
+        padding: 16px;
       }
       #tkaErrorPopupModal {
         position: fixed !important;
         inset: 0 !important;
         z-index: 10045 !important;
-        background: rgba(2, 4, 10, 0.86) !important;
-        backdrop-filter: blur(16px);
+        background: rgba(9, 7, 30, 0.9) !important;
+        backdrop-filter: blur(14px);
         display: none !important;
         align-items: center;
         justify-content: center;
-        padding: max(14px, env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom, 0px));
-        overflow-y: auto;
+        padding: 16px;
       }
       #tkaConfirmCancelModal.active,
       #tkaErrorPopupModal.active,
@@ -2311,35 +1978,21 @@
         padding: 10px 16px;
         border-radius: 9999px;
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 700;
         text-align: center;
-        color: #f8fafc;
-        background: rgba(15, 23, 42, 0.94);
-        backdrop-filter: blur(16px);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: 0 16px 32px -12px rgba(0, 0, 0, 0.78);
+        color: #ffffff;
+        background: rgba(22, 17, 58, 0.96);
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        box-shadow: 0 14px 28px rgba(0, 0, 0, 0.7);
         transition: opacity 0.25s ease;
         display: flex;
         align-items: center;
         justify-content: center;
       }
-      .tka-toast.ok { border-color: rgba(52, 211, 153, 0.45); color: #a7f3d0; }
-      .tka-toast.err { border-color: rgba(244, 63, 94, 0.45); color: #fecdd3; }
+      .tka-toast.ok { border-color: #34d399; color: #a7f3d0; }
+      .tka-toast.err { border-color: #fb7185; color: #fecdd3; }
     `;
     document.head.appendChild(style);
-
-    try {
-      const themeObs = new MutationObserver(() => syncTaskoraThemeTokens());
-      themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
-      if (document.body) {
-        themeObs.observe(document.body, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
-      }
-      const bellEl = $("bellBadge");
-      if (bellEl) {
-        const bellObs = new MutationObserver(() => syncNotificationBadge());
-        bellObs.observe(bellEl, { attributes: true, childList: true, characterData: true });
-      }
-    } catch (_) {}
 
     document.addEventListener("click", (ev) => {
       if (!openCustomDropdown) return;
@@ -2363,35 +2016,126 @@
   }
 
   /* ==========================================================================
-     FREE GAMER AVATAR ENGINE & INLINE SVG TROPHIES
+     CUSTOM ARCADE SVG GRAPHICS (Crown + Crossed Swords, Ribbon Banner, Silhouette)
+     ========================================================================== */
+
+  function heroCrownSwordsSVG() {
+    return `
+      <svg viewBox="0 0 160 118" width="128" height="94" style="display:block;margin:0 auto;position:relative;z-index:1;filter:drop-shadow(0 8px 22px rgba(251,191,36,0.45));" aria-hidden="true">
+        <defs>
+          <linearGradient id="tkaHeroGold" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#fef08a" />
+            <stop offset="55%" stop-color="#fbbf24" />
+            <stop offset="100%" stop-color="#d97706" />
+          </linearGradient>
+          <linearGradient id="tkaSteel" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff" />
+            <stop offset="55%" stop-color="#cbd5e1" />
+            <stop offset="100%" stop-color="#64748b" />
+          </linearGradient>
+        </defs>
+        <!-- Left Sword -->
+        <g transform="rotate(-42 80 68)">
+          <path d="M74 14 L80 4 L86 14 L86 84 H74 Z" fill="url(#tkaSteel)" />
+          <rect x="62" y="82" width="36" height="8" rx="4" fill="url(#tkaHeroGold)" />
+          <rect x="75" y="90" width="10" height="18" rx="3" fill="#92400e" />
+          <circle cx="80" cy="111" r="6" fill="url(#tkaHeroGold)" />
+        </g>
+        <!-- Right Sword -->
+        <g transform="rotate(42 80 68)">
+          <path d="M74 14 L80 4 L86 14 L86 84 H74 Z" fill="url(#tkaSteel)" />
+          <rect x="62" y="82" width="36" height="8" rx="4" fill="url(#tkaHeroGold)" />
+          <rect x="75" y="90" width="10" height="18" rx="3" fill="#92400e" />
+          <circle cx="80" cy="111" r="6" fill="url(#tkaHeroGold)" />
+        </g>
+        <!-- Golden Crown Centerpiece -->
+        <path d="M46 66 L52 34 L68 50 L80 28 L92 50 L108 34 L114 66 Z" fill="url(#tkaHeroGold)" stroke="#78350f" stroke-width="2.5" stroke-linejoin="round" />
+        <rect x="46" y="64" width="68" height="10" rx="4" fill="url(#tkaHeroGold)" stroke="#78350f" stroke-width="2" />
+        <circle cx="52" cy="31" r="4" fill="#fef08a" />
+        <circle cx="80" cy="24" r="4.5" fill="#fef08a" />
+        <circle cx="108" cy="31" r="4" fill="#fef08a" />
+      </svg>
+    `;
+  }
+
+  function victoryTrophyRibbonSVG(headline = "You Won!", isWin = true) {
+    const ribbonColor = isWin ? "#fbbf24" : "#f43f5e";
+    const ribbonDark = isWin ? "#d97706" : "#be123c";
+    const textColor = isWin ? "#1c1305" : "#ffffff";
+    return `
+      <div style="position:relative;margin:0 auto 10px;max-width:290px;">
+        <svg viewBox="0 0 280 148" width="260" height="138" style="display:block;margin:0 auto;filter:drop-shadow(0 10px 26px rgba(251,191,36,0.45));" aria-hidden="true">
+          <defs>
+            <linearGradient id="vicCup" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#fef08a" />
+              <stop offset="50%" stop-color="#fbbf24" />
+              <stop offset="100%" stop-color="#b45309" />
+            </linearGradient>
+          </defs>
+          <!-- Confetti Sparkles -->
+          <circle cx="54" cy="32" r="4" fill="#38bdf8" />
+          <circle cx="226" cy="28" r="4.5" fill="#f43f5e" />
+          <circle cx="38" cy="64" r="3.5" fill="#34d399" />
+          <circle cx="242" cy="62" r="3.5" fill="#fbbf24" />
+          <polygon points="75,18 81,22 77,28 71,24" fill="#fbbf24" />
+          <polygon points="204,16 210,20 206,26 200,22" fill="#a855f7" />
+          <!-- Trophy -->
+          <path d="M108 30 C88 30, 88 60, 112 60" fill="none" stroke="url(#vicCup)" stroke-width="6.5" stroke-linecap="round" />
+          <path d="M172 30 C192 30, 192 60, 168 60" fill="none" stroke="url(#vicCup)" stroke-width="6.5" stroke-linecap="round" />
+          <path d="M106 20 H174 V48 C174 68, 158 78, 140 78 C122 78, 106 68, 106 48 Z" fill="url(#vicCup)" />
+          <rect x="133" y="77" width="14" height="16" rx="3" fill="url(#vicCup)" />
+          <rect x="116" y="91" width="48" height="8" rx="4" fill="url(#vicCup)" />
+          <!-- Ribbon Banner -->
+          <polygon points="24,104 54,104 54,136 24,136 36,120" fill="${ribbonDark}" />
+          <polygon points="256,104 226,104 226,136 256,136 244,120" fill="${ribbonDark}" />
+          <rect x="46" y="96" width="188" height="38" rx="12" fill="${ribbonColor}" stroke="#fef08a" stroke-width="1.5" />
+          <text x="140" y="121" text-anchor="middle" fill="${textColor}" font-family="Plus Jakarta Sans, sans-serif" font-size="20" font-weight="900">${esc(headline)}</text>
+        </svg>
+      </div>
+    `;
+  }
+
+  function miniCrownBadgeSVG() {
+    return `
+      <svg viewBox="0 0 44 30" width="34" height="24" aria-hidden="true">
+        <path d="M4 24 L8 8 L16 16 L22 4 L28 16 L36 8 L40 24 Z" fill="#fbbf24" stroke="#78350f" stroke-width="2" stroke-linejoin="round" />
+        <rect x="4" y="23" width="36" height="5" rx="2.5" fill="#f59e0b" />
+      </svg>
+    `;
+  }
+
+  function crossedSwordsBadgeSVG(size = 18) {
+    return `
+      <svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">
+        <path fill="#e2e8f0" d="M20.5 3.5L14 10l1.5 1.5L22 5V3.5h-1.5zM3.5 3.5H2V5l11.5 11.5-2 2 1.5 1.5 2-2 2.5 2.5 1.5-1.5-2.5-2.5 2-2-1.5-1.5-2 2L3.5 3.5zm5 12.5L6 18.5 4.5 17 7 14.5 8.5 16z"/>
+      </svg>
+    `;
+  }
+
+  /* ==========================================================================
+     AVATAR HELPERS (CYAN VS CRIMSON CIRCULAR DUEL FRAMES)
      ========================================================================== */
 
   function generateDynamicGamerBatch(batchIdx) {
-    const themes = [
-      { style: "bottts-neutral", bg: "4f46e5,22d3ee", grad: "linear-gradient(135deg, #4f46e5, #22d3ee)", tag: "Cyber" },
-      { style: "adventurer-neutral", bg: "7c3aed,ec4899", grad: "linear-gradient(135deg, #7c3aed, #ec4899)", tag: "Valkyrie" },
-      { style: "pixel-art-neutral", bg: "059669,10b981", grad: "linear-gradient(135deg, #059669, #10b981)", tag: "8-Bit" },
-      { style: "lorelei-neutral", bg: "2563eb,38bdf8", grad: "linear-gradient(135deg, #2563eb, #38bdf8)", tag: "Shadow" },
-      { style: "bottts-neutral", bg: "e11d48,f59e0b", grad: "linear-gradient(135deg, #e11d48, #f59e0b)", tag: "Blaze" },
-      { style: "robohash_1", bg: "", grad: "linear-gradient(135deg, #1e1b4b, #0284c7)", tag: "Mech" },
-      { style: "robohash_3", bg: "", grad: "linear-gradient(135deg, #064e3b, #14b8a6)", tag: "Droid" },
-      { style: "fun-emoji", bg: "d97706,f59e0b", grad: "linear-gradient(135deg, #d97706, #f59e0b)", tag: "Boss" },
+    const styles = ["adventurer", "bottts-neutral", "pixel-art", "adventurer", "bottts-neutral", "fun-emoji", "adventurer", "lorelei"];
+    const bgs = [
+      { bg: "2563eb,38bdf8", grad: "linear-gradient(135deg, #2563eb, #38bdf8)" },
+      { bg: "dc2626,f43f5e", grad: "linear-gradient(135deg, #dc2626, #f43f5e)" },
+      { bg: "7c3aed,a855f7", grad: "linear-gradient(135deg, #7c3aed, #a855f7)" },
+      { bg: "059669,10b981", grad: "linear-gradient(135deg, #059669, #10b981)" },
+      { bg: "d97706,fbbf24", grad: "linear-gradient(135deg, #d97706, #fbbf24)" },
+      { bg: "db2777,ec4899", grad: "linear-gradient(135deg, #db2777, #ec4899)" },
+      { bg: "0284c7,22d3ee", grad: "linear-gradient(135deg, #0284c7, #22d3ee)" },
+      { bg: "4f46e5,818cf8", grad: "linear-gradient(135deg, #4f46e5, #818cf8)" },
     ];
-    return themes.map((t, i) => {
-      const seed = `TaskoraFocus_${batchIdx}_${i}_${Math.floor(Math.random() * 900 + 100)}`;
-      let url = "";
-      if (t.style === "robohash_1") {
-        url = `https://robohash.org/${seed}.png?set=set1&size=160x160`;
-      } else if (t.style === "robohash_3") {
-        url = `https://robohash.org/${seed}.png?set=set3&size=160x160`;
-      } else {
-        url = `https://api.dicebear.com/9.x/${t.style}/svg?seed=${seed}&backgroundColor=${t.bg}&backgroundType=gradientLinear`;
-      }
+    return styles.map((st, i) => {
+      const seed = `TaskoraArcade_${batchIdx}_${i}_${Math.floor(Math.random() * 900 + 100)}`;
+      const url = `https://api.dicebear.com/9.x/${st}/svg?seed=${seed}&backgroundColor=${bgs[i].bg}&backgroundType=gradientLinear`;
       return {
         id: `dyn_${batchIdx}_${i}`,
-        label: `${t.tag}-${i + 1}`,
+        label: `Hero-${i + 1}`,
         url,
-        grad: t.grad,
+        grad: bgs[i].grad,
       };
     });
   }
@@ -2401,9 +2145,7 @@
     if (avatarShuffleBatch % 2 === 1) {
       gamerAvatarRoster = generateDynamicGamerBatch(avatarShuffleBatch);
     } else {
-      const offset = (avatarShuffleBatch * 2) % BASE_GAMER_AVATARS.length;
-      const rotated = [...BASE_GAMER_AVATARS.slice(offset), ...BASE_GAMER_AVATARS.slice(0, offset)];
-      gamerAvatarRoster = rotated.slice(0, 8);
+      gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
     }
     playTacticalSfx("click");
 
@@ -2424,7 +2166,7 @@
       renderEditGamerAvatarGrid();
       window.taskoraRefreshEditAvatarPreview();
     }
-    notifyToast("Loaded new free gamer avatars!", "success");
+    notifyToast("Loaded new gamer avatars!", "success");
   };
 
   function getGamerAvatarPreset(avatarId, explicitUrl = "") {
@@ -2438,141 +2180,41 @@
         id: avatarId || "custom_gamer",
         label: "Fighter",
         url: explicitUrl,
-        grad: "linear-gradient(135deg, var(--tka-accent), #22d3ee)",
+        grad: "linear-gradient(135deg, #2563eb, #38bdf8)",
       };
     }
     return null;
   }
 
-  function getFighterRank(winsCount = 0) {
-    const w = Number(winsCount) || 0;
-    if (w >= 25) return { title: "Grandmaster", icon: "fa-crown" };
-    if (w >= 12) return { title: "Diamond", icon: "fa-gem" };
-    if (w >= 5) return { title: "Vanguard", icon: "fa-shield-halved" };
-    if (w >= 1) return { title: "Striker", icon: "fa-bolt" };
-    return { title: "Rookie", icon: "fa-crosshairs" };
-  }
-
-  function avatarHTML(name, variant = "", size = "", avatarOpt = null) {
+  function duelAvatarHTML(name, ringColor = "cyan", sizePx = 56, avatarOpt = null, showCrown = false) {
     const initials = (String(name || "P").trim().slice(0, 2) || "P").toUpperCase();
     const photoUrl = avatarOpt?.photoUrl || "";
     const gamerPreset = getGamerAvatarPreset(avatarOpt?.avatarId, avatarOpt?.avatarUrl);
+    const imgSrc = photoUrl || gamerPreset?.url || "";
 
-    if (photoUrl) {
-      return `<div class="tka-avatar ${variant} ${size}"><img src="${esc(photoUrl)}" alt="${esc(name || "Avatar")}" loading="lazy" onerror="this.style.display='none';this.parentNode.textContent='${escJsAttr(initials)}'" /></div>`;
-    }
-    if (gamerPreset) {
-      return `<div class="tka-avatar ${size}" style="background:${gamerPreset.grad};"><img src="${esc(gamerPreset.url)}" alt="${esc(gamerPreset.label)}" loading="lazy" onerror="this.style.display='none';this.parentNode.textContent='${escJsAttr(initials)}'" /></div>`;
-    }
-    return `<div class="tka-avatar ${variant} ${size}">${esc(initials)}</div>`;
+    return `
+      <div class="tka-duel-ring ${ringColor}" style="width:${sizePx}px;height:${sizePx}px;">
+        ${showCrown ? `<div class="tka-winner-crown">${miniCrownBadgeSVG()}</div>` : ""}
+        <div class="tka-duel-inner" style="font-size:${Math.round(sizePx * 0.3)}px;">
+          ${
+            imgSrc
+              ? `<img src="${esc(imgSrc)}" alt="${esc(name || "Player")}" loading="lazy" onerror="this.style.display='none';this.parentNode.textContent='${escJsAttr(initials)}'" />`
+              : esc(initials)
+          }
+        </div>
+      </div>
+    `;
   }
 
-  function renderAvatarInnerContent(name, avatarOpt = null) {
-    const initials = (String(name || "P").trim().slice(0, 2) || "P").toUpperCase();
-    const photoUrl = avatarOpt?.photoUrl || "";
-    const gamerPreset = getGamerAvatarPreset(avatarOpt?.avatarId, avatarOpt?.avatarUrl);
-    if (photoUrl) {
-      return `<img src="${esc(photoUrl)}" alt="${esc(name || "Avatar")}" onerror="this.remove()" />`;
-    }
-    if (gamerPreset) {
-      return `<img src="${esc(gamerPreset.url)}" alt="${esc(gamerPreset.label)}" onerror="this.remove()" />`;
-    }
-    return esc(initials);
-  }
-
-  function applyAvatarToElement(el, name, avatarOpt = null, fallbackBg = "") {
+  function applyDuelAvatarToElement(el, name, avatarOpt = null) {
     if (!el) return;
+    const initials = (String(name || "P").trim().slice(0, 2) || "P").toUpperCase();
+    const photoUrl = avatarOpt?.photoUrl || "";
     const gamerPreset = getGamerAvatarPreset(avatarOpt?.avatarId, avatarOpt?.avatarUrl);
-    if (gamerPreset && !avatarOpt?.photoUrl) {
-      el.style.background = gamerPreset.grad;
-    } else if (fallbackBg) {
-      el.style.background = fallbackBg;
-    } else {
-      el.style.background = "";
-    }
-    el.innerHTML = renderAvatarInnerContent(name, avatarOpt);
-  }
-
-  function trophySVG(size = 80) {
-    return `
-      <svg viewBox="0 0 120 120" width="${size}" height="${size}" style="display:block;margin:0 auto;filter:drop-shadow(0 0 22px rgba(251,191,36,0.45))" aria-hidden="true">
-        <defs>
-          <linearGradient id="tkaGoldCup" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#fef08a" />
-            <stop offset="50%" stop-color="#f59e0b" />
-            <stop offset="100%" stop-color="#b45309" />
-          </linearGradient>
-        </defs>
-        <path d="M32 28 C14 28, 14 58, 36 58" fill="none" stroke="url(#tkaGoldCup)" stroke-width="6.5" stroke-linecap="round" />
-        <path d="M88 28 C106 28, 106 58, 84 58" fill="none" stroke="url(#tkaGoldCup)" stroke-width="6.5" stroke-linecap="round" />
-        <path d="M30 20 H90 V46 C90 66, 75 76, 60 76 C45 76, 30 66, 30 46 Z" fill="url(#tkaGoldCup)" />
-        <path d="M40 26 H48 V46 C48 56, 52 62, 56 66 C45 64, 40 55, 40 46 Z" fill="#fef9c3" opacity="0.45" />
-        <rect x="54" y="75" width="12" height="16" rx="3" fill="url(#tkaGoldCup)" />
-        <rect x="38" y="90" width="44" height="8" rx="4" fill="url(#tkaGoldCup)" />
-        <rect x="32" y="98" width="56" height="10" rx="4" fill="#92400e" />
-      </svg>
-    `;
-  }
-
-  function crossedSwordsSVG(size = 80) {
-    return `
-      <svg viewBox="0 0 120 120" width="${size}" height="${size}" style="display:block;margin:0 auto;filter:drop-shadow(0 0 20px rgba(244,63,94,0.4))" aria-hidden="true">
-        <defs>
-          <linearGradient id="tkaBlade" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#f8fafc" />
-            <stop offset="65%" stop-color="#94a3b8" />
-            <stop offset="100%" stop-color="#475569" />
-          </linearGradient>
-        </defs>
-        <g transform="rotate(45 60 60)">
-          <path d="M55 12 L60 4 L65 12 L65 80 H55 Z" fill="url(#tkaBlade)" />
-          <rect x="44" y="78" width="32" height="7" rx="3.5" fill="#f59e0b" />
-          <rect x="56" y="85" width="8" height="18" rx="3" fill="#7c2d12" />
-          <circle cx="60" cy="105" r="5" fill="#fbbf24" />
-        </g>
-        <g transform="rotate(-45 60 60)">
-          <path d="M55 12 L60 4 L65 12 L65 80 H55 Z" fill="url(#tkaBlade)" />
-          <rect x="44" y="78" width="32" height="7" rx="3.5" fill="#f59e0b" />
-          <rect x="56" y="85" width="8" height="18" rx="3" fill="#7c2d12" />
-          <circle cx="60" cy="105" r="5" fill="#fbbf24" />
-        </g>
-      </svg>
-    `;
-  }
-
-  function scaleDrawSVG(size = 80) {
-    return `
-      <svg viewBox="0 0 120 120" width="${size}" height="${size}" style="display:block;margin:0 auto;filter:drop-shadow(0 0 20px rgba(34,211,238,0.4))" aria-hidden="true">
-        <rect x="56" y="22" width="8" height="76" rx="4" fill="#22d3ee" />
-        <rect x="24" y="34" width="72" height="7" rx="3.5" fill="#bae6fd" />
-        <rect x="36" y="94" width="48" height="8" rx="4" fill="#0284c7" />
-        <circle cx="30" cy="58" r="14" fill="rgba(34,211,238,0.22)" stroke="#22d3ee" stroke-width="4" />
-        <circle cx="90" cy="58" r="14" fill="rgba(34,211,238,0.22)" stroke="#22d3ee" stroke-width="4" />
-      </svg>
-    `;
-  }
-
-  function hourglassSVG(size = 76) {
-    return `
-      <svg viewBox="0 0 100 100" width="${size}" height="${size}" style="display:block;margin:0 auto;filter:drop-shadow(0 0 18px rgba(251,191,36,0.35))" aria-hidden="true">
-        <rect x="24" y="12" width="52" height="8" rx="4" fill="#fbbf24" />
-        <rect x="24" y="80" width="52" height="8" rx="4" fill="#fbbf24" />
-        <path d="M30 20 H70 L54 48 L70 80 H30 L46 48 Z" fill="rgba(255,255,255,0.12)" stroke="#94a3b8" stroke-width="3" />
-        <path d="M38 76 H62 L50 56 Z" fill="#f59e0b" />
-      </svg>
-    `;
-  }
-
-  function miniTrophySVG(size = 14) {
-    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="display:inline-block;vertical-align:middle;flex-shrink:0;" aria-hidden="true"><path fill="#fbbf24" d="M6 3h12v5a6 6 0 0 1-5 5.91V17h3a1 1 0 0 1 1 1v2H7v-2a1 1 0 0 1 1-1h3v-3.09A6 6 0 0 1 6 8V3zm-3 2h2v3a3 3 0 0 1-2-2.83V5zm16 0h2v.17A3 3 0 0 1 19 8V5z"/></svg>`;
-  }
-
-  function miniSwordsSVG(size = 14) {
-    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="display:inline-block;vertical-align:middle;flex-shrink:0;" aria-hidden="true"><path fill="#fb7185" d="M19.5 3L14 8.5l1.5 1.5L21 4.5V3h-1.5zM4.5 3H3v1.5L13.5 15l-1.8 1.8 1.4 1.4L15 16.3l2.2 2.2 1.4-1.4-2.2-2.2 1.9-1.9-1.4-1.4-1.8 1.8L4.5 3zm4.8 11.7L6.8 17.2l-1.4-1.4 2.5-2.5 1.4 1.4z"/></svg>`;
-  }
-
-  function miniClockSVG(size = 14) {
-    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="display:inline-block;vertical-align:middle;flex-shrink:0;" aria-hidden="true"><path fill="#fbbf24" d="M6 2h12v2h-1v2.5c0 1.8-1 3.4-2.5 4.3L13.3 12l1.2 1.2c1.5.9 2.5 2.5 2.5 4.3V20h1v2H6v-2h1v-2.5c0-1.8 1-3.4 2.5-4.3L10.7 12l-1.2-1.2C8 9.9 7 8.3 7 6.5V4H6V2zm3 2v2.5c0 1.1.6 2.1 1.6 2.6L12 10l1.4-.9c1-.5 1.6-1.5 1.6-2.6V4H9zm0 16h6v-2.5c0-1.1-.6-2.1-1.6-2.6L12 14l-1.4.9c-1 .5-1.6 1.5-1.6 2.6V20z"/></svg>`;
+    const imgSrc = photoUrl || gamerPreset?.url || "";
+    el.innerHTML = imgSrc
+      ? `<img src="${esc(imgSrc)}" alt="${esc(name || "Player")}" onerror="this.style.display='none';this.parentNode.textContent='${escJsAttr(initials)}'" />`
+      : esc(initials);
   }
 
   /* ==========================================================================
@@ -2588,41 +2230,50 @@
       full.innerHTML = `
         <header class="tka-topbar">
           <div class="tka-topbar-inner">
-            <div class="tka-topbar-left">
+            <div class="tka-topbar-left" id="tkaTopbarLeft">
               <button type="button" class="tka-icon-btn" onclick="taskoraHandleHeaderBack()" aria-label="Back">
-                <i class="fa-solid fa-arrow-left" style="font-size:13px;"></i>
+                <i class="fa-solid fa-chevron-left" style="font-size:13px;"></i>
               </button>
-              <div class="tka-topbar-titles">
-                <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#94a3b8;line-height:1.1;margin-bottom:2px;" id="tkaHeaderSub">Taskora</div>
-                <h1 style="font-size:16px;font-weight:800;color:#ffffff;margin:0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="tkaHeaderTitle">Focus Arena</h1>
-              </div>
+              <h1 id="tkaHeaderTitle" style="font-size:17px;font-weight:800;color:#ffffff;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Focus Battles</h1>
             </div>
             <div class="tka-topbar-right">
-              <div class="tka-balance-chip" title="Your Arena Balance">
+              <div style="display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.35);color:#fbbf24;font-size:11.5px;font-weight:800;">
                 <i class="fa-solid fa-coins" style="font-size:11px;"></i>
                 <span id="tkaHeaderBalance" class="tka-mono">0</span>
               </div>
               <button type="button" class="tka-icon-btn" onclick="taskoraOpenNotifications()" aria-label="Notifications">
-                <i class="fa-regular fa-bell" style="font-size:13px;"></i>
+                <i class="fa-solid fa-bell" style="font-size:14px;"></i>
                 <span id="tkaBellBadge" class="tka-bell-badge tka-hidden">0</span>
+              </button>
+              <button type="button" id="tkaTopProfileBtn" onclick="taskoraEditPlayerName()" style="background:transparent;border:none;padding:0;cursor:pointer;display:inline-flex;">
+                <div id="tkaTopProfileAvatar"></div>
               </button>
             </div>
           </div>
-          <div id="tkaNavDockWrap" class="tka-nav-dock-wrap">
-            <nav class="tka-nav-dock" aria-label="Arena Navigation">
-              <button type="button" data-arena-tab="lobby" class="tka-nav-tab active" onclick="taskoraSetArenaView('lobby')">
-                <i class="fa-solid fa-shield-halved" style="font-size:11px;"></i><span>Lobby</span>
-              </button>
-              <button type="button" data-arena-tab="create" class="tka-nav-tab" onclick="taskoraSetArenaView('create')">
-                <i class="fa-solid fa-plus" style="font-size:11px;"></i><span>Create</span>
-              </button>
-              <button type="button" data-arena-tab="find" class="tka-nav-tab" onclick="taskoraSetArenaView('find')">
-                <i class="fa-solid fa-compass" style="font-size:11px;"></i><span>Browse</span>
-              </button>
-            </nav>
-          </div>
         </header>
+
         <main id="tkaFullArenaBody" class="tka-arena-body"></main>
+
+        <nav class="tka-bottom-dock" aria-label="Arena Navigation">
+          <div class="tka-bottom-dock-inner">
+            <button type="button" data-dock="lobby" class="tka-dock-item active" onclick="taskoraSetArenaView('lobby')">
+              <i class="fa-solid fa-house"></i>
+              <span>Home</span>
+            </button>
+            <button type="button" data-dock="history" class="tka-dock-item" onclick="taskoraSetArenaView('history')">
+              <i class="fa-solid fa-chart-simple"></i>
+              <span>History</span>
+            </button>
+            <button type="button" data-dock="find" class="tka-dock-item" onclick="taskoraSetArenaView('find')">
+              <i class="fa-solid fa-trophy"></i>
+              <span>Battles</span>
+            </button>
+            <button type="button" data-dock="profile" class="tka-dock-item" onclick="taskoraEditPlayerName()">
+              <i class="fa-solid fa-gear"></i>
+              <span>Fighter</span>
+            </button>
+          </div>
+        </nav>
       `;
       document.body.appendChild(full);
     }
@@ -2637,151 +2288,110 @@
       timerScreen.classList.add("tka-upgraded");
       timerScreen.innerHTML = `
         <div class="tka-timer-shell">
-          <div class="tka-card">
-            <div>
-              <div class="tka-hud-strip">
-                <button type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraCloseBattleTimer()" aria-label="Back to Lobby" title="Back to Lobby">
-                  <i class="fa-solid fa-chevron-left" style="font-size:12px;"></i>
-                </button>
+          <!-- TOP MATCH HEADER BAR (Matches Screenshot 4: Back + Trophy Focus Battle + Expand/SFX) -->
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+            <button type="button" class="tka-icon-btn" style="width:36px;height:36px;" onclick="taskoraCloseBattleTimer()" aria-label="Back">
+              <i class="fa-solid fa-chevron-left" style="font-size:13px;"></i>
+            </button>
 
-                <div class="tka-hud-pill" style="max-width:58%;overflow:hidden;">
-                  <span class="tka-live-dot"></span>
-                  <span id="battleTimerTitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#ffffff;">Focus Battle</span>
-                </div>
-
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <button id="battleSfxToggleBtn" type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraToggleBattleSound()" aria-label="Toggle Battle Sound" title="Battle Sound FX">
-                    <i class="fa-solid fa-volume-high" style="font-size:12px;"></i>
-                  </button>
-                  <button type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraOpenNotifications()" aria-label="Notifications">
-                    <i class="fa-regular fa-bell" style="font-size:12px;"></i>
-                    <span class="tka-bell-badge tka-hidden">0</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="tka-subcard" style="padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-                  <div id="battleMyAvatarBox" class="tka-avatar sm"><span id="battleMyAvatar">YO</span></div>
-                  <div style="min-width:0;">
-                    <div id="battleMyName" style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">You</div>
-                    <div id="battleMyProgressLabel" class="tka-mono" style="font-size:10.5px;color:#94a3b8;">00:00 / 30:00</div>
-                    <div id="battleMyScorePill" class="tka-mono" style="font-size:12.5px;font-weight:800;color:#fbbf24;margin-top:1px;">0 PTS</div>
-                  </div>
-                </div>
-
-                <div style="display:flex;flex-direction:column;align-items:center;gap:4px;flex-shrink:0;">
-                  <div class="tka-vs-crest">VS</div>
-                  <span id="battleDiffPill" class="tka-mono" style="font-size:9.5px;font-weight:800;color:#94a3b8;background:rgba(2,6,23,0.75);border:1px solid rgba(255,255,255,0.08);padding:1px 6px;border-radius:999px;">TIED</span>
-                </div>
-
-                <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex:1;text-align:right;">
-                  <div style="min-width:0;">
-                    <div id="battleOppName" style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Rival</div>
-                    <div style="margin-top:2px;">
-                      <span id="battleOppStatusPill" class="tka-opp-pill waiting">Standby</span>
-                    </div>
-                    <div id="battleOppScorePill" class="tka-mono" style="font-size:12.5px;font-weight:800;color:#38bdf8;margin-top:2px;">0 PTS</div>
-                  </div>
-                  <div id="battleOppAvatarBox" class="tka-avatar rival sm"><span id="battleOppAvatar">?</span></div>
-                </div>
-              </div>
-
-              <div class="tka-momentum-bar" style="margin-bottom:8px;" title="Live Battle Score Momentum">
-                <div id="battleMomentumYou" class="tka-momentum-you" style="width:50%;"></div>
-                <div id="battleMomentumOpp" class="tka-momentum-opp" style="width:50%;"></div>
-              </div>
-
-              <div id="battleTelemetryStrip" class="tka-telemetry-strip" style="margin-bottom:10px;">
-                <span id="battleTelemetryText" style="color:#a5b4fc;display:inline-flex;align-items:center;gap:6px;">
-                  <i class="fa-solid fa-crosshairs"></i><span>READY TO ENGAGE</span>
-                </span>
-                <span id="battleRateChip" class="tka-mono" style="color:#fbbf24;font-size:10px;">+${POINTS_PER_FOCUS_MIN} PTS/MIN</span>
-              </div>
+            <div style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
+              <i class="fa-solid fa-trophy" style="color:#fbbf24;font-size:16px;"></i>
+              <span id="battleTimerTitle" style="font-size:16px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Focus Battle</span>
             </div>
 
-            <div style="margin-bottom:8px;">
-              <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:5px;">
-                <span id="battleModeGoalHint" style="color:#94a3b8;">First to finish wins</span>
-                <span id="battleMyProgressText" class="tka-mono" style="color:#e2e8f0;">0%</span>
-              </div>
-              <div class="tka-prog-track">
-                <div id="battleMyProgress" class="tka-prog-fill" style="width:0%"></div>
-              </div>
-            </div>
-
-            <div style="position:relative;display:flex;align-items:center;justify-content:center;flex:1;margin:6px 0 10px;">
-              <div id="battleRingBox" class="tka-ring-box">
-                <div class="tka-ring-orbit"></div>
-                <div class="tka-ring-core" style="position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;">
-                  <svg viewBox="0 0 110 110" style="width:100%;height:100%;transform:rotate(-90deg);">
-                    <defs>
-                      <linearGradient id="tkaRingWork" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="var(--accent-primary, #6366f1)" />
-                        <stop offset="100%" stop-color="#22d3ee" />
-                      </linearGradient>
-                      <linearGradient id="tkaRingBreak" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="#34d399" />
-                        <stop offset="100%" stop-color="#06b6d4" />
-                      </linearGradient>
-                    </defs>
-                    <circle cx="55" cy="55" r="49.5" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="2 4" />
-                    <circle cx="55" cy="55" r="45.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="6.5" />
-                    <circle
-                      id="battleTimerRingProgress"
-                      cx="55"
-                      cy="55"
-                      r="45.5"
-                      fill="none"
-                      stroke="url(#tkaRingWork)"
-                      stroke-width="6.5"
-                      stroke-linecap="round"
-                      style="transition:stroke-dashoffset 0.35s linear;"
-                    />
-                  </svg>
-                  <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;">
-                    <div id="battleTimerClock" class="tka-mono" style="font-size:39px;font-weight:800;color:#ffffff;letter-spacing:-0.03em;line-height:1;">25:00</div>
-                    <div id="battlePomodoroPhase" style="font-size:10.5px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#a5b4fc;margin-top:7px;">Focus</div>
-                    <div id="battlePomodoroSessionDots" class="tka-session-dots"></div>
-                    <div id="battlePomodoroSession" class="tka-mono" style="font-size:10px;color:#64748b;margin-top:4px;">1 / 4</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div id="battlePomodoroControls" class="tka-timer-controls">
-                <button id="battleTimerToggle" type="button" class="tka-btn tka-btn-primary" onclick="taskoraToggleBattleTimer()" style="width:100%;">
-                  <i class="fa-solid fa-play"></i><span>Engage Focus</span>
-                </button>
-                <button id="battleSkipBtn" type="button" class="tka-btn tka-btn-ghost" onclick="taskoraBattleSkip()" style="white-space:nowrap;">
-                  <i class="fa-solid fa-forward-step"></i><span>Break</span>
-                </button>
-                <button id="battleRestartBtn" type="button" class="tka-btn tka-btn-ghost" onclick="taskoraBattleRestart()" title="Restart section" style="padding:10px 13px;">
-                  <i class="fa-solid fa-rotate-left"></i>
-                </button>
-              </div>
-
-              <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
-
-              <div class="tka-subcard tka-timer-hud" style="margin-bottom:10px;">
-                <div style="min-width:0;">
-                  <div style="font-size:10px;font-weight:600;color:#64748b;">Goal Period Left</div>
-                  <div id="battleTimerDeadline" class="tka-mono" style="font-size:12.5px;font-weight:700;color:#e2e8f0;margin-top:2px;">--:--</div>
-                </div>
-                <div style="text-align:center;min-width:0;">
-                  <div style="font-size:10px;font-weight:600;color:#64748b;">Cycle</div>
-                  <div id="battleEngineLabel" class="tka-mono" style="font-size:12.5px;font-weight:700;color:#a5b4fc;margin-top:2px;">25/5/15m</div>
-                </div>
-                <div style="text-align:right;min-width:0;">
-                  <div style="font-size:10px;font-weight:600;color:#64748b;">Prize Pool</div>
-                  <div class="tka-mono" style="font-size:12.5px;font-weight:700;color:#fbbf24;margin-top:2px;"><span id="battleTimerStake">0</span> PTS</div>
-                </div>
-              </div>
-
-              <button type="button" class="tka-btn tka-btn-outline-coral" style="width:100%;min-height:40px;font-size:12px;" onclick="taskoraLeaveBattleFromTimer()">
-                <i class="fa-solid fa-flag"></i> Forfeit Battle
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button id="battleSfxToggleBtn" type="button" class="tka-icon-btn" style="width:36px;height:36px;" onclick="taskoraToggleBattleSound()" aria-label="Toggle Sound">
+                <i class="fa-solid fa-volume-high" style="font-size:12px;"></i>
               </button>
+              <button type="button" class="tka-icon-btn" style="width:36px;height:36px;" onclick="taskoraLeaveBattleFromTimer()" aria-label="Forfeit" title="Forfeit Battle">
+                <i class="fa-solid fa-flag" style="font-size:12px;color:#fb7185;"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- PLAYER DUEL HEADER (Cyan Left Avatar vs Lightning VS vs Crimson Right Avatar) -->
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px 8px;">
+            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
+              <div id="battleMyName" style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">You</div>
+              <div class="tka-duel-ring cyan" style="width:68px;height:68px;">
+                <div id="battleMyAvatarBox" class="tka-duel-inner" style="font-size:20px;">YO</div>
+              </div>
+              <div id="battleMyScorePill" class="tka-mono" style="font-size:15px;font-weight:800;color:#ffffff;">0 pts</div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex-shrink:0;">
+              <div class="tka-vs-bolt" style="font-size:28px;">VS</div>
+              <span id="battleOppStatusPill" class="tka-mono" style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.35);color:#7dd3fc;">LIVE</span>
+            </div>
+
+            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
+              <div id="battleOppName" style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">Rival</div>
+              <div class="tka-duel-ring crimson" style="width:68px;height:68px;">
+                <div id="battleOppAvatarBox" class="tka-duel-inner" style="font-size:20px;">?</div>
+              </div>
+              <div id="battleOppScorePill" class="tka-mono" style="font-size:15px;font-weight:800;color:#ffffff;">0 pts</div>
+            </div>
+          </div>
+
+          <!-- EMERALD-GLOWING CIRCULAR TIMER RING WITH INTEGRATED PLAY/PAUSE -->
+          <div id="battleRingBox" class="tka-emerald-ring-wrap">
+            <svg viewBox="0 0 120 120" style="width:100%;height:100%;transform:rotate(-90deg);">
+              <defs>
+                <linearGradient id="tkaRingEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#34d399" />
+                  <stop offset="55%" stop-color="#10b981" />
+                  <stop offset="100%" stop-color="#38bdf8" />
+                </linearGradient>
+                <linearGradient id="tkaRingBreak" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#fbbf24" />
+                  <stop offset="100%" stop-color="#f59e0b" />
+                </linearGradient>
+              </defs>
+              <circle cx="60" cy="60" r="51" fill="rgba(13, 10, 38, 0.72)" stroke="rgba(255,255,255,0.12)" stroke-width="7.5" />
+              <circle
+                id="battleTimerRingProgress"
+                cx="60"
+                cy="60"
+                r="51"
+                fill="none"
+                stroke="url(#tkaRingEmerald)"
+                stroke-width="7.5"
+                stroke-linecap="round"
+                style="transition:stroke-dashoffset 0.35s linear;"
+              />
+            </svg>
+            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;">
+              <div id="battleTimerClock" class="tka-mono" style="font-size:38px;font-weight:900;color:#ffffff;letter-spacing:-0.02em;line-height:1;">25:00</div>
+              <div id="battlePomodoroPhase" style="font-size:12px;font-weight:700;color:#cbd5e1;margin-top:6px;">Focus Time</div>
+              <button id="battleTimerToggle" type="button" class="tka-ring-center-btn" onclick="taskoraToggleBattleTimer()" aria-label="Start or Pause Focus">
+                <i class="fa-solid fa-play"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- SECONDARY POMODORO CONTROLS & PRIVATE MINI-TASKS -->
+          <div>
+            <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px;">
+              <button id="battleSkipBtn" type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 14px;font-size:11.5px;" onclick="taskoraBattleSkip()">
+                <i class="fa-solid fa-forward-step"></i><span>Break</span>
+              </button>
+              <span id="battlePomodoroSession" class="tka-mono" style="font-size:11.5px;font-weight:800;color:#c4b5fd;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,0.06);">1 / 4</span>
+              <button id="battleRestartBtn" type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 14px;font-size:11.5px;" onclick="taskoraBattleRestart()" title="Reset Section">
+                <i class="fa-solid fa-rotate-left"></i><span>Reset</span>
+              </button>
+            </div>
+
+            <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
+
+            <!-- STAY FOCUSED MOTIVATIONAL PILL (Matches Screenshot 4) -->
+            <div class="tka-stay-focused-pill" style="margin-bottom:8px;">
+              <span style="font-size:16px;">💡</span>
+              <span id="battleTelemetryText">Stay focused! 💪</span>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;color:#a5b4fc;padding:0 4px;">
+              <span>Pool: <strong class="tka-mono" style="color:#fbbf24;"><span id="battleTimerStake">0</span> PTS</strong></span>
+              <span>Goal Left: <strong id="battleTimerDeadline" class="tka-mono" style="color:#ffffff;">--:--</strong></span>
             </div>
           </div>
         </div>
@@ -2797,18 +2407,19 @@
     if (!resultModal.classList.contains("tka-upgraded")) {
       resultModal.classList.add("tka-upgraded");
       resultModal.innerHTML = `
-        <div class="tka-card" style="width:100%;max-width:420px;text-align:center;">
-          <div id="battleResultTitle" style="font-size:26px;font-weight:800;letter-spacing:-0.02em;color:#34d399;">Victory!</div>
-          <div id="battleResultIcon" style="margin:12px 0;"></div>
-          <div id="battlePrizeAmount" class="tka-mono" style="font-size:28px;font-weight:800;color:#fbbf24;">+0 PTS</div>
-          <p id="battleResultText" style="font-size:12px;color:#94a3b8;margin:6px 0 12px;"></p>
-          <div id="battleResultComparison" style="text-align:left;margin-bottom:14px;"></div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <button id="battleClaimButton" type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="taskoraClaimPrize()">
-              Claim Prize
+        <div style="width:100%;max-width:390px;text-align:center;">
+          <div id="battleResultBanner"></div>
+          <div id="battleResultComparison" style="margin:8px 0 14px;"></div>
+          <p id="battleResultText" style="font-size:12px;color:#cbd5e1;margin:0 0 14px;"></p>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <button id="battleClaimButton" type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraClaimPrize()">
+              <i class="fa-solid fa-coins"></i> Claim Prize
             </button>
-            <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;" onclick="taskoraCloseResult()">
-              Back to Lobby
+            <button type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraOpenHistoryFromResult()">
+              <i class="fa-solid fa-chart-simple"></i> View History
+            </button>
+            <button type="button" class="tka-btn tka-btn-purple-outline" style="width:100%;" onclick="taskoraCloseResult()">
+              <i class="fa-solid fa-house"></i> Back to Home
             </button>
           </div>
         </div>
@@ -2819,15 +2430,15 @@
       const cancelModal = document.createElement("div");
       cancelModal.id = "tkaConfirmCancelModal";
       cancelModal.innerHTML = `
-        <div class="tka-card" style="width:100%;max-width:350px;text-align:center;">
-          <div style="width:44px;height:44px;border-radius:14px;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.3);color:#fb7185;display:inline-flex;align-items:center;justify-content:center;font-size:18px;margin-bottom:12px;">
+        <div class="tka-panel" style="width:100%;max-width:340px;padding:20px;text-align:center;">
+          <div style="width:46px;height:46px;border-radius:50%;background:rgba(244,63,94,0.18);border:1px solid rgba(244,63,94,0.4);color:#fb7185;display:inline-flex;align-items:center;justify-content:center;font-size:18px;margin-bottom:12px;">
             <i class="fa-solid fa-triangle-exclamation"></i>
           </div>
           <div id="tkaConfirmTitle" style="font-size:17px;font-weight:800;color:#ffffff;">Cancel Battle?</div>
-          <p id="tkaConfirmDesc" style="font-size:12px;color:#94a3b8;margin:8px 0 18px;line-height:1.45;"></p>
+          <p id="tkaConfirmDesc" style="font-size:12.5px;color:#cbd5e1;margin:8px 0 18px;line-height:1.45;"></p>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-            <button id="tkaConfirmNo" type="button" class="tka-btn tka-btn-ghost">Keep</button>
-            <button id="tkaConfirmYes" type="button" class="tka-btn tka-btn-coral">Confirm</button>
+            <button id="tkaConfirmNo" type="button" class="tka-btn tka-btn-ghost" style="min-height:42px;">Keep</button>
+            <button id="tkaConfirmYes" type="button" class="tka-btn tka-btn-coral" style="min-height:42px;">Confirm</button>
           </div>
         </div>
       `;
@@ -2838,13 +2449,13 @@
       const errModal = document.createElement("div");
       errModal.id = "tkaErrorPopupModal";
       errModal.innerHTML = `
-        <div class="tka-card" style="width:100%;max-width:350px;text-align:center;">
-          <div style="width:46px;height:46px;border-radius:15px;background:rgba(244,63,94,0.16);border:1px solid rgba(244,63,94,0.35);color:#fb7185;display:inline-flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:12px;">
+        <div class="tka-panel" style="width:100%;max-width:340px;padding:20px;text-align:center;">
+          <div style="width:46px;height:46px;border-radius:50%;background:rgba(251,191,36,0.18);border:1px solid rgba(251,191,36,0.4);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:12px;">
             <i class="fa-solid fa-circle-exclamation"></i>
           </div>
           <div id="tkaErrorPopupTitle" style="font-size:17px;font-weight:800;color:#ffffff;">Notice</div>
-          <p id="tkaErrorPopupMsg" style="font-size:12.5px;color:#cbd5e1;margin:8px 0 18px;line-height:1.45;"></p>
-          <button type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="taskoraCloseErrorPopup()">Got It</button>
+          <p id="tkaErrorPopupMsg" style="font-size:12.5px;color:#e2e8f0;margin:8px 0 18px;line-height:1.45;"></p>
+          <button type="button" class="tka-btn tka-btn-gold" style="width:100%;min-height:44px;" onclick="taskoraCloseErrorPopup()">Got It</button>
         </div>
       `;
       errModal.addEventListener("click", (ev) => {
@@ -2858,23 +2469,23 @@
       pm.id = "chPointsModal";
       pm.className = "tka-modal-backdrop hidden";
       pm.innerHTML = `
-        <div class="tka-card" style="width:100%;max-width:350px;text-align:center;">
-          <div style="width:44px;height:44px;border-radius:14px;background:rgba(251,191,36,0.14);border:1px solid rgba(251,191,36,0.3);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;font-size:18px;margin-bottom:12px;">
+        <div class="tka-panel" style="width:100%;max-width:340px;padding:20px;text-align:center;">
+          <div style="width:46px;height:46px;border-radius:50%;background:rgba(251,191,36,0.18);border:1px solid rgba(251,191,36,0.4);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:12px;">
             <i class="fa-solid fa-coins"></i>
           </div>
           <div id="chPointsTitle" style="font-size:17px;font-weight:800;color:#ffffff;">Not Enough Points</div>
-          <p id="chPointsMessage" style="font-size:12px;color:#94a3b8;margin:6px 0 14px;"></p>
+          <p id="chPointsMessage" style="font-size:12.5px;color:#cbd5e1;margin:6px 0 14px;"></p>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px;">
             <div class="tka-subcard" style="padding:10px;">
-              <div style="font-size:10px;font-weight:600;color:#94a3b8;">Balance</div>
+              <div style="font-size:10px;font-weight:700;color:#a5b4fc;">Balance</div>
               <div id="chPointsCurrent" class="tka-mono" style="font-size:16px;font-weight:800;color:#ffffff;margin-top:2px;">0</div>
             </div>
             <div class="tka-subcard" style="padding:10px;">
-              <div style="font-size:10px;font-weight:600;color:#fbbf24;">Required</div>
+              <div style="font-size:10px;font-weight:700;color:#fbbf24;">Required</div>
               <div id="chPointsNeeded" class="tka-mono" style="font-size:16px;font-weight:800;color:#fbbf24;margin-top:2px;">0</div>
             </div>
           </div>
-          <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;" onclick="taskoraClosePointsModal()">Close</button>
+          <button type="button" class="tka-btn tka-btn-gold" style="width:100%;min-height:44px;" onclick="taskoraClosePointsModal()">Close</button>
         </div>
       `;
       document.body.appendChild(pm);
@@ -2885,31 +2496,33 @@
       nm.id = "taskoraNameEditModal";
       nm.className = "tka-modal-backdrop hidden";
       nm.innerHTML = `
-        <div class="tka-card" style="width:100%;max-width:380px;">
+        <div class="tka-panel" style="width:100%;max-width:380px;padding:20px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-            <div style="font-size:16px;font-weight:800;color:#ffffff;">Fighter Identity</div>
+            <div style="font-size:16px;font-weight:800;color:#ffffff;">Fighter Profile</div>
             <button type="button" onclick="taskoraCloseNameEdit()" class="tka-icon-btn" style="width:32px;height:32px;">
               <i class="fa-solid fa-xmark" style="font-size:12px;"></i>
             </button>
           </div>
 
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-            <div id="tkaEditAvatarPreview" class="tka-avatar lg">PL</div>
+            <div class="tka-duel-ring cyan" style="width:58px;height:58px;">
+              <div id="tkaEditAvatarPreview" class="tka-duel-inner" style="font-size:18px;">PL</div>
+            </div>
             <div style="flex:1;min-width:0;">
-              <label class="tka-label" for="taskoraNameEditInput" style="margin-bottom:4px;">Fighter Name</label>
+              <label class="tka-label" for="taskoraNameEditInput">Fighter Name</label>
               <input id="taskoraNameEditInput" type="text" maxlength="24" class="tka-input" placeholder="Fighter name" oninput="taskoraRefreshEditAvatarPreview()" />
             </div>
           </div>
 
-          <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;min-height:38px;margin-bottom:12px;font-size:12px;" onclick="taskoraSyncProfileNameAndPic()">
-            <i class="fa-solid fa-user-check" style="color:var(--accent-primary);"></i> Use Same as Taskora Profile
+          <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;min-height:40px;margin-bottom:12px;font-size:12px;" onclick="taskoraSyncProfileNameAndPic()">
+            <i class="fa-solid fa-user-check" style="color:#fbbf24;"></i> Sync with Taskora Profile
           </button>
 
           <div style="margin-bottom:10px;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <span class="tka-label" style="margin:0;">Free Gamer Avatars</span>
-              <button type="button" onclick="taskoraShuffleGamerAvatars('edit')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:3px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
-                <i class="fa-solid fa-dice"></i> Load More
+              <span class="tka-label" style="margin:0;">Select Avatar</span>
+              <button type="button" onclick="taskoraShuffleGamerAvatars('edit')" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);border-radius:999px;color:#fbbf24;font-size:10.5px;font-weight:800;padding:3px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+                <i class="fa-solid fa-dice"></i> Shuffle
               </button>
             </div>
             <div id="tkaEditGamerGrid" class="tka-gamer-grid"></div>
@@ -2917,8 +2530,8 @@
 
           <div id="taskoraNameEditError" style="font-size:11px;color:#fb7185;min-height:18px;margin-top:4px;"></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
-            <button type="button" class="tka-btn tka-btn-ghost" onclick="taskoraCloseNameEdit()">Cancel</button>
-            <button type="button" class="tka-btn tka-btn-primary" onclick="taskoraSavePlayerName()">Save</button>
+            <button type="button" class="tka-btn tka-btn-ghost" style="min-height:42px;" onclick="taskoraCloseNameEdit()">Cancel</button>
+            <button type="button" class="tka-btn tka-btn-gold" style="min-height:42px;" onclick="taskoraSavePlayerName()">Save</button>
           </div>
         </div>
       `;
@@ -2930,7 +2543,7 @@
   }
 
   /* ==========================================================================
-     FIREBASE TRANSACTION HELPER (HANDLES UNCACHED INITIAL NULL SNAPSHOTS)
+     FIREBASE TRANSACTION HELPER & LISTENERS
      ========================================================================== */
 
   async function runSafeTransaction(dbRef, updateFn) {
@@ -2944,10 +2557,6 @@
       return updateFn(cur);
     });
   }
-
-  /* ==========================================================================
-     FIREBASE LISTENERS & POINT-BASED SETTLEMENT
-     ========================================================================== */
 
   function watchPrivateSelection(code) {
     if (!db || !uid || privateListeners[code]) return;
@@ -3390,30 +2999,6 @@
         obs.observe(document.body, { childList: true, subtree: true });
       }
     } catch (_) {}
-
-    document.addEventListener(
-      "click",
-      (ev) => {
-        const target = ev.target;
-        if (!target || target.closest?.("#tkaFullArena")) return;
-        const container = target.closest?.(
-          '[role="dialog"], .modal, .popup, .dialog, [id*="modal" i], [id*="popup" i], [id*="dialog" i]'
-        );
-        if (container && isGitHubChallengeErrorText(container.textContent || "")) {
-          const btnText = String(target.textContent || "").trim().toLowerCase();
-          if (
-            btnText.includes("open related section") ||
-            btnText.includes("close") ||
-            target.closest?.('button[aria-label*="close" i], .close, .btn-close')
-          ) {
-            ev.preventDefault();
-            ev.stopImmediatePropagation();
-            handleInterceptedError();
-          }
-        }
-      },
-      true
-    );
   }
 
   async function refundCancelledStake(code, ch) {
@@ -3526,17 +3111,14 @@
   }
 
   /* ==========================================================================
-     CLEAN, CONCISE SCREEN RENDERERS
+     ARCADE ESPORTS VIEWS (MATCHING ALL 6 SCREENS FROM MOCKUP)
      ========================================================================== */
 
   function renderLoadingView() {
     return `
-      <div class="tka-card tka-boot-wrap" style="max-width:380px;width:100%;margin:auto;">
-        <div class="tka-boot-orb">
-          <div class="tka-boot-ring-outer"></div>
-          <i class="fa-solid fa-trophy" style="font-size:20px;color:#fbbf24;"></i>
-        </div>
-        <h2 class="tka-title" style="font-size:17px;">${esc(bootStatusText)}</h2>
+      <div class="tka-panel" style="padding:36px 20px;text-align:center;max-width:360px;width:100%;margin:auto;">
+        <div class="tka-neon-spinner" style="margin-top:0;"></div>
+        <h2 style="font-size:17px;font-weight:800;color:#ffffff;margin:0;">${esc(bootStatusText)}</h2>
       </div>
     `;
   }
@@ -3545,21 +3127,21 @@
     const host = getHostProfileInfo();
     const initialVal = esc($("challengePlayerName")?.value || host.name || "");
     return `
-      <div class="tka-card" style="max-width:400px;width:100%;margin:auto;">
+      <div class="tka-panel" style="padding:20px;max-width:400px;width:100%;margin:auto;">
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
-          ${avatarHTML(initialVal || "Player", "", "lg", { avatarId: selectedRegAvatarId, avatarUrl: selectedRegAvatarUrl })}
+          ${duelAvatarHTML(initialVal || "Player", "cyan", 58, { avatarId: selectedRegAvatarId, avatarUrl: selectedRegAvatarUrl })}
           <div>
-            <h2 class="tka-title" style="font-size:18px;">Fighter Profile</h2>
-            <div style="font-size:12px;color:#94a3b8;margin-top:2px;">Choose your callsign & gamer avatar</div>
+            <h2 style="font-size:18px;font-weight:800;color:#ffffff;margin:0;">Fighter Profile</h2>
+            <div style="font-size:12px;color:#c4b5fd;margin-top:2px;">Choose your callsign &amp; avatar</div>
           </div>
         </div>
 
-        <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;min-height:38px;margin-bottom:12px;font-size:12px;" onclick="taskoraUseHostProfileForReg()">
-          <i class="fa-solid fa-user-check" style="color:var(--accent-primary);"></i> Use Same as Taskora Profile
+        <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;min-height:40px;margin-bottom:12px;font-size:12px;" onclick="taskoraUseHostProfileForReg()">
+          <i class="fa-solid fa-user-check" style="color:#fbbf24;"></i> Sync with Taskora Profile
         </button>
 
         <div style="margin-bottom:12px;">
-          <label class="tka-label" for="tkaRegNameInput">Callsign</label>
+          <label class="tka-label" for="tkaRegNameInput">Fighter Name</label>
           <input
             id="tkaRegNameInput"
             type="text"
@@ -3570,11 +3152,11 @@
           />
         </div>
 
-        <div style="margin-bottom:14px;">
+        <div style="margin-bottom:16px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <span class="tka-label" style="margin:0;">Free Gamer Avatars</span>
-            <button type="button" onclick="taskoraShuffleGamerAvatars('reg')" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:var(--accent-primary);font-size:10.5px;font-weight:700;padding:3px 8px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
-              <i class="fa-solid fa-dice"></i> Load More
+            <span class="tka-label" style="margin:0;">Choose Avatar</span>
+            <button type="button" onclick="taskoraShuffleGamerAvatars('reg')" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);border-radius:999px;color:#fbbf24;font-size:10.5px;font-weight:800;padding:3px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+              <i class="fa-solid fa-dice"></i> Shuffle
             </button>
           </div>
           <div class="tka-gamer-grid">
@@ -3595,283 +3177,151 @@
           </div>
         </div>
 
-        <button id="tkaRegSaveBtn" type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="taskoraRegisterPlayer()">
-          Enter Arena
+        <button id="tkaRegSaveBtn" type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraRegisterPlayer()">
+          Enter Focus Battles
         </button>
         <div id="chRegistrationMessage" style="font-size:11px;color:#fbbf24;margin-top:8px;min-height:16px;" role="status" aria-live="polite"></div>
       </div>
     `;
   }
 
+  /* SCREEN 1: HOME / LOBBY ("Focus Battles" Hero + Create/Find Pills + Your Battles Duel Card) */
   function renderLobbyView(mine, history) {
-    const wins = history.filter(([, h]) => h.status === "completed" && h.winnerUid === uid).length;
-    const losses = history.filter(([, h]) => h.status === "completed" && h.winnerUid && h.winnerUid !== uid).length;
-    const drawsOrExp = history.filter(
-      ([, h]) => h.status === "draw" || h.status === "failed" || h.status === "cancelled"
-    ).length;
-    const decidedMatches = wins + losses;
-    const winRatePct = decidedMatches > 0 ? Math.round((wins / decidedMatches) * 100) : 0;
-    const openLobbyCount = Object.values(publicChallenges || {}).filter(
-      (ch) => ch && ch.status === "open" && ch.createdBy !== uid
-    ).length;
-    const rank = getFighterRank(wins);
     const unclaimedWins = history.filter(
       ([, h]) => h.status === "completed" && h.winnerUid === uid && !h.members?.[uid]?.payoutApplied
     );
-    const visibleHistory = window.taskoraFullHistory ? history : history.slice(0, 4);
-    const displayName = getMyDisplayName();
-    const pid = playerProfile?.playerId || (uid ? "TAS-" + uid.slice(0, 8).toUpperCase() : "TAS-PLAYER");
 
     return `
       <div style="display:flex;flex-direction:column;gap:14px;">
-        <div class="tka-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
-            <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-              ${avatarHTML(displayName, "live-glow", "lg", playerProfile)}
-              <div style="min-width:0;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:17px;font-weight:800;color:#ffffff;letter-spacing:-0.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(displayName)}</span>
-                  <button type="button" onclick="taskoraEditPlayerName()" aria-label="Edit fighter profile" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:9px;color:#cbd5e1;cursor:pointer;padding:4px 7px;">
-                    <i class="fa-solid fa-pen" style="font-size:10px;"></i>
-                  </button>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap;">
-                  <span class="tka-rank-pill"><i class="fa-solid ${rank.icon}" style="font-size:9px;color:#fbbf24;"></i> ${rank.title}</span>
-                  <span class="tka-mono" style="font-size:10px;font-weight:700;color:#94a3b8;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);padding:2px 7px;border-radius:999px;">${esc(pid)}</span>
-                </div>
-              </div>
-            </div>
+        <!-- HERO STAGE -->
+        <div class="tka-hero-stage">
+          <div class="tka-hero-rays"></div>
+          ${heroCrownSwordsSVG()}
+          <h2 class="tka-hero-title">Focus Battles</h2>
+          <p style="position:relative;z-index:1;font-size:13.5px;font-weight:600;color:#e2e8f0;margin:0 0 18px;">
+            Challenge your friends, win together!
+          </p>
 
-            <div class="tka-subcard" style="padding:8px 12px;text-align:right;flex-shrink:0;border-color:rgba(251,191,36,0.28);background:rgba(251,191,36,0.07);">
-              <div style="font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#fbbf24;">Vault</div>
-              <div class="tka-mono" style="display:flex;align-items:baseline;justify-content:flex-end;gap:3px;margin-top:1px;">
-                <span style="font-size:19px;font-weight:800;color:#ffffff;">${points().toLocaleString()}</span>
-                <span style="font-size:9.5px;font-weight:700;color:#fbbf24;">PTS</span>
-              </div>
-            </div>
-          </div>
-
-          ${
-            unclaimedWins.length
-              ? `
-            <div class="tka-subcard" style="padding:11px 13px;margin-bottom:14px;border-color:rgba(251,191,36,0.4);background:linear-gradient(135deg, rgba(251,191,36,0.14), rgba(245,158,11,0.05));display:flex;align-items:center;justify-content:space-between;gap:10px;">
-              <div style="display:flex;align-items:center;gap:9px;min-width:0;">
-                <span class="tka-outcome-badge tka-outcome-win">${miniTrophySVG(16)}</span>
-                <div style="min-width:0;">
-                  <div style="font-size:12.5px;font-weight:800;color:#fbbf24;">Prize Ready · +${Number(unclaimedWins[0][1].stake || 0) * 2} PTS</div>
-                  <div style="font-size:11px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(unclaimedWins[0][1].title || "Focus Battle")}</div>
-                </div>
-              </div>
-              <button type="button" class="tka-btn tka-btn-warm" style="min-height:34px;padding:6px 14px;font-size:11.5px;" onclick="taskoraOpenBet('${escJsAttr(unclaimedWins[0][0])}')">
-                Claim
-              </button>
-            </div>
-          `
-              : ""
-          }
-
-          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
-            <button type="button" class="tka-bento-cta primary" onclick="taskoraSetArenaView('create')">
-              <div style="width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,0.18);display:inline-flex;align-items:center;justify-content:center;">
-                <i class="fa-solid fa-fire" style="font-size:14px;"></i>
-              </div>
-              <div>
-                <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.01em;">Create Battle</div>
-                <div style="font-size:10.5px;opacity:0.86;margin-top:2px;">Host 1v1 room</div>
-              </div>
+          <div style="position:relative;z-index:1;display:flex;flex-direction:column;gap:11px;">
+            <button type="button" class="tka-btn tka-btn-gold" style="width:100%;font-size:15.5px;" onclick="taskoraSetArenaView('create')">
+              <span style="width:22px;height:22px;border-radius:50%;background:#1c1305;color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;font-size:12px;">
+                <i class="fa-solid fa-plus"></i>
+              </span>
+              <span>Create Battle</span>
             </button>
 
-            <button type="button" class="tka-bento-cta secondary" onclick="taskoraSetArenaView('find')">
-              <div style="width:100%;display:flex;align-items:center;justify-content:space-between;">
-                <div style="width:34px;height:34px;border-radius:11px;background:rgba(251,191,36,0.2);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;">
-                  <i class="fa-solid fa-bolt" style="font-size:14px;"></i>
-                </div>
-                ${
-                  openLobbyCount > 0
-                    ? `<span class="tka-mono" style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(52,211,153,0.18);border:1px solid rgba(52,211,153,0.35);color:#6ee7b7;">${openLobbyCount} LIVE</span>`
-                    : ""
-                }
-              </div>
-              <div>
-                <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.01em;">Join Battle</div>
-                <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px;">Browse or enter code</div>
-              </div>
+            <button type="button" class="tka-btn tka-btn-purple-outline" style="width:100%;font-size:15px;" onclick="taskoraSetArenaView('find')">
+              <i class="fa-solid fa-magnifying-glass" style="font-size:14px;"></i>
+              <span>Find Battle</span>
             </button>
           </div>
         </div>
 
-        <div class="tka-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-            <span class="tka-section-label">Active Matches</span>
-            <span class="tka-mono" style="font-size:11px;font-weight:800;color:#c7d2fe;background:rgba(99,102,241,0.16);padding:2px 8px;border-radius:999px;">${mine.length}</span>
+        ${
+          unclaimedWins.length
+            ? `
+          <div class="tka-panel" style="padding:12px 14px;border-color:rgba(251,191,36,0.55);background:linear-gradient(135deg, rgba(251,191,36,0.22), rgba(29,23,68,0.9));display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <i class="fa-solid fa-trophy" style="font-size:20px;color:#fbbf24;"></i>
+              <div style="min-width:0;">
+                <div style="font-size:13px;font-weight:800;color:#fef08a;">Prize Ready · +${Number(unclaimedWins[0][1].stake || 0) * 2} pts</div>
+                <div style="font-size:11px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(unclaimedWins[0][1].title || "Focus Battle")}</div>
+              </div>
+            </div>
+            <button type="button" class="tka-btn tka-btn-gold" style="min-height:36px;padding:6px 15px;font-size:12px;" onclick="taskoraOpenBet('${escJsAttr(unclaimedWins[0][0])}')">
+              Claim
+            </button>
           </div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
+        `
+            : ""
+        }
+
+        <!-- YOUR BATTLES SECTION -->
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <span style="font-size:15px;font-weight:800;color:#ffffff;">Your Battles</span>
+            <button type="button" onclick="taskoraSetArenaView('history')" style="background:transparent;border:none;color:#cbd5e1;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+              <span>See All</span>
+              <i class="fa-solid fa-chevron-right" style="font-size:10px;"></i>
+            </button>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
             ${
               mine.length
                 ? mine
                     .map(([code, ch]) => {
+                      const me = ch.members?.[uid] || playerProfile;
                       const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
-                      const isLive = ch.status === "active";
                       const isMini = getBattleMode(ch) === "minitasks";
+                      const isLive = ch.status === "active";
+                      const timeLeftStr = ch.endsAt
+                        ? fmtClockHMS(Math.max(0, Number(ch.endsAt) - nowMs()))
+                        : fmtClockHMS((ch.goalMinutes || 25) * 60000);
+
                       return `
-                        <button type="button" onclick="taskoraOpenBet('${escJsAttr(code)}')" class="tka-subcard" style="width:100%;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;">
-                          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                            ${avatarHTML(opp ? opp.name : ch.title, isLive ? "live-glow" : "amber", "sm", opp)}
-                            <div style="min-width:0;">
-                              <div style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
-                              <div style="font-size:11px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                <span style="color:#c7d2fe;font-weight:700;">${isMini ? "Timer + Tasks" : "Focus Timer"}</span>
-                                <span>·</span>
-                                <span class="tka-mono" style="color:#fbbf24;font-weight:700;">${Number(ch.stake || 0) * 2} pts</span>
-                                <span>· ${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
-                                <span style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;background:${
-                                  isLive ? "rgba(52,211,153,0.18);color:#6ee7b7;" : "rgba(251,191,36,0.15);color:#fbbf24;"
-                                }">${esc(ch.status || "open")}</span>
+                        <button type="button" class="tka-active-match-card" onclick="taskoraOpenBet('${escJsAttr(code)}')">
+                          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                            <div style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:#ffffff;">
+                              <i class="fa-solid ${isMini ? "fa-list-check" : "fa-clock"}" style="color:#93c5fd;"></i>
+                              <span>${isMini ? "Focus Timer + Tasks" : esc(ch.title || "Focus Timer")}</span>
+                            </div>
+                            <span style="padding:3px 10px;border-radius:999px;font-size:10.5px;font-weight:800;background:${
+                              isLive ? "#10b981" : "#f59e0b"
+                            };color:${isLive ? "#052e16" : "#1c1305"};">
+                              ${isLive ? "Active" : esc(ch.status || "Open")}
+                            </span>
+                          </div>
+
+                          <div style="display:flex;align-items:center;justify-content:space-around;gap:10px;margin:6px 0 10px;">
+                            ${duelAvatarHTML(me?.name || getMyDisplayName(), "cyan", 60, me)}
+                            <div style="text-align:center;">
+                              <div class="tka-vs-bolt" style="font-size:24px;">VS</div>
+                              <div style="font-size:10.5px;font-weight:700;color:#cbd5e1;margin-top:4px;">Ends in</div>
+                              <div class="tka-mono" style="font-size:13px;font-weight:800;color:#ffffff;display:inline-flex;align-items:center;gap:4px;">
+                                <i class="fa-solid fa-clock" style="color:#fbbf24;font-size:11px;"></i>
+                                <span>${timeLeftStr}</span>
                               </div>
                             </div>
+                            ${duelAvatarHTML(opp ? opp.name : "?", "crimson", 60, opp)}
                           </div>
-                          <i class="fa-solid fa-chevron-right" style="font-size:11px;color:#64748b;"></i>
                         </button>
                       `;
                     })
                     .join("")
-                : `<div style="padding:18px 12px;text-align:center;font-size:12px;color:#64748b;border:1px dashed rgba(255,255,255,0.08);border-radius:16px;">No active matches right now</div>`
+                : `
+                  <div class="tka-panel" style="padding:20px 16px;text-align:center;">
+                    <div style="font-size:13px;font-weight:700;color:#cbd5e1;">No active battles right now</div>
+                    <div style="font-size:11.5px;color:#94a3b8;margin-top:4px;">Tap Create Battle or Find Battle above to start!</div>
+                  </div>
+                `
             }
           </div>
-        </div>
-
-        <div class="tka-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-            <span class="tka-section-label">Battle Record</span>
-            <span class="tka-mono" style="font-size:11px;font-weight:700;color:#94a3b8;">${decidedMatches > 0 ? `${winRatePct}% Win Rate` : `${history.length} total`}</span>
-          </div>
-
-          <div class="tka-subcard" style="padding:12px 8px;margin-bottom:10px;">
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;">
-              <div>
-                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniTrophySVG(13)}<span>Won</span></div>
-                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#34d399;margin-top:2px;">${wins}</div>
-              </div>
-              <div style="border-left:1px solid var(--tka-border);border-right:1px solid var(--tka-border);">
-                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniSwordsSVG(13)}<span>Lost</span></div>
-                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fb7185;margin-top:2px;">${losses}</div>
-              </div>
-              <div>
-                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniClockSVG(13)}<span>Draw/End</span></div>
-                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fbbf24;margin-top:2px;">${drawsOrExp}</div>
-              </div>
-            </div>
-            ${
-              decidedMatches > 0
-                ? `<div class="tka-prog-track" style="height:5px;margin:10px 8px 2px;">
-                    <div class="tka-prog-fill" style="width:${winRatePct}%;background-image:linear-gradient(90deg, #10b981, #22d3ee);"></div>
-                  </div>`
-                : ""
-            }
-          </div>
-
-          <div style="display:flex;flex-direction:column;gap:7px;">
-            ${
-              visibleHistory.length
-                ? visibleHistory
-                    .map(([code, h]) => {
-                      const isWin = h.status === "completed" && h.winnerUid === uid;
-                      const isLoss = h.status === "completed" && h.winnerUid && h.winnerUid !== uid;
-                      const isDraw = h.status === "draw";
-                      const outcomeLabel = isWin
-                        ? `+${Number(h.stake || 0) * 2}`
-                        : isLoss
-                        ? `−${Number(h.stake || 0)}`
-                        : isDraw
-                        ? "Draw"
-                        : h.status === "cancelled"
-                        ? "Cancelled"
-                        : "Expired";
-                      const outcomeColor = isWin ? "#34d399" : isLoss ? "#fb7185" : isDraw ? "#22d3ee" : "#94a3b8";
-                      const badgeCls = isWin ? "tka-outcome-win" : isLoss ? "tka-outcome-loss" : "tka-outcome-exp";
-                      const badgeIcon = isWin ? miniTrophySVG(14) : isLoss ? miniSwordsSVG(14) : miniClockSVG(14);
-                      const isOpen = expandedHistoryCode === code;
-                      const opp = Object.values(h.members || {}).find((m) => m.uid !== uid);
-                      const myRes = h.results?.[uid];
-                      const oppRes = opp ? h.results?.[opp.uid] : null;
-                      return `
-                        <div class="tka-subcard" style="border-radius:14px;overflow:hidden;">
-                          <button type="button" onclick="taskoraToggleHistoryRow('${escJsAttr(code)}')" style="width:100%;padding:9px 11px;background:transparent;border:none;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left;">
-                            <span style="display:flex;align-items:center;gap:8px;min-width:0;">
-                              <span class="tka-outcome-badge ${badgeCls}">${badgeIcon}</span>
-                              <span style="font-size:12.5px;font-weight:700;color:#f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.title || code)}</span>
-                            </span>
-                            <span style="display:flex;align-items:center;gap:7px;flex-shrink:0;">
-                              <span class="tka-mono" style="font-size:11px;font-weight:700;color:${outcomeColor};">${outcomeLabel}</span>
-                              <i class="fa-solid fa-chevron-down" style="font-size:9px;color:#64748b;transform:${isOpen ? "rotate(180deg)" : "none"};transition:transform 0.16s;"></i>
-                            </span>
-                          </button>
-                          ${
-                            isOpen
-                              ? `
-                            <div style="padding:8px 11px;border-top:1px solid var(--tka-border);font-size:11px;color:#94a3b8;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                              <span>vs <strong style="color:#e2e8f0;">${esc(opp?.name || "Rival")}</strong> · ${
-                                  myRes && oppRes
-                                    ? `${fmtScoreNum(myRes.totalBattleScore)} vs ${fmtScoreNum(oppRes.totalBattleScore)} PTS`
-                                    : fmtMinutesLabel(h.goalMinutes || 0)
-                                }</span>
-                              <span class="tka-mono">${esc(code)}</span>
-                            </div>
-                          `
-                              : ""
-                          }
-                        </div>
-                      `;
-                    })
-                    .join("")
-                : `<div style="font-size:12px;color:#64748b;text-align:center;padding:10px 0;">No completed matches</div>`
-            }
-          </div>
-
-          ${
-            history.length > 4
-              ? `<button type="button" onclick="taskoraToggleFullHistory()" class="tka-btn tka-btn-ghost" style="width:100%;margin-top:10px;min-height:38px;font-size:12px;">
-                  ${window.taskoraFullHistory ? "Show Less" : `Show All (${history.length})`}
-                </button>`
-              : ""
-          }
         </div>
       </div>
     `;
   }
 
+  /* SCREEN 2: CREATE BATTLE (Mode Cards + Battle Settings Panel + Create & Share Gold Pill) */
   function renderCreateView() {
     const isMini = createForm.mode === "minitasks";
-    const goalQuick = [
-      { label: "25m", val: 25, unit: "min" },
-      { label: "50m", val: 50, unit: "min" },
-      { label: "100m", val: 100, unit: "min" },
-    ];
-    const stakeQuick = [50, 100, 200];
-    const deadlineQuick = [
-      { label: "30m", val: 30, unit: "min" },
-      { label: "2h", val: 2, unit: "hr" },
-      { label: "12h", val: 12, unit: "hr" },
-    ];
     const goalTotalMin = getCreateGoalMinutes();
     const deadlineTotalMin = getCreateDeadlineMinutes();
 
     return `
-      <div class="tka-card">
+      <div>
+        <!-- TWO MODE SELECTOR CARDS -->
         <div class="tka-mode-grid">
           <button
             type="button"
             class="tka-mode-card ${!isMini ? "active" : ""}"
             onclick="taskoraSetCreateMode('timer')"
           >
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <span style="width:28px;height:28px;border-radius:9px;background:rgba(99,102,241,0.2);color:#a5b4fc;display:inline-flex;align-items:center;justify-content:center;">
-                <i class="fa-solid fa-stopwatch" style="font-size:13px;"></i>
-              </span>
-              <span class="tka-mono" style="font-size:9.5px;font-weight:800;color:#a5b4fc;">1V1 RACE</span>
+            <div style="width:46px;height:46px;margin:0 auto 10px;border-radius:50%;background:rgba(56,189,248,0.18);border:1.5px solid rgba(56,189,248,0.45);color:#38bdf8;display:flex;align-items:center;justify-content:center;font-size:20px;">
+              <i class="fa-solid fa-stopwatch"></i>
             </div>
-            <div style="font-size:13px;font-weight:800;color:#ffffff;">Focus Timer</div>
-            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">First to finish wins · +${POINTS_PER_FOCUS_MIN} PTS/min</div>
+            <div style="font-size:14px;font-weight:800;color:#ffffff;">Focus Timer</div>
+            <div style="font-size:11px;color:#c4b5fd;margin-top:3px;">Pure focus battle</div>
           </button>
 
           <button
@@ -3879,267 +3329,253 @@
             class="tka-mode-card ${isMini ? "active" : ""}"
             onclick="taskoraSetCreateMode('minitasks')"
           >
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <span style="width:28px;height:28px;border-radius:9px;background:rgba(34,211,238,0.18);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;">
-                <i class="fa-solid fa-list-check" style="font-size:13px;"></i>
-              </span>
-              <span class="tka-mono" style="font-size:9.5px;font-weight:800;color:#67e8f9;">HYBRID</span>
+            <div style="width:46px;height:46px;margin:0 auto 10px;border-radius:50%;background:rgba(167,139,250,0.2);border:1.5px solid rgba(167,139,250,0.45);color:#e9d5ff;display:flex;align-items:center;justify-content:center;font-size:20px;">
+              <i class="fa-solid fa-list-check"></i>
             </div>
-            <div style="font-size:13px;font-weight:800;color:#ffffff;">Timer + Tasks</div>
-            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">+${POINTS_PER_FOCUS_MIN}/min · +${POINTS_PER_MINI_TASK}/task · +${FIRST_FINISH_BONUS_PTS} 1st</div>
+            <div style="font-size:14px;font-weight:800;color:#ffffff;">Focus Timer +<br/>Mini Tasks</div>
+            <div style="font-size:11px;color:#c4b5fd;margin-top:3px;">Focus with tasks too</div>
           </button>
-        </div>
-
-        <div style="margin-bottom:14px;">
-          <label class="tka-label" for="tkaCreateTitle">Battle Title</label>
-          <input
-            id="tkaCreateTitle"
-            type="text"
-            maxlength="40"
-            value="${esc(createForm.title)}"
-            oninput="taskoraUpdateCreateField('title', this.value, false)"
-            placeholder="${isMini ? "Mini-Task Sprint" : "Focus Battle"}"
-            class="tka-input"
-          />
         </div>
 
         ${isMini ? renderTaskSelectorUI(createForm, "create") : ""}
 
-        <div style="margin-bottom:14px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
-            <label class="tka-label" for="tkaCreateGoalInput" style="margin:0;">Focus Target</label>
-            <span id="tkaGoalBadge" class="tka-mono" style="font-size:11.5px;font-weight:700;color:#c7d2fe;">${fmtMinutesLabel(goalTotalMin)}</span>
-          </div>
-          <div class="tka-field-row">
-            <input
-              id="tkaCreateGoalInput"
-              type="number"
-              min="1"
-              max="${createForm.goalUnit === "hr" ? 24 : 360}"
-              step="1"
-              value="${createForm.goalValue}"
-              oninput="taskoraUpdateCreateField('goalValue', this.value, false)"
-              class="tka-input tka-mono"
-              style="flex:1;"
-            />
-            <div class="tka-unit-toggle">
-              <button type="button" class="tka-unit-btn ${createForm.goalUnit === "min" ? "active" : ""}" onclick="taskoraSetCreateUnit('goalUnit', 'min')">MIN</button>
-              <button type="button" class="tka-unit-btn ${createForm.goalUnit === "hr" ? "active" : ""}" onclick="taskoraSetCreateUnit('goalUnit', 'hr')">HRS</button>
+        <!-- BATTLE SETTINGS CARD (Matches Screenshot 2) -->
+        <div style="font-size:14.5px;font-weight:800;color:#ffffff;margin-bottom:8px;">Battle Settings</div>
+        <div class="tka-panel" style="padding:8px 16px;margin-bottom:18px;">
+          <!-- Row 1: Stake Points (- 100 +) -->
+          <div class="tka-setting-row">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="width:30px;height:30px;border-radius:10px;background:rgba(251,191,36,0.16);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">
+                <i class="fa-solid fa-coins"></i>
+              </span>
+              <span style="font-size:13.5px;font-weight:700;color:#ffffff;">Stake Points</span>
+            </div>
+
+            <div class="tka-stepper">
+              <button type="button" class="tka-stepper-btn" onclick="taskoraStepCreateStake(-25)" aria-label="Decrease stake">−</button>
+              <span id="tkaStakeDisplay" class="tka-mono" style="font-size:14px;font-weight:800;color:#ffffff;min-width:34px;text-align:center;">${createForm.stake}</span>
+              <button type="button" class="tka-stepper-btn" onclick="taskoraStepCreateStake(25)" aria-label="Increase stake">+</button>
             </div>
           </div>
-          <div class="tka-stake-grid" style="margin-top:8px;">
-            ${goalQuick
-              .map((q) => {
-                const isAct = createForm.goalUnit === q.unit && Number(createForm.goalValue) === q.val;
-                return `<button type="button" data-goal-quick="${q.val}-${q.unit}" class="tka-stake-pill ${isAct ? "active" : ""}" onclick="taskoraQuickSetGoal(${q.val}, '${q.unit}')">${q.label}</button>`;
-              })
-              .join("")}
-          </div>
-        </div>
 
-        <div style="margin-bottom:14px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
-            <label class="tka-label" for="tkaCreateStakeInput" style="margin:0;">Stake</label>
-            <span style="font-size:11px;color:#94a3b8;">Winner Takes: <strong id="tkaPrizeBadge" class="tka-mono" style="color:#fbbf24;">${createForm.stake * 2} PTS</strong></span>
-          </div>
-          <input
-            id="tkaCreateStakeInput"
-            type="number"
-            min="1"
-            step="1"
-            value="${createForm.stake}"
-            oninput="taskoraUpdateCreateField('stake', this.value, false)"
-            class="tka-input tka-mono"
-          />
-          <div class="tka-stake-grid" style="margin-top:8px;">
-            ${stakeQuick
-              .map(
-                (pts) => `
-              <button
-                type="button"
-                data-stake-preset="${pts}"
-                class="tka-stake-pill tka-mono ${Number(createForm.stake) === pts ? "active" : ""}"
-                onclick="taskoraUpdateCreateField('stake', ${pts}, true)"
-              >${pts} pts</button>
-            `
-              )
-              .join("")}
-          </div>
-        </div>
-
-        <div style="margin-bottom:16px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
-            <label class="tka-label" for="tkaCreateDeadlineInput" style="margin:0;">Goal Period</label>
-            <span id="tkaDeadlineBadge" class="tka-mono" style="font-size:11.5px;font-weight:700;color:#cbd5e1;">${fmtMinutesLabel(deadlineTotalMin)}</span>
-          </div>
-          <div class="tka-field-row">
-            <input
-              id="tkaCreateDeadlineInput"
-              type="number"
-              min="1"
-              max="${createForm.deadlineUnit === "hr" ? 168 : 1440}"
-              step="1"
-              value="${createForm.deadlineValue}"
-              oninput="taskoraUpdateCreateField('deadlineValue', this.value, false)"
-              class="tka-input tka-mono"
-              style="flex:1;"
-            />
-            <div class="tka-unit-toggle">
-              <button type="button" class="tka-unit-btn ${createForm.deadlineUnit === "min" ? "active" : ""}" onclick="taskoraSetCreateUnit('deadlineUnit', 'min')">MIN</button>
-              <button type="button" class="tka-unit-btn ${createForm.deadlineUnit === "hr" ? "active" : ""}" onclick="taskoraSetCreateUnit('deadlineUnit', 'hr')">HRS</button>
+          <!-- Row 2: Focus Goal -->
+          <div class="tka-setting-row">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="width:30px;height:30px;border-radius:10px;background:rgba(244,63,94,0.16);color:#fb7185;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">
+                <i class="fa-solid fa-bullseye"></i>
+              </span>
+              <span style="font-size:13.5px;font-weight:700;color:#ffffff;">Focus Goal</span>
             </div>
+
+            <button type="button" class="tka-pill-select" onclick="taskoraCycleFocusGoal()">
+              <span class="tka-mono">${fmtMinutesLabel(goalTotalMin)}</span>
+              <i class="fa-solid fa-chevron-down" style="font-size:10px;color:#a5b4fc;"></i>
+            </button>
           </div>
-          <div class="tka-stake-grid" style="margin-top:8px;">
-            ${deadlineQuick
-              .map((q) => {
-                const isAct = createForm.deadlineUnit === q.unit && Number(createForm.deadlineValue) === q.val;
-                return `<button type="button" data-deadline-quick="${q.val}-${q.unit}" class="tka-stake-pill ${isAct ? "active" : ""}" onclick="taskoraQuickSetDeadline(${q.val}, '${q.unit}')">${q.label}</button>`;
-              })
-              .join("")}
+
+          <!-- Row 3: Deadline -->
+          <div class="tka-setting-row">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="width:30px;height:30px;border-radius:10px;background:rgba(167,139,250,0.18);color:#c4b5fd;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">
+                <i class="fa-solid fa-calendar-day"></i>
+              </span>
+              <span style="font-size:13.5px;font-weight:700;color:#ffffff;">Deadline</span>
+            </div>
+
+            <button type="button" class="tka-pill-select" onclick="taskoraCycleDeadline()">
+              <span class="tka-mono">${fmtMinutesLabel(deadlineTotalMin)}</span>
+              <i class="fa-solid fa-chevron-down" style="font-size:10px;color:#a5b4fc;"></i>
+            </button>
           </div>
         </div>
 
-        <button id="tkaGenerateBattleBtn" type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="createTaskoraChallenge()">
-          <i class="fa-solid fa-fire"></i> Launch Battle Room
+        <button id="tkaGenerateBattleBtn" type="button" class="tka-btn tka-btn-gold" style="width:100%;font-size:15px;" onclick="createTaskoraChallenge()">
+          <i class="fa-solid fa-share-nodes"></i>
+          <span>Create &amp; Share</span>
         </button>
       </div>
     `;
   }
 
+  /* SCREEN 3: BATTLE ROOM / WAITING & ACTIVE MATCH VIEW */
+  function renderMatchView(ch) {
+    const code = ch.code || activeCode;
+    const members = Object.values(ch.members || {});
+    const me = ch.members?.[uid];
+    const opp = members.find((m) => m.uid !== uid);
+    const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
+    const stakeValue = Number(ch.stake ?? 0);
+
+    // Waiting for opponent (Matches Screenshot 3: Dashed Cyan Room Code + Neon Ring Spinner + Cancel Battle)
+    if (ch.status === "open") {
+      return `
+        <div class="tka-room-stage">
+          <div style="font-size:18px;font-weight:800;color:#ffffff;">Waiting for opponent…</div>
+          <div style="font-size:12.5px;color:#c4b5fd;margin-top:4px;">Share this code with your friend</div>
+
+          <button type="button" class="tka-code-dashed-box" onclick="copyChallengeCode()" title="Tap to copy code">
+            <span class="tka-mono" style="font-size:28px;font-weight:900;letter-spacing:0.14em;color:#ffffff;">${esc(code)}</span>
+            <i class="fa-regular fa-copy" style="font-size:18px;color:#93c5fd;"></i>
+          </button>
+
+          <div class="tka-neon-spinner"></div>
+
+          <div style="font-size:13.5px;font-weight:700;color:#f8fafc;line-height:1.45;max-width:220px;margin:0 auto 22px;">
+            Waiting for your friend<br/>to join the battle…
+          </div>
+
+          ${
+            ch.createdBy === uid
+              ? `<button type="button" class="tka-btn tka-btn-purple" style="width:100%;" onclick="taskoraLeaveChallenge('${escJsAttr(code)}')">
+                  <i class="fa-solid fa-xmark"></i>
+                  <span>Cancel Battle</span>
+                </button>`
+              : `<button type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
+                  Join Battle (${stakeValue} pts)
+                </button>`
+          }
+        </div>
+      `;
+    }
+
+    if (ch.status === "ready") {
+      return `
+        <div class="tka-panel" style="padding:22px 16px;text-align:center;">
+          <div style="font-size:18px;font-weight:800;color:#ffffff;">${esc(ch.title || "Focus Battle")}</div>
+          <div class="tka-mono" style="font-size:12px;color:#fbbf24;margin-top:4px;">${fmt(goalMs)} · ${stakeValue * 2} pts</div>
+
+          <div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:22px 0;">
+            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+              ${duelAvatarHTML(me?.name || "You", "cyan", 64, me || playerProfile)}
+              <span style="font-size:12.5px;font-weight:800;color:#ffffff;">${esc(me?.name || "You")}</span>
+            </div>
+            <div class="tka-vs-bolt" style="font-size:26px;">VS</div>
+            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+              ${duelAvatarHTML(opp?.name || "Rival", "crimson", 64, opp)}
+              <span style="font-size:12.5px;font-weight:800;color:#ffffff;">${esc(opp?.name || "Rival")}</span>
+            </div>
+          </div>
+
+          <div style="font-size:13.5px;font-weight:800;color:#34d399;margin-bottom:14px;">Starting Focus Battle…</div>
+
+          ${
+            me
+              ? `<button type="button" class="tka-btn tka-btn-ghost" style="width:100%;" onclick="taskoraLeaveChallenge('${escJsAttr(code)}')">
+                  Leave
+                </button>`
+              : ""
+          }
+        </div>
+      `;
+    }
+
+    const isWin = ch.status === "completed" && ch.winnerUid === uid;
+    const isDraw = ch.status === "draw";
+    const claimed = !!me?.payoutApplied;
+    const amount = stakeValue * 2;
+
+    return `
+      <div style="text-align:center;">
+        ${victoryTrophyRibbonSVG(isWin ? "You Won!" : isDraw ? "Draw!" : "Battle Ended", isWin || isDraw)}
+        ${buildResultComparisonHTML(ch)}
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px;">
+          ${
+            isWin && !claimed
+              ? `<button type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraClaimPrize()">
+                  <i class="fa-solid fa-coins"></i> Claim +${amount} PTS
+                </button>`
+              : ""
+          }
+          <button type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraSetArenaView('history')">
+            <i class="fa-solid fa-chart-simple"></i> View History
+          </button>
+          <button type="button" class="tka-btn tka-btn-purple-outline" style="width:100%;" onclick="taskoraBackToChallengeList()">
+            <i class="fa-solid fa-house"></i> Back to Home
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  /* FIND BATTLE VIEW (Invite Code + Open Public Battles) */
   function renderFindView() {
     const rows = Object.entries(publicChallenges)
       .filter(([, ch]) => ch && ch.status === "open" && ch.createdBy !== uid)
       .sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
-    const isGrid = findLayout === "grid";
 
     return `
-      <div class="tka-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;">
-          <div style="display:inline-flex;background:var(--tka-input-bg);border:1px solid var(--tka-border);border-radius:12px;padding:3px;">
-            <button type="button" onclick="taskoraSetFindLayout('grid')" style="border:none;border-radius:9px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer;background:${isGrid ? "var(--accent-primary)" : "transparent"};color:${isGrid ? "#ffffff" : "#94a3b8"};">
-              <i class="fa-solid fa-grip"></i>
-            </button>
-            <button type="button" onclick="taskoraSetFindLayout('list')" style="border:none;border-radius:9px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer;background:${!isGrid ? "var(--accent-primary)" : "transparent"};color:${!isGrid ? "#ffffff" : "#94a3b8"};">
-              <i class="fa-solid fa-list"></i>
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="tka-panel" style="padding:16px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <span style="font-size:13.5px;font-weight:800;color:#ffffff;">Enter Friend's Battle Code</span>
+            <button type="button" onclick="taskoraRefreshPublicChallenges()" class="tka-icon-btn" style="width:32px;height:32px;" aria-label="Refresh">
+              <i class="fa-solid fa-rotate" style="font-size:11px;"></i>
             </button>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <button type="button" onclick="taskoraRefreshPublicChallenges()" class="tka-icon-btn" style="width:34px;height:34px;" aria-label="Refresh">
-              <i class="fa-solid fa-rotate" style="font-size:12px;"></i>
-            </button>
-            <button type="button" onclick="taskoraToggleDiagnostics()" class="tka-icon-btn" style="width:34px;height:34px;" aria-label="Diagnostics">
-              <i class="fa-solid fa-gear" style="font-size:12px;"></i>
+
+          <div style="display:flex;align-items:center;gap:8px;">
+            <input
+              id="tkaQuickCodeInput"
+              type="text"
+              maxlength="6"
+              value="${esc(joinInputCode)}"
+              oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6)"
+              placeholder="e.g. 7F3K9"
+              class="tka-input tka-mono"
+              style="letter-spacing:0.16em;text-transform:uppercase;"
+            />
+            <button type="button" onclick="taskoraOpenJoinCode(document.getElementById('tkaQuickCodeInput').value)" class="tka-btn tka-btn-gold" style="min-height:44px;padding:10px 20px;flex-shrink:0;">
+              Join
             </button>
           </div>
         </div>
 
-        <div style="display:flex;align-items:center;gap:6px;background:var(--tka-input-bg);border:1px solid var(--tka-border);border-radius:16px;padding:4px 6px 4px 12px;margin-bottom:14px;">
-          <i class="fa-solid fa-key" style="color:#64748b;font-size:12px;"></i>
-          <input
-            id="tkaQuickCodeInput"
-            type="text"
-            maxlength="6"
-            value="${esc(joinInputCode)}"
-            oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6)"
-            placeholder="Invite code"
-            class="tka-mono"
-            style="flex:1;background:transparent;border:none;color:#ffffff;font-size:13px;font-weight:700;letter-spacing:0.14em;outline:none;padding:8px 0;"
-          />
-          <button type="button" onclick="taskoraOpenJoinCode(document.getElementById('tkaQuickCodeInput').value)" class="tka-btn tka-btn-primary" style="min-height:34px;padding:6px 14px;font-size:12px;">
-            Join
-          </button>
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:14.5px;font-weight:800;color:#ffffff;">Open Battles</span>
+          <span class="tka-mono" style="font-size:11px;font-weight:700;color:#c4b5fd;">${rows.length} live</span>
         </div>
-
-        ${
-          diagOpen
-            ? `
-          <div class="tka-subcard" style="padding:12px;margin-bottom:14px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-              <span style="font-size:11px;font-weight:700;color:#cbd5e1;">Diagnostics</span>
-              <button type="button" onclick="taskoraFirebaseCheck()" class="tka-btn tka-btn-ghost" style="min-height:30px;padding:4px 10px;font-size:11px;">Run</button>
-            </div>
-            <pre id="chDiagOut" class="hidden tka-mono" style="margin:0;white-space:pre-wrap;font-size:11px;color:#34d399;background:var(--tka-input-bg);padding:10px;border-radius:12px;border:1px solid var(--tka-border);"></pre>
-          </div>
-        `
-            : ""
-        }
 
         ${
           rows.length
-            ? isGrid
-              ? `
-            <div class="tka-grid-2">
-              ${rows
+            ? rows
                 .map(([code, ch]) => {
                   const isMini = getBattleMode(ch) === "minitasks";
                   return `
-                    <div class="tka-subcard" style="padding:14px;display:flex;flex-direction:column;justify-content:space-between;">
-                      <div>
-                        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
-                          <div style="min-width:0;">
-                            <span style="display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;margin-bottom:5px;background:${
-                              isMini ? "rgba(34,211,238,0.14);color:#67e8f9;" : "rgba(99,102,241,0.18);color:#c7d2fe;"
-                            }">${isMini ? "Tasks + Timer" : "Focus Timer"}</span>
-                            <div style="font-size:14px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
-                            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${esc(ch.creatorName || "Player")}</div>
+                    <div class="tka-panel" style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                      <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+                        ${duelAvatarHTML(ch.creatorName || "Host", "crimson", 48, { avatarId: ch.creatorAvatarId, avatarUrl: ch.creatorAvatarUrl, photoUrl: ch.creatorPhotoUrl })}
+                        <div style="min-width:0;">
+                          <div style="font-size:14px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
+                          <div style="font-size:11.5px;color:#c4b5fd;margin-top:2px;">
+                            ${esc(ch.creatorName || "Player")} · ${isMini ? "Timer + Tasks" : "Focus Timer"}
                           </div>
-                          <span class="tka-mono" style="font-size:10px;font-weight:700;color:#94a3b8;background:rgba(255,255,255,0.06);padding:3px 7px;border-radius:8px;">${esc(code)}</span>
-                        </div>
-                        <div style="margin-top:12px;display:flex;justify-content:space-between;font-size:12px;">
-                          <span class="tka-mono" style="font-weight:700;color:#e2e8f0;">${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
-                          <span class="tka-mono" style="font-weight:700;color:#fbbf24;">${Number(ch.stake || 0)} pts</span>
+                          <div class="tka-mono" style="font-size:11.5px;font-weight:800;color:#fbbf24;margin-top:3px;">
+                            ${Number(ch.stake || 0)} pts · ${fmtMinutesLabel(ch.goalMinutes || 25)}
+                          </div>
                         </div>
                       </div>
-                      <button type="button" class="tka-btn tka-btn-primary" style="width:100%;margin-top:12px;min-height:38px;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
+                      <button type="button" class="tka-btn tka-btn-gold" style="min-height:38px;padding:8px 16px;font-size:12.5px;flex-shrink:0;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
                         Join
                       </button>
                     </div>
                   `;
                 })
-                .join("")}
-            </div>
-          `
-              : `
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${rows
-                .map(([code, ch]) => {
-                  const isMini = getBattleMode(ch) === "minitasks";
-                  return `
-                  <div class="tka-subcard" style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
-                    <div style="display:flex;align-items:center;gap:11px;min-width:0;">
-                      ${avatarHTML(ch.creatorName || "Host", "rival", "sm", { avatarId: ch.creatorAvatarId, avatarUrl: ch.creatorAvatarUrl, photoUrl: ch.creatorPhotoUrl })}
-                      <div style="min-width:0;">
-                        <div style="font-size:13.5px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
-                        <div style="font-size:11px;color:#94a3b8;margin-top:2px;display:flex;gap:7px;flex-wrap:wrap;">
-                          <span>${esc(ch.creatorName || "Player")}</span>
-                          <span>· ${isMini ? "Tasks + Timer" : "Focus Timer"}</span>
-                          <span class="tka-mono" style="color:#fbbf24;font-weight:700;">· ${Number(ch.stake || 0)} pts</span>
-                          <span>· ${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
-                        </div>
-                      </div>
-                    </div>
-                    <button type="button" class="tka-btn tka-btn-primary" style="min-height:36px;padding:7px 15px;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
-                      Join
-                    </button>
-                  </div>
-                `;
-                })
-                .join("")}
-            </div>
-          `
+                .join("")
             : `
-          <div style="padding:26px 14px;text-align:center;">
-            <div style="font-size:13px;font-weight:700;color:#cbd5e1;">No open battles right now</div>
-            <button type="button" class="tka-btn tka-btn-primary" style="margin-top:12px;" onclick="taskoraSetArenaView('create')">
-              Create Battle
-            </button>
-          </div>
-        `
+              <div class="tka-panel" style="padding:26px 16px;text-align:center;">
+                <div style="font-size:13.5px;font-weight:800;color:#e2e8f0;">No public battles waiting</div>
+                <p style="font-size:12px;color:#a5b4fc;margin:6px 0 14px;">Create a room and share your 6-character code!</p>
+                <button type="button" class="tka-btn tka-btn-gold" style="min-height:44px;" onclick="taskoraSetArenaView('create')">
+                  <i class="fa-solid fa-plus"></i> Create Battle
+                </button>
+              </div>
+            `
         }
       </div>
     `;
   }
 
+  /* JOIN PREVIEW VIEW */
   function renderJoinView() {
     const p = joinPreview;
     const codeVal = joinInputCode || p?.code || "";
@@ -4148,9 +3584,9 @@
     const isMini = p?.mode === "minitasks";
 
     return `
-      <div class="tka-card">
+      <div class="tka-panel" style="padding:18px;">
         <div style="margin-bottom:14px;">
-          <label class="tka-label" for="challengeJoinCode">Invite Code</label>
+          <label class="tka-label" for="challengeJoinCode">Room Code</label>
           <div style="display:flex;gap:8px;">
             <input
               id="challengeJoinCode"
@@ -4162,47 +3598,47 @@
               class="tka-input tka-mono"
               style="letter-spacing:0.18em;text-transform:uppercase;"
             />
-            <button type="button" class="tka-btn tka-btn-ghost" onclick="taskoraLookupJoinCode(document.getElementById('challengeJoinCode').value)" style="flex-shrink:0;">
+            <button type="button" class="tka-btn tka-btn-ghost" style="min-height:44px;padding:0 14px;" onclick="taskoraLookupJoinCode(document.getElementById('challengeJoinCode').value)">
               <i class="fa-solid fa-magnifying-glass"></i>
             </button>
           </div>
-          ${joinLookupPending ? `<div style="font-size:11px;color:#a5b4fc;margin-top:6px;">Searching…</div>` : ""}
+          ${joinLookupPending ? `<div style="font-size:11px;color:#fbbf24;margin-top:6px;">Searching room…</div>` : ""}
           ${joinLookupError ? `<div style="font-size:11px;color:#fb7185;margin-top:6px;">${esc(joinLookupError)}</div>` : ""}
         </div>
 
         <div class="tka-subcard" style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:12px 8px;margin-bottom:16px;">
           <div>
-            <div style="font-size:10px;font-weight:600;color:#94a3b8;">Stake</div>
+            <div style="font-size:10px;font-weight:700;color:#c4b5fd;">Stake</div>
             <div class="tka-mono" style="font-size:14px;font-weight:800;color:#fbbf24;margin-top:3px;">${p ? p.stake + " pts" : "--"}</div>
           </div>
-          <div style="border-left:1px solid var(--tka-border);border-right:1px solid var(--tka-border);">
-            <div style="font-size:10px;font-weight:600;color:#94a3b8;">Focus Target</div>
+          <div style="border-left:1px solid rgba(255,255,255,0.1);border-right:1px solid rgba(255,255,255,0.1);">
+            <div style="font-size:10px;font-weight:700;color:#c4b5fd;">Focus Goal</div>
             <div class="tka-mono" style="font-size:14px;font-weight:800;color:#ffffff;margin-top:3px;">${p ? fmtMinutesLabel(p.goalMinutes) : "--"}</div>
           </div>
           <div>
-            <div style="font-size:10px;font-weight:600;color:#94a3b8;">Goal Period</div>
+            <div style="font-size:10px;font-weight:700;color:#c4b5fd;">Deadline</div>
             <div class="tka-mono" style="font-size:14px;font-weight:800;color:#ffffff;margin-top:3px;">${p ? fmtChallengeDeadline(p) : "--"}</div>
           </div>
         </div>
 
         ${isMini ? renderTaskSelectorUI(joinTaskForm, "join") : ""}
 
-        <div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:16px 0 18px;">
+        <div style="display:flex;align-items:center;justify-content:center;gap:20px;margin:16px 0 18px;">
           <div style="display:flex;flex-direction:column;align-items:center;gap:6px;max-width:110px;">
-            ${avatarHTML(myName, "", "lg", playerProfile)}
-            <span style="font-size:12px;font-weight:700;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(myName)}</span>
+            ${duelAvatarHTML(myName, "cyan", 64, playerProfile)}
+            <span style="font-size:12.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(myName)}</span>
           </div>
-          <div class="tka-vs-crest">VS</div>
+          <div class="tka-vs-bolt" style="font-size:26px;">VS</div>
           <div style="display:flex;flex-direction:column;align-items:center;gap:6px;max-width:110px;">
-            ${avatarHTML(p ? rivalName : "?", "rival", "lg", { avatarId: p?.rivalAvatarId, avatarUrl: p?.rivalAvatarUrl, photoUrl: p?.rivalPhotoUrl })}
-            <span style="font-size:12px;font-weight:700;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(rivalName)}</span>
+            ${duelAvatarHTML(p ? rivalName : "?", "crimson", 64, { avatarId: p?.rivalAvatarId, avatarUrl: p?.rivalAvatarUrl, photoUrl: p?.rivalPhotoUrl })}
+            <span style="font-size:12.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(rivalName)}</span>
           </div>
         </div>
 
         <button
           id="tkaAcceptBattleBtn"
           type="button"
-          class="tka-btn tka-btn-primary"
+          class="tka-btn tka-btn-gold"
           style="width:100%;"
           onclick="joinTaskoraChallenge(document.getElementById('challengeJoinCode').value)"
         >
@@ -4212,204 +3648,163 @@
     `;
   }
 
-  function renderMatchView(ch) {
-    const code = ch.code || activeCode;
-    const members = Object.values(ch.members || {});
-    const me = ch.members?.[uid];
-    const opp = members.find((m) => m.uid !== uid);
-    const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 30) * 60000;
-    const stakeValue = Number(ch.stake ?? 0);
-    const isMini = getBattleMode(ch) === "minitasks";
+  /* SCREEN 6: BATTLE HISTORY (All / Wins / Losses Pills + Crossed Swords Cards + Show Full History) */
+  function renderHistoryView(history) {
+    const filtered = history.filter(([, h]) => {
+      const isWin = h.status === "completed" && h.winnerUid === uid;
+      const isLoss = h.status === "completed" && h.winnerUid && h.winnerUid !== uid;
+      if (historyFilter === "wins") return isWin;
+      if (historyFilter === "losses") return isLoss;
+      return true;
+    });
 
-    if (ch.status === "open") {
-      return `
-        <div class="tka-card" style="text-align:center;">
-          <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:14px;">
-            ${avatarHTML(me?.name || getMyDisplayName(), "", "", me || playerProfile)}
-            <div style="text-align:left;">
-              <div style="font-size:15px;font-weight:800;color:#ffffff;">${esc(ch.title || "Focus Battle")}</div>
-              <div style="font-size:11.5px;color:#94a3b8;">${isMini ? "Timer + Tasks" : "Focus Timer"} · ${fmtMinutesLabel(ch.goalMinutes || 30)} · <span class="tka-mono" style="color:#fbbf24;font-weight:700;">${stakeValue * 2} PTS</span></div>
-            </div>
-          </div>
-
-          <div style="display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;">
-            <div class="tka-mono" style="padding:10px 16px;border-radius:14px;background:var(--tka-input-bg);border:1px solid var(--tka-border);font-size:20px;font-weight:800;letter-spacing:0.22em;color:#fbbf24;">
-              ${esc(code)}
-            </div>
-            <button type="button" class="tka-btn tka-btn-primary" onclick="copyChallengeCode()">
-              <i class="fa-regular fa-copy"></i> Copy Code
-            </button>
-          </div>
-
-          <div class="tka-radar-wrap">
-            <div class="tka-radar-dish">
-              <div class="tka-radar-ring" style="inset:18px;"></div>
-              <div class="tka-radar-ring" style="inset:42px;"></div>
-              <div class="tka-radar-ring" style="inset:64px;"></div>
-              <div class="tka-radar-sweep"></div>
-              <span class="tka-radar-blip" style="top:34px;left:40px;background:#fbbf24;box-shadow:0 0 10px #fbbf24;"></span>
-              <span class="tka-radar-blip" style="bottom:32px;left:54px;background:#22d3ee;box-shadow:0 0 10px #22d3ee;animation-delay:0.65s;"></span>
-              <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">
-                <span style="width:10px;height:10px;border-radius:50%;background:var(--accent-primary);box-shadow:0 0 14px var(--accent-primary);"></span>
-              </div>
-            </div>
-          </div>
-
-          <div style="font-size:14px;font-weight:700;color:#e2e8f0;margin-bottom:16px;">Waiting for opponent…</div>
-
-          ${
-            ch.createdBy === uid
-              ? `<button type="button" class="tka-btn tka-btn-outline-coral" style="width:100%;" onclick="taskoraLeaveChallenge('${escJsAttr(code)}')">
-                  Cancel Battle
-                </button>`
-              : `<button type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
-                  Join Battle (${stakeValue} pts)
-                </button>`
-          }
-        </div>
-      `;
-    }
-
-    if (ch.status === "ready") {
-      return `
-        <div class="tka-card" style="text-align:center;">
-          <div style="font-size:18px;font-weight:800;color:#ffffff;">${esc(ch.title || "Focus Battle")}</div>
-          <div class="tka-mono" style="font-size:11.5px;color:#94a3b8;margin-top:4px;">${fmt(goalMs)} · ${stakeValue * 2} PTS</div>
-
-          <div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:22px 0;">
-            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
-              ${avatarHTML(me?.name || "You", "", "lg", me || playerProfile)}
-              <span style="font-size:12px;font-weight:700;color:#ffffff;">${esc(me?.name || "You")}</span>
-            </div>
-            <div class="tka-vs-crest">VS</div>
-            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
-              ${avatarHTML(opp?.name || "Rival", "rival", "lg", opp)}
-              <span style="font-size:12px;font-weight:700;color:#ffffff;">${esc(opp?.name || "Rival")}</span>
-            </div>
-          </div>
-
-          <div class="tka-subcard" style="padding:14px;margin-bottom:14px;">
-            <div style="font-size:13px;font-weight:700;color:#fbbf24;">Starting Battle…</div>
-          </div>
-
-          ${
-            me
-              ? `<button type="button" class="tka-btn tka-btn-outline-coral" style="width:100%;" onclick="taskoraLeaveChallenge('${escJsAttr(code)}')">
-                  Leave
-                </button>`
-              : ""
-          }
-        </div>
-      `;
-    }
-
-    const isWin = ch.status === "completed" && ch.winnerUid === uid;
-    const isDraw = ch.status === "draw";
-    const isFailed = ch.status === "failed";
-    const isCancelled = ch.status === "cancelled";
-    const claimed = !!me?.payoutApplied;
-    const amount = stakeValue * 2;
+    const visibleList = window.taskoraFullHistory ? filtered : filtered.slice(0, 6);
 
     return `
-      <div class="tka-card" style="text-align:center;">
-        <div style="font-size:26px;font-weight:800;color:${
-          isWin ? "#34d399" : isDraw ? "#22d3ee" : isCancelled || isFailed ? "#fbbf24" : "#fb7185"
-        };">
-          ${isWin ? "Victory!" : isDraw ? "Draw!" : isCancelled ? "Cancelled" : isFailed ? "Expired" : "Defeat"}
+      <div>
+        <!-- FILTER PILLS (All / Wins / Losses) -->
+        <div class="tka-filter-row">
+          <button type="button" class="tka-filter-pill ${historyFilter === "all" ? "active" : ""}" onclick="taskoraSetHistoryFilter('all')">All</button>
+          <button type="button" class="tka-filter-pill ${historyFilter === "wins" ? "active" : ""}" onclick="taskoraSetHistoryFilter('wins')">Wins</button>
+          <button type="button" class="tka-filter-pill ${historyFilter === "losses" ? "active" : ""}" onclick="taskoraSetHistoryFilter('losses')">Losses</button>
         </div>
 
-        <div style="margin:12px 0;">
-          ${isWin ? trophySVG(78) : isDraw ? scaleDrawSVG(78) : isCancelled || isFailed ? hourglassSVG(74) : crossedSwordsSVG(78)}
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${
+            visibleList.length
+              ? visibleList
+                  .map(([code, h]) => {
+                    const isWin = h.status === "completed" && h.winnerUid === uid;
+                    const isLoss = h.status === "completed" && h.winnerUid && h.winnerUid !== uid;
+                    const isMini = getBattleMode(h) === "minitasks";
+                    const pillLabel = isWin ? "Won" : isLoss ? "Lost" : h.status === "draw" ? "Draw" : "Ended";
+                    const pillBg = isWin ? "#22c55e" : isLoss ? "#ef4444" : "#64748b";
+                    const pillColor = isWin ? "#052e16" : "#ffffff";
+                    const isOpen = expandedHistoryCode === code;
+                    const opp = Object.values(h.members || {}).find((m) => m.uid !== uid);
+                    const myRes = h.results?.[uid];
+                    const oppRes = opp ? h.results?.[opp.uid] : null;
+
+                    return `
+                      <div class="tka-panel" style="overflow:hidden;">
+                        <button type="button" onclick="taskoraToggleHistoryRow('${escJsAttr(code)}')" style="width:100%;padding:14px 16px;background:transparent;border:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;text-align:left;">
+                          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+                            <div style="width:40px;height:40px;border-radius:12px;background:rgba(139,92,246,0.22);border:1px solid rgba(167,139,250,0.3);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+                              ${crossedSwordsBadgeSVG(20)}
+                            </div>
+                            <div style="min-width:0;">
+                              <div style="font-size:14px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                                ${isMini ? "Focus Timer + Tasks" : esc(h.title || "Focus Timer")}
+                              </div>
+                              <div style="font-size:11px;color:#a5b4fc;margin-top:2px;">
+                                ${fmtHistoryDate(h.endedAt || h.createdAt)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <span style="padding:4px 12px;border-radius:999px;font-size:11.5px;font-weight:800;background:${pillBg};color:${pillColor};flex-shrink:0;">
+                            ${pillLabel}
+                          </span>
+                        </button>
+
+                        ${
+                          isOpen
+                            ? `
+                          <div style="padding:10px 16px 14px;border-top:1px solid rgba(255,255,255,0.08);font-size:11.5px;color:#cbd5e1;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                            <span>vs <strong style="color:#ffffff;">${esc(opp?.name || "Rival")}</strong> · ${
+                                myRes && oppRes
+                                  ? `${fmtScoreNum(myRes.totalBattleScore)} vs ${fmtScoreNum(oppRes.totalBattleScore)} pts`
+                                  : fmtMinutesLabel(h.goalMinutes || 25)
+                              }</span>
+                            <span class="tka-mono" style="color:#fbbf24;">Stake: ${Number(h.stake || 0)} pts</span>
+                          </div>
+                        `
+                            : ""
+                        }
+                      </div>
+                    `;
+                  })
+                  .join("")
+              : `
+                <div class="tka-panel" style="padding:26px 16px;text-align:center;">
+                  <div style="font-size:13px;font-weight:700;color:#cbd5e1;">No battles in this category</div>
+                </div>
+              `
+          }
         </div>
 
         ${
-          !isCancelled && !isFailed
-            ? `<div class="tka-mono" style="font-size:26px;font-weight:800;color:${
-                isWin ? "#fbbf24" : isDraw ? "#22d3ee" : "#fb7185"
-              };">
-                ${isWin ? "+" + amount + " PTS" : isDraw ? "Refunded" : "−" + stakeValue + " PTS"}
-              </div>`
+          filtered.length > 6
+            ? `<button type="button" onclick="taskoraToggleFullHistory()" class="tka-btn tka-btn-purple" style="width:100%;margin-top:14px;">
+                <i class="fa-solid ${window.taskoraFullHistory ? "fa-chevron-up" : "fa-chevron-down"}"></i>
+                <span>${window.taskoraFullHistory ? "Show Less" : "Show Full History"}</span>
+              </button>`
             : ""
         }
-
-        ${buildResultComparisonHTML(ch)}
-
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
-          ${
-            isWin && !claimed
-              ? `<button type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="taskoraClaimPrize()">
-                  Claim ${amount} PTS
-                </button>`
-              : ""
-          }
-          <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;" onclick="taskoraDeleteEnded('${escJsAttr(code)}')">
-            Remove
-          </button>
-        </div>
       </div>
     `;
   }
 
+  /* SCREEN 5: VICTORY / RESULT COMPARISON (Cyan vs Crimson Avatars, Crown on Winner, +100 / -100) */
   function buildResultComparisonHTML(ch) {
-    if (!ch || !ch.results) return "";
-    const meRes = ch.results[uid];
-    const oppRes = Object.values(ch.results).find((r) => r && r.uid !== uid);
-    if (!meRes || !oppRes) return "";
+    if (!ch) return "";
+    const me = ch.members?.[uid];
+    const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
+    const meRes = ch.results?.[uid];
+    const oppRes = opp ? ch.results?.[opp.uid] : null;
     const isMini = getBattleMode(ch) === "minitasks";
+    const stake = Number(ch.stake || 0);
+    const isWin = ch.status === "completed" && ch.winnerUid === uid;
+    const oppWon = ch.status === "completed" && opp && ch.winnerUid === opp.uid;
+
+    const myName = meRes?.name || me?.name || getMyDisplayName();
+    const oppName = oppRes?.name || opp?.name || "Rival";
 
     const myScoreObj = computeBattleScore(
-      meRes.validFocusMs,
-      meRes.completedMiniTasksCount,
+      meRes?.validFocusMs ?? 0,
+      meRes?.completedMiniTasksCount ?? 0,
       isMini,
-      !!meRes.finishedFirst
+      !!meRes?.finishedFirst
     );
     const oppScoreObj = computeBattleScore(
-      oppRes.validFocusMs,
-      oppRes.completedMiniTasksCount,
+      oppRes?.validFocusMs ?? 0,
+      oppRes?.completedMiniTasksCount ?? 0,
       isMini,
-      !!oppRes.finishedFirst
+      !!oppRes?.finishedFirst
     );
-    const myTotal = meRes.totalBattleScore ?? myScoreObj.totalPoints;
-    const oppTotal = oppRes.totalBattleScore ?? oppScoreObj.totalPoints;
-    const myBonus = Number(meRes.speedBonus ?? myScoreObj.speedBonus ?? 0);
-    const oppBonus = Number(oppRes.speedBonus ?? oppScoreObj.speedBonus ?? 0);
+
+    const myTotalPts = meRes?.totalBattleScore ?? myScoreObj.totalPoints;
+    const oppTotalPts = oppRes?.totalBattleScore ?? oppScoreObj.totalPoints;
+    const myNetDelta = isWin ? `+${stake}` : ch.status === "draw" ? "0" : `-${stake}`;
+    const oppNetDelta = oppWon ? `+${stake}` : ch.status === "draw" ? "0" : `-${stake}`;
 
     return `
-      <div class="tka-subcard" style="padding:11px;margin-top:10px;text-align:left;">
-        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8;margin-bottom:8px;text-align:center;">
-          ${isMini ? "Total Battle Points Breakdown" : "First to Finish Focus Timer"}
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <div style="padding:10px;border-radius:14px;background:var(--tka-input-bg);border:1px solid var(--tka-border);">
-            <div style="font-size:12px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(meRes.name || "You")}</div>
-            <div class="tka-mono" style="font-size:16px;font-weight:800;color:#fbbf24;margin-top:4px;">${fmtScoreNum(myTotal)} PTS</div>
-            <div class="tka-mono" style="font-size:11px;color:#94a3b8;margin-top:4px;">Time: ${fmtFocusedMinutes(meRes.validFocusMs)} (+${fmtScoreNum(myScoreObj.focusPoints)})</div>
-            ${
-              isMini
-                ? `<div class="tka-mono" style="font-size:11px;color:#6ee7b7;margin-top:2px;">Tasks: ${Number(meRes.completedMiniTasksCount || 0)} (+${myScoreObj.taskPoints})</div>`
-                : ""
-            }
-            ${
-              myBonus > 0
-                ? `<div class="tka-mono" style="font-size:10.5px;color:#c7d2fe;margin-top:2px;">1st Finish: +${myBonus} PTS</div>`
-                : ""
-            }
+      <div style="display:flex;align-items:flex-start;justify-content:space-around;gap:14px;padding:14px 8px 6px;">
+        <!-- MY COLUMN -->
+        <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
+          ${duelAvatarHTML(myName, "cyan", 82, meRes || me || playerProfile, isWin)}
+          <div style="font-size:14.5px;font-weight:800;color:#ffffff;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">
+            ${esc(myName)}
           </div>
+          <div class="tka-mono" style="font-size:24px;font-weight:900;color:#ffffff;line-height:1;">
+            ${fmtScoreNum(myTotalPts)}
+          </div>
+          <div class="tka-mono" style="font-size:13px;font-weight:800;color:${isWin ? "#34d399" : "#fb7185"};">
+            (${myNetDelta})
+          </div>
+        </div>
 
-          <div style="padding:10px;border-radius:14px;background:var(--tka-input-bg);border:1px solid var(--tka-border);">
-            <div style="font-size:12px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(oppRes.name || "Rival")}</div>
-            <div class="tka-mono" style="font-size:16px;font-weight:800;color:#38bdf8;margin-top:4px;">${fmtScoreNum(oppTotal)} PTS</div>
-            <div class="tka-mono" style="font-size:11px;color:#94a3b8;margin-top:4px;">Time: ${fmtFocusedMinutes(oppRes.validFocusMs)} (+${fmtScoreNum(oppScoreObj.focusPoints)})</div>
-            ${
-              isMini
-                ? `<div class="tka-mono" style="font-size:11px;color:#6ee7b7;margin-top:2px;">Tasks: ${Number(oppRes.completedMiniTasksCount || 0)} (+${oppScoreObj.taskPoints})</div>`
-                : ""
-            }
-            ${
-              oppBonus > 0
-                ? `<div class="tka-mono" style="font-size:10.5px;color:#c7d2fe;margin-top:2px;">1st Finish: +${oppBonus} PTS</div>`
-                : ""
-            }
+        <!-- RIVAL COLUMN -->
+        <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
+          ${duelAvatarHTML(oppName, "crimson", 82, oppRes || opp, oppWon)}
+          <div style="font-size:14.5px;font-weight:800;color:#ffffff;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">
+            ${esc(oppName)}
+          </div>
+          <div class="tka-mono" style="font-size:24px;font-weight:900;color:#ffffff;line-height:1;">
+            ${fmtScoreNum(oppTotalPts)}
+          </div>
+          <div class="tka-mono" style="font-size:13px;font-weight:800;color:${oppWon ? "#34d399" : "#fb7185"};">
+            (${oppNetDelta})
           </div>
         </div>
       </div>
@@ -4442,8 +3837,8 @@
       rosterBatch: avatarShuffleBatch,
       points: points(),
       currentView,
+      historyFilter,
       activeCode,
-      findLayout,
       expandedHistoryCode,
       diagOpen,
       statusBannerMsg,
@@ -4453,6 +3848,11 @@
       joinLookupError,
       openCustomDropdown,
       createMode: createForm.mode,
+      createStake: createForm.stake,
+      createGoalVal: createForm.goalValue,
+      createGoalUnit: createForm.goalUnit,
+      createDeadVal: createForm.deadlineValue,
+      createDeadUnit: createForm.deadlineUnit,
       createProj: createForm.projectId,
       createTask: createForm.mainTaskId,
       createMinis: createForm.selectedMiniTaskIds.join(","),
@@ -4466,44 +3866,59 @@
   }
 
   function updateArenaHeaderTitle(activeCh) {
-    const sub = $("tkaHeaderSub");
-    const title = $("tkaHeaderTitle");
+    const leftBox = $("tkaTopbarLeft");
     const balEl = $("tkaHeaderBalance");
-    const navWrap = $("tkaNavDockWrap");
+    const topAv = $("tkaTopProfileAvatar");
 
-    if (balEl) {
-      balEl.textContent = points().toLocaleString();
+    if (balEl) balEl.textContent = points().toLocaleString();
+    if (topAv) {
+      topAv.innerHTML = duelAvatarHTML(getMyDisplayName(), "crimson", 34, playerProfile);
     }
 
-    const showNavDock = !isBootstrapping && !!(uid && playerProfile?.name) && !activeCh;
-    if (navWrap) {
-      navWrap.classList.toggle("tka-hidden", !showNavDock);
-      if (showNavDock) {
-        const activeTab = currentView === "create" ? "create" : currentView === "find" || currentView === "join" ? "find" : "lobby";
-        navWrap.querySelectorAll("[data-arena-tab]").forEach((btn) => {
-          btn.classList.toggle("active", btn.getAttribute("data-arena-tab") === activeTab);
-        });
+    if (leftBox) {
+      const isHomeLobby = !activeCh && currentView === "lobby";
+      if (isHomeLobby) {
+        leftBox.innerHTML = `
+          <button type="button" class="tka-icon-btn" style="width:32px;height:32px;border-radius:10px;" onclick="taskoraExitChallengeToMain()" aria-label="Exit to Taskora">
+            <i class="fa-solid fa-arrow-left" style="font-size:12px;"></i>
+          </button>
+          <div style="display:inline-flex;align-items:center;gap:7px;">
+            <i class="fa-solid fa-crown" style="color:#fbbf24;font-size:17px;"></i>
+            <span style="font-size:18px;font-weight:900;color:#ffffff;letter-spacing:-0.02em;">Taskora</span>
+          </div>
+        `;
+      } else {
+        const pageTitle = activeCh
+          ? activeCh.status === "open"
+            ? "Battle Room"
+            : activeCh.title || "Focus Battle"
+          : currentView === "create"
+          ? "Create Battle"
+          : currentView === "find"
+          ? "Find Battle"
+          : currentView === "join"
+          ? "Join Battle"
+          : currentView === "history"
+          ? "Battle History"
+          : "Focus Battles";
+        leftBox.innerHTML = `
+          <button type="button" class="tka-icon-btn" onclick="taskoraHandleHeaderBack()" aria-label="Back">
+            <i class="fa-solid fa-chevron-left" style="font-size:13px;"></i>
+          </button>
+          <h1 style="font-size:17px;font-weight:800;color:#ffffff;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pageTitle)}</h1>
+        `;
       }
     }
 
-    if (!sub || !title) return;
-
-    if (activeCh) {
-      sub.textContent = "Focus Arena";
-      title.textContent = activeCh.title || "Focus Battle";
-    } else if (currentView === "create") {
-      sub.textContent = "Focus Arena";
-      title.textContent = "Create Battle";
-    } else if (currentView === "find") {
-      sub.textContent = "Focus Arena";
-      title.textContent = "Join Battle";
-    } else if (currentView === "join") {
-      sub.textContent = "Join Battle";
-      title.textContent = joinPreview?.title || "Battle Preview";
-    } else {
-      sub.textContent = "Taskora";
-      title.textContent = "Focus Arena";
-    }
+    // Highlight active bottom dock tab
+    document.querySelectorAll(".tka-dock-item").forEach((btn) => {
+      const tab = btn.getAttribute("data-dock");
+      const isActive =
+        (tab === "lobby" && (currentView === "lobby" || currentView === "create") && !activeCh) ||
+        (tab === "history" && currentView === "history") ||
+        (tab === "find" && (currentView === "find" || currentView === "join" || !!activeCh));
+      btn.classList.toggle("active", isActive);
+    });
   }
 
   function render(force = false) {
@@ -4518,18 +3933,18 @@
         <button
           type="button"
           onclick="taskoraOpenChallengeArena('lobby')"
-          style="width:100%;padding:11px 14px;border-radius:16px;background:linear-gradient(135deg, rgba(99,102,241,0.18), rgba(34,211,238,0.1));border:1px solid rgba(99,102,241,0.34);color:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;text-align:left;"
+          style="width:100%;padding:12px 15px;border-radius:18px;background:linear-gradient(135deg, rgba(124,58,237,0.34), rgba(29,23,68,0.92));border:1px solid rgba(251,191,36,0.4);color:#ffffff;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;text-align:left;"
         >
-          <span style="display:flex;align-items:center;gap:9px;min-width:0;">
-            <span style="width:28px;height:28px;border-radius:9px;background:rgba(251,191,36,0.16);border:1px solid rgba(251,191,36,0.32);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
-              <i class="fa-solid fa-trophy" style="font-size:12px;"></i>
+          <span style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <span style="width:32px;height:32px;border-radius:10px;background:rgba(251,191,36,0.2);border:1px solid rgba(251,191,36,0.45);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <i class="fa-solid fa-crown" style="font-size:14px;"></i>
             </span>
             <span style="min-width:0;">
-              <span style="display:block;font-size:12.5px;font-weight:800;color:#ffffff;">Focus Arena · 1v1 Battles</span>
-              <span style="display:block;font-size:10.5px;color:#94a3b8;">Stake points &amp; race your focus timer</span>
+              <span style="display:block;font-size:13.5px;font-weight:800;color:#ffffff;">Focus Battles · 1v1 Arena</span>
+              <span style="display:block;font-size:11px;color:#c4b5fd;">Challenge your friends, win together!</span>
             </span>
           </span>
-          <span style="font-size:11px;font-weight:800;color:#fbbf24;white-space:nowrap;">Enter <i class="fa-solid fa-chevron-right" style="font-size:9px;margin-left:3px;"></i></span>
+          <span style="padding:5px 12px;border-radius:999px;background:#fbbf24;color:#1c1305;font-size:11.5px;font-weight:800;white-space:nowrap;">Play</span>
         </button>
       `;
     }
@@ -4608,6 +4023,7 @@
     else if (currentView === "create") viewHtml = renderCreateView();
     else if (currentView === "find") viewHtml = renderFindView();
     else if (currentView === "join") viewHtml = renderJoinView();
+    else if (currentView === "history") viewHtml = renderHistoryView(history);
     else viewHtml = renderLobbyView(mine, history);
 
     const renderedShell = `
@@ -4661,18 +4077,73 @@
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <div>
               <div style="font-size:13px;font-weight:700;color:#ffffff;">${esc(ch.title || "Focus Battle")}</div>
-              <div style="font-size:11px;color:#94a3b8;">${esc(ch.creatorName || "Player")}</div>
+              <div style="font-size:11px;color:#c4b5fd;">${esc(ch.creatorName || "Player")}</div>
             </div>
-            <span class="tka-mono" style="font-size:11px;font-weight:700;color:#fbbf24;">${Number(ch.stake || 0)} pts</span>
+            <span class="tka-mono" style="font-size:11px;font-weight:800;color:#fbbf24;">${Number(ch.stake || 0)} pts</span>
           </div>
-          <button type="button" class="tka-btn tka-btn-primary" style="width:100%;margin-top:10px;min-height:36px;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
+          <button type="button" class="tka-btn tka-btn-gold" style="width:100%;margin-top:10px;min-height:38px;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
             Join
           </button>
         </div>`
           )
           .join("")
-      : '<div style="text-align:center;font-size:12px;color:#64748b;padding:12px;">No open battles</div>';
+      : '<div style="text-align:center;font-size:12px;color:#a5b4fc;padding:12px;">No open battles</div>';
   }
+
+  /* ==========================================================================
+     CREATE BATTLE STEPPERS & CYCLERS (Matches Screenshot 2 Interactive Controls)
+     ========================================================================== */
+
+  window.taskoraStepCreateStake = (delta) => {
+    const next = Math.max(25, Math.min(10000, (Number(createForm.stake) || 100) + delta));
+    createForm.stake = next;
+    playTacticalSfx("click");
+    render(true);
+  };
+
+  window.taskoraCycleFocusGoal = () => {
+    const presets = [15, 25, 30, 45, 60, 90];
+    const curMin = getCreateGoalMinutes();
+    const idx = presets.indexOf(curMin);
+    const nextMin = presets[(idx + 1) % presets.length];
+    createForm.goalValue = nextMin;
+    createForm.goalUnit = "min";
+    playTacticalSfx("click");
+    render(true);
+  };
+
+  window.taskoraCycleDeadline = () => {
+    const presets = [
+      { v: 30, u: "min" },
+      { v: 1, u: "hr" },
+      { v: 3, u: "hr" },
+      { v: 6, u: "hr" },
+      { v: 12, u: "hr" },
+      { v: 24, u: "hr" },
+    ];
+    const curIdx = presets.findIndex(
+      (p) => p.v === Number(createForm.deadlineValue) && p.u === createForm.deadlineUnit
+    );
+    const next = presets[(curIdx + 1) % presets.length];
+    createForm.deadlineValue = next.v;
+    createForm.deadlineUnit = next.u;
+    playTacticalSfx("click");
+    render(true);
+  };
+
+  window.taskoraSetHistoryFilter = (filter) => {
+    historyFilter = ["all", "wins", "losses"].includes(filter) ? filter : "all";
+    playTacticalSfx("click");
+    render(true);
+  };
+
+  window.taskoraOpenHistoryFromResult = () => {
+    $("battleResultModal")?.classList.remove("active");
+    activeCode = "";
+    currentView = "history";
+    render(true);
+    syncBodyScrollLock();
+  };
 
   /* ==========================================================================
      NAVIGATION & NOTIFICATION HOOKS
@@ -4695,7 +4166,7 @@
       window.taskoraSetArenaView("find");
       return;
     }
-    if (currentView === "create" || currentView === "find") {
+    if (currentView === "create" || currentView === "find" || currentView === "history") {
       window.taskoraSetArenaView("lobby");
       return;
     }
@@ -4738,7 +4209,6 @@
       } catch (_) {}
     }
 
-    // Ensure host bottom-nav highlights Home instead of leaving Challenge selected
     try {
       const navBtns = document.querySelectorAll(
         '[data-tab="home"], [data-tab="tasks"], [data-view="home"], [data-view="tasks"], #navHomeBtn, #navTasksBtn, nav button, .bottom-nav button, .nav-item'
@@ -4776,6 +4246,7 @@
     if (createForm.mode === "minitasks") {
       syncTaskSelectionForm(createForm);
     }
+    playTacticalSfx("click");
     render(true);
   };
 
@@ -4823,85 +4294,13 @@
     render(true);
   };
 
-  window.taskoraSetFindLayout = (layout) => {
-    findLayout = layout === "list" ? "list" : "grid";
-    render(true);
-  };
-
   window.taskoraToggleHistoryRow = (code) => {
     expandedHistoryCode = expandedHistoryCode === code ? null : code;
     render(true);
   };
 
-  window.taskoraToggleDiagnostics = () => {
-    diagOpen = !diagOpen;
-    render(true);
-  };
-
   window.taskoraClearStatus = () => {
     setStatusMessage("");
-  };
-
-  window.taskoraUpdateCreateField = (field, rawVal, rerenderNow = false) => {
-    if (field === "title") {
-      createForm.title = String(rawVal || "");
-    } else if (field === "goalValue") {
-      const maxVal = createForm.goalUnit === "hr" ? 24 : 360;
-      createForm.goalValue = Math.max(1, Math.min(maxVal, Math.round(Number(rawVal) || 1)));
-      if ($("tkaGoalBadge")) $("tkaGoalBadge").textContent = fmtMinutesLabel(getCreateGoalMinutes());
-      document.querySelectorAll("[data-goal-quick]").forEach((btn) => {
-        const expected = `${createForm.goalValue}-${createForm.goalUnit}`;
-        btn.classList.toggle("active", btn.getAttribute("data-goal-quick") === expected);
-      });
-    } else if (field === "stake") {
-      createForm.stake = Math.max(1, Math.round(Number(rawVal) || 1));
-      if ($("tkaPrizeBadge")) $("tkaPrizeBadge").textContent = `${createForm.stake * 2} PTS`;
-      if (rerenderNow && $("tkaCreateStakeInput")) $("tkaCreateStakeInput").value = String(createForm.stake);
-      document.querySelectorAll("[data-stake-preset]").forEach((btn) => {
-        btn.classList.toggle("active", Number(btn.getAttribute("data-stake-preset")) === createForm.stake);
-      });
-    } else if (field === "deadlineValue") {
-      const maxVal = createForm.deadlineUnit === "hr" ? 168 : 1440;
-      createForm.deadlineValue = Math.max(1, Math.min(maxVal, Math.round(Number(rawVal) || 1)));
-      if ($("tkaDeadlineBadge")) $("tkaDeadlineBadge").textContent = fmtMinutesLabel(getCreateDeadlineMinutes());
-      document.querySelectorAll("[data-deadline-quick]").forEach((btn) => {
-        const expected = `${createForm.deadlineValue}-${createForm.deadlineUnit}`;
-        btn.classList.toggle("active", btn.getAttribute("data-deadline-quick") === expected);
-      });
-    }
-    if (rerenderNow) render(true);
-  };
-
-  window.taskoraSetCreateUnit = (which, unit) => {
-    const cleanUnit = unit === "hr" ? "hr" : "min";
-    if (which === "goalUnit" && createForm.goalUnit !== cleanUnit) {
-      if (cleanUnit === "hr") {
-        createForm.goalValue = Math.max(1, Math.round((Number(createForm.goalValue) || 30) / 60));
-      } else {
-        createForm.goalValue = Math.min(360, Math.max(1, (Number(createForm.goalValue) || 1) * 60));
-      }
-      createForm.goalUnit = cleanUnit;
-    } else if (which === "deadlineUnit" && createForm.deadlineUnit !== cleanUnit) {
-      if (cleanUnit === "hr") {
-        createForm.deadlineValue = Math.max(1, Math.round((Number(createForm.deadlineValue) || 60) / 60));
-      } else {
-        createForm.deadlineValue = Math.min(1440, Math.max(1, (Number(createForm.deadlineValue) || 1) * 60));
-      }
-      createForm.deadlineUnit = cleanUnit;
-    }
-    render(true);
-  };
-
-  window.taskoraQuickSetGoal = (val, unit) => {
-    createForm.goalValue = Math.max(1, Number(val) || 1);
-    createForm.goalUnit = unit === "hr" ? "hr" : "min";
-    render(true);
-  };
-
-  window.taskoraQuickSetDeadline = (val, unit) => {
-    createForm.deadlineValue = Math.max(1, Number(val) || 1);
-    createForm.deadlineUnit = unit === "hr" ? "hr" : "min";
-    render(true);
   };
 
   /* ==========================================================================
@@ -4917,7 +4316,7 @@
     if (inp && inp.value !== cleaned) inp.value = cleaned;
 
     joinLookupError = "";
-    if (cleaned.length < 6) {
+    if (cleaned.length < 5) {
       joinPreview = null;
       clearTimeout(lookupTimer);
       return;
@@ -4925,14 +4324,14 @@
     clearTimeout(lookupTimer);
     lookupTimer = setTimeout(() => {
       window.taskoraLookupJoinCode(cleaned);
-    }, 200);
+    }, 220);
   };
 
   window.taskoraLookupJoinCode = async (rawCode) => {
     const code = String(rawCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
     joinInputCode = code;
-    if (code.length < 6) {
-      joinLookupError = "Enter a 6-character code.";
+    if (code.length < 5) {
+      joinLookupError = "Enter a valid battle code.";
       joinPreview = null;
       render(true);
       return;
@@ -4958,7 +4357,7 @@
           mode: getBattleMode(ch),
           title: ch.title || "Focus Battle",
           stake: Number(ch.stake || 0),
-          goalMinutes: Number(ch.goalMinutes || 0),
+          goalMinutes: Number(ch.goalMinutes || 25),
           deadlineHours: Number(ch.deadlineHours || 1),
           deadlineMinutes: Number(ch.deadlineMinutes || 0),
           status: ch.status || "open",
@@ -4991,13 +4390,13 @@
     joinLookupError = "";
     currentView = "join";
     render(true);
-    if (cleaned.length === 6) {
+    if (cleaned.length >= 5) {
       await window.taskoraLookupJoinCode(cleaned);
     }
   };
 
   /* ==========================================================================
-     MODALS, PROFILE SYNC & GAMER AVATAR PICKER
+     MODALS, PROFILE SYNC & AVATAR PICKER
      ========================================================================== */
 
   function openPointsModal(needed, title = "Not Enough Points", message = "") {
@@ -5101,7 +4500,7 @@
     const prev = $("tkaEditAvatarPreview");
     const nameVal = $("taskoraNameEditInput")?.value || getMyDisplayName();
     if (!prev) return;
-    applyAvatarToElement(prev, nameVal, {
+    applyDuelAvatarToElement(prev, nameVal, {
       avatarId: selectedEditAvatarId,
       avatarUrl: selectedEditAvatarUrl,
       photoUrl: selectedEditPhotoUrl,
@@ -5139,7 +4538,7 @@
     const err = $("taskoraNameEditError");
     if (!modal || !input) return;
     input.value = getMyDisplayName();
-    selectedEditAvatarId = playerProfile?.avatarId || "cyber_unit";
+    selectedEditAvatarId = playerProfile?.avatarId || "azure_hero";
     selectedEditAvatarUrl = playerProfile?.avatarUrl || getGamerAvatarPreset(selectedEditAvatarId)?.url || "";
     selectedEditPhotoUrl = playerProfile?.photoUrl || "";
     if (err) err.textContent = "";
@@ -5174,7 +4573,7 @@
     }
     try {
       const playerId = playerProfile?.playerId || "TAS-" + uid.slice(0, 8).toUpperCase();
-      const avatarId = selectedEditPhotoUrl ? "" : selectedEditAvatarId || "cyber_unit";
+      const avatarId = selectedEditPhotoUrl ? "" : selectedEditAvatarId || "azure_hero";
       const avatarUrl = selectedEditPhotoUrl
         ? ""
         : selectedEditAvatarUrl || getGamerAvatarPreset(avatarId)?.url || "";
@@ -5369,7 +4768,7 @@
         updatedAt: nowMs(),
       });
 
-      const goalMs = Number(ch.goalMinutes || 30) * 60000;
+      const goalMs = Number(ch.goalMinutes || 25) * 60000;
       await runSafeTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
         if (!cur) return;
         const validMs = getValidElapsedMs(cur, goalMs);
@@ -5384,7 +4783,7 @@
       playTacticalSfx(nowCompleted ? "task" : "click");
       notifyToast(
         nowCompleted
-          ? `Task Complete (+${POINTS_PER_MINI_TASK} PTS)`
+          ? `Task Complete (+${POINTS_PER_MINI_TASK} pts)`
           : "Mini-task unchecked",
         nowCompleted ? "success" : "info"
       );
@@ -5441,7 +4840,7 @@
       return;
     }
 
-    const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 30) * 60000;
+    const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
     const mode = getBattleMode(ch);
     const isMini = mode === "minitasks";
     const { task, timer } = ctx;
@@ -5508,7 +4907,7 @@
 
     if (me?.runningSince) {
       const added = Math.max(0, now - Number(me.runningSince));
-      const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 30) * 60000;
+      const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
       const isMini = getBattleMode(ch) === "minitasks";
       await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
         if (!cur || !cur.runningSince) return;
@@ -5561,7 +4960,7 @@
     if (!ch) return;
     const me = ch.members?.[uid];
     const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
-    const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 30) * 60000;
+    const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
     const mode = getBattleMode(ch);
     const isMini = mode === "minitasks";
 
@@ -5583,81 +4982,44 @@
 
     if ($("battleTimerTitle")) $("battleTimerTitle").textContent = ch.title || "Focus Battle";
     if ($("battleTimerStake")) $("battleTimerStake").textContent = Number(ch.stake || 0) * 2;
-    if ($("battleModeGoalHint")) {
-      $("battleModeGoalHint").textContent = isMini
-        ? `Target: ${fmtMinutesLabel(ch.goalMinutes || 30)} + Tasks (+${FIRST_FINISH_BONUS_PTS} 1st finish)`
-        : "First to finish focus timer wins";
-    }
 
     const sfxBtn = $("battleSfxToggleBtn");
     if (sfxBtn) {
       sfxBtn.innerHTML = battleSoundEnabled
         ? '<i class="fa-solid fa-volume-high" style="font-size:12px;"></i>'
-        : '<i class="fa-solid fa-volume-xmark" style="font-size:12px;color:#64748b;"></i>';
+        : '<i class="fa-solid fa-volume-xmark" style="font-size:12px;color:#94a3b8;"></i>';
     }
 
     const myNameStr = me?.name || getMyDisplayName();
     if ($("battleMyName")) $("battleMyName").textContent = myNameStr;
-    applyAvatarToElement($("battleMyAvatarBox"), myNameStr, me || playerProfile);
-    if ($("battleMyAvatarBox")) {
-      $("battleMyAvatarBox").classList.toggle("live-glow", !!me?.runningSince && !me?.finishedAt);
-    }
+    applyDuelAvatarToElement($("battleMyAvatarBox"), myNameStr, me || playerProfile);
 
     if ($("battleMyScorePill")) {
-      $("battleMyScorePill").textContent = `${fmtScoreNum(myScoreObj.totalPoints)} PTS`;
+      $("battleMyScorePill").textContent = `${fmtScoreNum(myScoreObj.totalPoints)} pts`;
     }
 
     const oppNameStr = opp?.name || "Rival";
     if ($("battleOppName")) $("battleOppName").textContent = oppNameStr;
-    applyAvatarToElement($("battleOppAvatarBox"), oppNameStr, opp);
+    applyDuelAvatarToElement($("battleOppAvatarBox"), oppNameStr, opp);
 
     if ($("battleOppScorePill")) {
-      $("battleOppScorePill").textContent = `${fmtScoreNum(oppScoreObj.totalPoints)} PTS`;
+      $("battleOppScorePill").textContent = `${fmtScoreNum(oppScoreObj.totalPoints)} pts`;
     }
-
-    const totalCombatPts = myScoreObj.totalPoints + oppScoreObj.totalPoints;
-    const youPct = totalCombatPts > 0 ? Math.min(92, Math.max(8, (myScoreObj.totalPoints / totalCombatPts) * 100)) : 50;
-    const oppPct = 100 - youPct;
-    if ($("battleMomentumYou")) $("battleMomentumYou").style.width = youPct.toFixed(1) + "%";
-    if ($("battleMomentumOpp")) $("battleMomentumOpp").style.width = oppPct.toFixed(1) + "%";
 
     const diffPts = Math.round((myScoreObj.totalPoints - oppScoreObj.totalPoints) * 10) / 10;
-    const diffPill = $("battleDiffPill");
-    if (diffPill) {
-      if (diffPts > 0.2) {
-        diffPill.textContent = `+${fmtScoreNum(diffPts)}`;
-        diffPill.style.color = "#34d399";
-        diffPill.style.borderColor = "rgba(52, 211, 153, 0.35)";
-      } else if (diffPts < -0.2) {
-        diffPill.textContent = `−${fmtScoreNum(Math.abs(diffPts))}`;
-        diffPill.style.color = "#fb7185";
-        diffPill.style.borderColor = "rgba(244, 63, 94, 0.35)";
-      } else {
-        diffPill.textContent = "TIED";
-        diffPill.style.color = "#94a3b8";
-        diffPill.style.borderColor = "rgba(255, 255, 255, 0.08)";
-      }
-    }
-
     const teleEl = $("battleTelemetryText");
     if (teleEl) {
       if (me?.finishedAt) {
-        teleEl.style.color = "#34d399";
-        teleEl.innerHTML = `<i class="fa-solid fa-flag-checkered"></i><span>TARGET COMPLETE · AWAITING SETTLEMENT</span>`;
+        teleEl.textContent = "Target complete! Waiting for rival… 🎉";
       } else if (diffPts > 0.2) {
-        teleEl.style.color = "#34d399";
-        teleEl.innerHTML = `<i class="fa-solid fa-fire-flame-curved"></i><span>IN THE LEAD · +${fmtScoreNum(diffPts)} PTS AHEAD</span>`;
+        teleEl.textContent = `You're ahead by +${fmtScoreNum(diffPts)} pts! Keep going! 🔥`;
         if (lastLeadState === "behind" && me?.runningSince) playTacticalSfx("lead");
         lastLeadState = "ahead";
       } else if (diffPts < -0.2) {
-        teleEl.style.color = "#fb7185";
-        teleEl.innerHTML = `<i class="fa-solid fa-bolt"></i><span>RIVAL LEADS · ${fmtScoreNum(Math.abs(diffPts))} PTS BEHIND</span>`;
+        teleEl.textContent = `Stay focused! Rival leads by ${fmtScoreNum(Math.abs(diffPts))} pts 💪`;
         lastLeadState = "behind";
       } else {
-        teleEl.style.color = "#a5b4fc";
-        teleEl.innerHTML = me?.runningSince
-          ? `<i class="fa-solid fa-crosshairs"></i><span>NECK AND NECK · STAY LOCKED IN</span>`
-          : `<i class="fa-solid fa-crosshairs"></i><span>READY TO ENGAGE</span>`;
+        teleEl.textContent = "Stay focused! 💪";
       }
     }
 
@@ -5666,36 +5028,31 @@
       const oppDone = !!opp?.finishedAt || oppElapsed >= goalMs;
       const oppActive = !!opp?.runningSince || oppElapsed > 0 || opp?.stage === "in_progress";
       if (oppDone) {
-        oppPill.className = "tka-opp-pill completed";
-        oppPill.textContent = "Completed";
+        oppPill.textContent = "DONE";
+        oppPill.style.color = "#34d399";
       } else if (oppActive) {
-        oppPill.className = "tka-opp-pill in_progress";
-        oppPill.textContent = opp?.runningSince ? "Focusing Live" : "In Progress";
+        oppPill.textContent = opp?.runningSince ? "FOCUSING" : "PAUSED";
+        oppPill.style.color = "#7dd3fc";
       } else {
-        oppPill.className = "tka-opp-pill waiting";
-        oppPill.textContent = "Standby";
+        oppPill.textContent = "READY";
+        oppPill.style.color = "#fbbf24";
       }
     }
-
-    const myPercent = Math.min(100, Math.round((myElapsed / Math.max(1, goalMs)) * 100));
-    if ($("battleMyProgress")) $("battleMyProgress").style.width = myPercent + "%";
-    if ($("battleMyProgressText")) $("battleMyProgressText").textContent = myPercent + "%";
-    if ($("battleMyProgressLabel")) $("battleMyProgressLabel").textContent = `${fmt(myElapsed)} / ${fmt(goalMs)}`;
 
     const checklistBox = $("battlePrivateChecklistBox");
     if (checklistBox) {
       if (isMini) {
         checklistBox.classList.remove("tka-hidden");
         checklistBox.innerHTML = `
-          <div class="tka-subcard" style="padding:11px 12px;">
+          <div class="tka-panel" style="padding:11px 12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;">
-              <span style="font-size:11px;font-weight:700;color:#cbd5e1;display:inline-flex;align-items:center;gap:6px;">
-                <i class="fa-solid fa-lock" style="color:var(--accent-primary);font-size:10px;"></i>
+              <span style="font-size:11px;font-weight:800;color:#e2e8f0;display:inline-flex;align-items:center;gap:6px;">
+                <i class="fa-solid fa-lock" style="color:#a78bfa;font-size:10px;"></i>
                 ${esc(priv?.mainTaskTitle || "Your Mini-Tasks")}
               </span>
-              <span class="tka-mono" style="font-size:11px;font-weight:700;color:#fbbf24;">+${POINTS_PER_MINI_TASK} PTS each</span>
+              <span class="tka-mono" style="font-size:11px;font-weight:800;color:#fbbf24;">+${POINTS_PER_MINI_TASK} pts each</span>
             </div>
-            <div style="display:flex;flex-direction:column;gap:5px;max-height:112px;overflow-y:auto;">
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:105px;overflow-y:auto;">
               ${
                 privTasks.length
                   ? privTasks
@@ -5707,17 +5064,17 @@
                         ${mt.completed ? "checked" : ""}
                         onchange="taskoraToggleBattleChecklistItem('${escJsAttr(mt.id)}')"
                       />
-                      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:600;${
-                        mt.completed ? "text-decoration:line-through;color:#94a3b8;" : "color:#f1f5f9;"
+                      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:700;${
+                        mt.completed ? "text-decoration:line-through;color:#94a3b8;" : "color:#ffffff;"
                       }">${esc(mt.title)}</span>
-                      <span class="tka-mono" style="font-size:10px;font-weight:700;color:${
-                        mt.completed ? "#34d399" : "#64748b"
+                      <span class="tka-mono" style="font-size:10px;font-weight:800;color:${
+                        mt.completed ? "#34d399" : "#94a3b8"
                       };">${mt.completed ? "+" + POINTS_PER_MINI_TASK : "0"}</span>
                     </label>
                   `
                       )
                       .join("")
-                  : `<div style="font-size:11px;color:#94a3b8;text-align:center;padding:6px;">No mini-tasks selected</div>`
+                  : `<div style="font-size:11px;color:#a5b4fc;text-align:center;padding:6px;">No mini-tasks selected</div>`
               }
             </div>
           </div>
@@ -5740,46 +5097,37 @@
     const remSec = f ? Math.max(0, Number(f.remainingSec || 0)) : totalSec;
 
     if ($("battleTimerClock")) $("battleTimerClock").textContent = fmt(remSec * 1000);
-    if ($("battleEngineLabel")) $("battleEngineLabel").textContent = `${effectiveWork}/${defaults.short}/${defaults.long}m`;
 
     const phaseEl = $("battlePomodoroPhase");
     if (phaseEl) {
       if (me?.finishedAt) {
-        phaseEl.textContent = "Target Complete";
+        phaseEl.textContent = "Completed";
         phaseEl.style.color = "#34d399";
       } else if (!f || f.phase === "work") {
-        phaseEl.textContent = "Focus";
-        phaseEl.style.color = "#a5b4fc";
+        phaseEl.textContent = "Focus Time";
+        phaseEl.style.color = "#cbd5e1";
       } else if (f.phase === "short") {
         phaseEl.textContent = "Short Break";
-        phaseEl.style.color = "#34d399";
+        phaseEl.style.color = "#fbbf24";
       } else {
         phaseEl.textContent = "Long Break";
-        phaseEl.style.color = "#22d3ee";
+        phaseEl.style.color = "#38bdf8";
       }
     }
     if ($("battlePomodoroSession")) {
       const longEvery = Math.max(1, Number(f?.longEvery || defaults.every));
       const completedInCycle = (Number(f?.sessionCount) || 0) % longEvery;
-      const curNum = completedInCycle + 1;
-      $("battlePomodoroSession").textContent = `${curNum} / ${longEvery}`;
-      const dotsEl = $("battlePomodoroSessionDots");
-      if (dotsEl) {
-        dotsEl.innerHTML = Array.from({ length: longEvery }, (_, idx) => {
-          const cls = idx < completedInCycle ? "done" : idx === completedInCycle ? "current" : "";
-          return `<span class="tka-session-dot ${cls}"></span>`;
-        }).join("");
-      }
+      $("battlePomodoroSession").textContent = `${completedInCycle + 1} / ${longEvery}`;
     }
 
     const ring = $("battleTimerRingProgress");
     if (ring) {
-      const r = 45.5;
+      const r = 51;
       const circ = 2 * Math.PI * r;
       ring.setAttribute("stroke-dasharray", circ.toFixed(2));
       const ratio = totalSec > 0 ? Math.min(1, Math.max(0, remSec / totalSec)) : 0;
       ring.setAttribute("stroke-dashoffset", (circ * (1 - ratio)).toFixed(2));
-      ring.setAttribute("stroke", !f || f.phase === "work" ? "url(#tkaRingWork)" : "url(#tkaRingBreak)");
+      ring.setAttribute("stroke", !f || f.phase === "work" ? "url(#tkaRingEmerald)" : "url(#tkaRingBreak)");
     }
 
     const ringBox = $("battleRingBox");
@@ -5797,69 +5145,441 @@
     if (toggle) {
       if (me?.finishedAt) {
         toggle.disabled = true;
-        toggle.className = "tka-btn tka-btn-emerald";
-        toggle.innerHTML = '<i class="fa-solid fa-check"></i><span>Completed</span>';
+        toggle.className = "tka-ring-center-btn";
+        toggle.innerHTML = '<i class="fa-solid fa-check"></i>';
       } else {
         toggle.disabled = false;
         if (me?.runningSince) {
-          toggle.className = "tka-btn tka-btn-warm";
-          toggle.innerHTML = '<i class="fa-solid fa-pause"></i><span>Pause</span>';
+          toggle.className = "tka-ring-center-btn";
+          toggle.innerHTML = '<i class="fa-solid fa-pause"></i>';
         } else {
-          toggle.className = "tka-btn tka-btn-primary";
-          toggle.innerHTML = '<i class="fa-solid fa-play"></i><span>Engage Focus</span>';
+          toggle.className = "tka-ring-center-btn paused";
+          toggle.innerHTML = '<i class="fa-solid fa-play" style="margin-left:2px;"></i>';
         }
       }
     }
 
     if ($("battleTimerDeadline")) {
-      $("battleTimerDeadline").textContent = ch.endsAt ? fmt(Math.max(0, Number(ch.endsAt) - nowMs())) : "--:--";
+      $("battleTimerDeadline").textContent = ch.endsAt ? fmt(Math.max(0, ch.endsAt - nowMs())) : "--:--";
     }
   }
 
   /* ==========================================================================
-     RESULT MODAL & CLAIMING
+     MATCHMAKING ACTIONS (CREATE, JOIN, LEAVE, CLAIM, DELETE)
      ========================================================================== */
+
+  window.createTaskoraChallenge = async () => {
+    const createBtn = $("tkaGenerateBattleBtn");
+    if (createBtn && createBtn.disabled) return;
+    try {
+      if (!db || !uid) throw Error("Not signed in.");
+      const me = getMyDisplayName();
+      if (!playerProfile?.name) {
+        currentView = "lobby";
+        render(true);
+        throw Error("Create your fighter profile first.");
+      }
+
+      const mode = createForm.mode === "minitasks" ? "minitasks" : "timer";
+      const titleInput = $("tkaCreateTitle")?.value;
+      const title =
+        String(titleInput !== undefined ? titleInput : createForm.title || "").trim().slice(0, 40) ||
+        (mode === "minitasks" ? "Focus Timer + Tasks" : "Focus Timer");
+      const goal = getCreateGoalMinutes();
+      const stake = Math.max(1, Number(createForm.stake || 0));
+      const deadlineMinutes = getCreateDeadlineMinutes();
+      const deadlineHours = Math.round((deadlineMinutes / 60) * 100) / 100;
+
+      if (points() < stake) {
+        openPointsModal(stake, "Not Enough Points", "Lower your stake or earn more points first.");
+        return;
+      }
+
+      let privatePayload = null;
+      if (mode === "minitasks") {
+        privatePayload = buildPrivateSelectionPayload(createForm);
+      }
+
+      if (createBtn) createBtn.disabled = true;
+
+      let code = "";
+      for (let i = 0; i < 6; i++) {
+        const candidate = Math.random().toString(36).slice(2, 8).toUpperCase();
+        const existing = await get(ref(db, "challenges/" + candidate));
+        if (!existing.exists()) {
+          code = candidate;
+          break;
+        }
+      }
+      if (!code) throw Error("Could not generate room code. Please try again.");
+
+      const now = nowMs();
+      const myAvatarId = playerProfile?.avatarId || "";
+      const myAvatarUrl = playerProfile?.avatarUrl || "";
+      const myPhotoUrl = playerProfile?.photoUrl || "";
+
+      const data = {
+        code,
+        mode,
+        title,
+        goalMinutes: goal,
+        stake,
+        deadlineHours,
+        deadlineMinutes,
+        status: "open",
+        createdBy: uid,
+        creatorName: me,
+        creatorAvatarId: myAvatarId,
+        creatorAvatarUrl: myAvatarUrl,
+        creatorPhotoUrl: myPhotoUrl,
+        createdAt: now,
+        members: {
+          [uid]: {
+            uid,
+            name: me,
+            avatarId: myAvatarId,
+            avatarUrl: myAvatarUrl,
+            photoUrl: myPhotoUrl,
+            joinedAt: now,
+            elapsedMs: 0,
+            runningSince: null,
+            stage: "waiting",
+            stakePaid: false,
+            payoutApplied: false,
+            selectedMiniTasksCount: privatePayload ? privatePayload.selectedCount : 0,
+            completedMiniTasksCount: 0,
+            battleScore: 0,
+          },
+        },
+      };
+
+      await set(ref(db, "challenges/" + code), data);
+      if (privatePayload) {
+        await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privatePayload);
+        myPrivateSelections[code] = privatePayload;
+      }
+      await set(ref(db, "publicChallenges/" + code), {
+        code,
+        mode,
+        title,
+        goalMinutes: goal,
+        stake,
+        deadlineHours,
+        deadlineMinutes,
+        status: "open",
+        createdBy: uid,
+        creatorName: me,
+        creatorAvatarId: myAvatarId,
+        creatorAvatarUrl: myAvatarUrl,
+        creatorPhotoUrl: myPhotoUrl,
+        createdAt: now,
+      }).catch(() => {});
+
+      await indexCode(code);
+      allChallenges[code] = data;
+      prevChallengeStates[code] = { status: "open", memberCount: 1 };
+      activeCode = code;
+      currentView = "match";
+      isChallengeOpen = true;
+      watchCode(code);
+      playTacticalSfx("engage");
+      render(true);
+      await copyTextSafe(code, "Battle created! Code copied: " + code);
+    } catch (e) {
+      showError(permHint(e));
+    } finally {
+      if (createBtn) createBtn.disabled = false;
+    }
+  };
+
+  window.joinTaskoraChallenge = async (rawCode) => {
+    const acceptBtn = $("tkaAcceptBattleBtn");
+    if (acceptBtn && acceptBtn.disabled) return;
+    try {
+      if (!db || !uid) throw Error("Not signed in.");
+      const me = getMyDisplayName();
+      if (!playerProfile?.name) {
+        currentView = "lobby";
+        render(true);
+        throw Error("Create your fighter profile first.");
+      }
+      const code = String(rawCode || $("challengeJoinCode")?.value || "")
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 6);
+      if (!code || code.length < 5) throw Error("Enter a valid battle code.");
+
+      if (acceptBtn) acceptBtn.disabled = true;
+
+      const snap = await get(ref(db, "challenges/" + code));
+      if (!snap.exists()) throw Error("Battle not found.");
+      const existing = snap.val();
+
+      if (existing.members?.[uid]) {
+        await indexCode(code);
+        activeCode = code;
+        currentView = "match";
+        isChallengeOpen = true;
+        watchCode(code);
+        render(true);
+        return;
+      }
+
+      if (existing.status !== "open") throw Error("This battle is no longer open.");
+      if (Object.keys(existing.members || {}).length >= 2) throw Error("This battle is already full.");
+
+      const stakeAmt = Number(existing.stake || 0);
+      if (points() < stakeAmt) {
+        openPointsModal(stakeAmt, "Not Enough Points", "You need " + stakeAmt + " PTS to join this battle.");
+        return;
+      }
+
+      const mode = getBattleMode(existing);
+      let privatePayload = null;
+      if (mode === "minitasks") {
+        privatePayload = buildPrivateSelectionPayload(joinTaskForm);
+      }
+
+      const myAvatarId = playerProfile?.avatarId || "";
+      const myAvatarUrl = playerProfile?.avatarUrl || "";
+      const myPhotoUrl = playerProfile?.photoUrl || "";
+
+      const res = await runSafeTransaction(ref(db, "challenges/" + code), (ch) => {
+        if (!ch || ch.status !== "open") return;
+        ch.members = ch.members || {};
+        if (ch.members[uid]) return ch;
+        if (Object.keys(ch.members).length >= 2) return;
+        ch.members[uid] = {
+          uid,
+          name: me,
+          avatarId: myAvatarId,
+          avatarUrl: myAvatarUrl,
+          photoUrl: myPhotoUrl,
+          joinedAt: nowMs(),
+          elapsedMs: 0,
+          runningSince: null,
+          stage: "waiting",
+          stakePaid: false,
+          payoutApplied: false,
+          selectedMiniTasksCount: privatePayload ? privatePayload.selectedCount : 0,
+          completedMiniTasksCount: 0,
+          battleScore: 0,
+        };
+        if (Object.keys(ch.members).length === 2) ch.status = "ready";
+        return ch;
+      });
+      if (!res.committed) throw Error("Could not join battle. It may already be full.");
+
+      if (privatePayload) {
+        await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privatePayload);
+        myPrivateSelections[code] = privatePayload;
+      }
+
+      remove(ref(db, "publicChallenges/" + code)).catch(() => {});
+      await indexCode(code);
+      autoOpenTimerCode = code;
+      activeCode = code;
+      currentView = "match";
+      isChallengeOpen = true;
+      joinPreview = null;
+      joinInputCode = "";
+      watchCode(code);
+      playTacticalSfx("engage");
+      render(true);
+    } catch (e) {
+      showError(permHint(e));
+    } finally {
+      if (acceptBtn) acceptBtn.disabled = false;
+    }
+  };
+
+  window.taskoraOpenBet = async (code) => {
+    try {
+      if (!db || !uid) throw Error("Not signed in.");
+      isChallengeOpen = true;
+      activeCode = code;
+      currentView = "match";
+      await watchCode(code);
+      const ch = allChallenges[code];
+      if (!ch) throw Error("Battle not found.");
+      if (ch.status === "ready") {
+        await payMyStake(code, ch);
+        if (
+          Object.keys(ch.members || {}).length === 2 &&
+          Object.values(ch.members || {}).every((m) => m.stakePaid === true)
+        ) {
+          await autoStartReadyChallenge(code);
+        }
+      }
+      render(true);
+    } catch (e) {
+      showError(permHint(e));
+    }
+  };
+
+  window.taskoraBackToChallengeList = () => {
+    activeCode = "";
+    currentView = "lobby";
+    $("battleTimerScreen")?.classList.remove("active");
+    $("battleResultModal")?.classList.remove("active");
+    render(true);
+    syncBodyScrollLock();
+  };
+
+  window.copyChallengeCode = async () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    const code = ch?.code || activeCode;
+    if (!code) return;
+    await copyTextSafe(code, "Battle code copied: " + code);
+  };
+
+  window.taskoraLeaveChallenge = async (code) => {
+    try {
+      const ch = allChallenges[code];
+      if (!db || !uid || !ch) return;
+
+      if (ch.status === "open" && ch.createdBy === uid) {
+        const ok = await showConfirmModal(
+          "Cancel Battle?",
+          "Close this room? No points were deducted.",
+          "Cancel Room"
+        );
+        if (!ok) return;
+        await update(ref(db, "challenges/" + code), { status: "cancelled", endedAt: nowMs() });
+        await remove(ref(db, "publicChallenges/" + code)).catch(() => {});
+        activeCode = "";
+        currentView = "lobby";
+        notifyToast("Battle room cancelled.", "info");
+        render(true);
+        return;
+      }
+
+      if (ch.status === "ready") {
+        const ok = await showConfirmModal(
+          "Leave Battle?",
+          "Any deducted stake will be refunded.",
+          "Leave"
+        );
+        if (!ok) return;
+        await update(ref(db, "challenges/" + code), { status: "cancelled", endedAt: nowMs() });
+        await refundCancelledStake(code, allChallenges[code] || ch);
+        activeCode = "";
+        currentView = "lobby";
+        render(true);
+        return;
+      }
+
+      if (ch.status === "active") {
+        const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
+        if (!opp) {
+          await update(ref(db, "challenges/" + code), { status: "cancelled", endedAt: nowMs() });
+          await refundCancelledStake(code, allChallenges[code] || ch);
+          activeCode = "";
+          currentView = "lobby";
+          $("battleTimerScreen")?.classList.remove("active");
+          render(true);
+          return;
+        }
+        const ok = await showConfirmModal(
+          "Forfeit Battle?",
+          `You will lose ${Number(ch.stake || 0)} PTS and ${opp.name} will win.`,
+          "Forfeit"
+        );
+        if (!ok) return;
+        const appState = state();
+        if (appState?.focusTimer?.taskId === "__taskora_battle__" + code) {
+          appState.focusTimer.running = false;
+          appState.focusTimer.endAt = null;
+          appState.focusTimer.phaseEndAt = null;
+          save();
+        }
+        const goalMs = Number(ch.goalMinutes || 25) * 60000;
+        const isMini = getBattleMode(ch) === "minitasks";
+        const results = {};
+        Object.values(ch.members || {}).forEach((m) => {
+          const validMs = getValidElapsedMs(m, goalMs);
+          const sc = computeBattleScore(validMs, Number(m.completedMiniTasksCount || 0), isMini, false);
+          results[m.uid] = {
+            uid: m.uid,
+            name: m.name || "Player",
+            avatarId: m.avatarId || "",
+            avatarUrl: m.avatarUrl || "",
+            photoUrl: m.photoUrl || "",
+            validFocusMs: validMs,
+            focusedMinutes: sc.focusMins,
+            focusPoints: sc.focusPoints,
+            completedMiniTasksCount: Number(m.completedMiniTasksCount || 0),
+            miniTaskScore: sc.taskPoints,
+            speedBonus: 0,
+            finishedFirst: false,
+            totalBattleScore: sc.totalPoints,
+            finalScore: sc.totalPoints,
+          };
+        });
+        await update(ref(db, "challenges/" + code), {
+          status: "completed",
+          winnerUid: opp.uid,
+          winnerName: opp.name,
+          forfeitedBy: uid,
+          results,
+          endedAt: nowMs(),
+          [`members/${uid}/runningSince`]: null,
+        });
+        $("battleTimerScreen")?.classList.remove("active");
+        playTacticalSfx("defeat");
+        render(true);
+      }
+    } catch (e) {
+      showError(permHint(e));
+    }
+  };
+
+  window.taskoraLeaveBattleFromTimer = () => {
+    if (activeCode) window.taskoraLeaveChallenge(activeCode);
+  };
 
   window.taskoraShowResult = () => {
     const ch = activeCode ? allChallenges[activeCode] : null;
     if (!ch) return;
     ensureArenaOverlays();
     $("battleTimerScreen")?.classList.remove("active");
+
     const isWin = ch.status === "completed" && ch.winnerUid === uid;
     const isDraw = ch.status === "draw";
-    const prize = Number(ch.stake || 0) * 2;
-    const titleEl = $("battleResultTitle");
-    const prizeEl = $("battlePrizeAmount");
+    const stake = Number(ch.stake || 0);
+    const amount = stake * 2;
+    const claimed = !!ch.members?.[uid]?.payoutApplied;
 
-    if (titleEl) {
-      titleEl.textContent = isWin ? "Victory!" : isDraw ? "Draw!" : ch.status === "failed" ? "Expired" : "Defeat";
-      titleEl.style.color = isWin ? "#34d399" : isDraw ? "#22d3ee" : "#fb7185";
-    }
-    if ($("battleResultIcon")) {
-      $("battleResultIcon").innerHTML = isWin
-        ? trophySVG(80)
-        : isDraw
-        ? scaleDrawSVG(80)
-        : ch.status === "failed"
-        ? hourglassSVG(76)
-        : crossedSwordsSVG(80);
-    }
-    if (prizeEl) {
-      prizeEl.textContent = isWin ? "+" + prize + " PTS" : isDraw ? "Stake Refunded" : "−" + Number(ch.stake || 0) + " PTS";
-      prizeEl.style.color = isWin ? "#fbbf24" : isDraw ? "#22d3ee" : "#fb7185";
+    if ($("battleResultBanner")) {
+      $("battleResultBanner").innerHTML = victoryTrophyRibbonSVG(
+        isWin ? "You Won!" : isDraw ? "Draw!" : "You Lost",
+        isWin || isDraw
+      );
     }
     if ($("battleResultText")) {
-      $("battleResultText").textContent = isWin
-        ? `${ch.winnerName || "You"} won "${ch.title || "Focus Battle"}".`
-        : isDraw
-        ? `Equal battle points on "${ch.title || "Focus Battle"}".`
-        : `${ch.winnerName || "Rival"} won "${ch.title || "Focus Battle"}".`;
+      $("battleResultText").textContent = isDraw
+        ? `Equal battle score! Your ${stake} PTS stake was refunded.`
+        : isWin
+        ? ch.forfeitedBy && ch.forfeitedBy !== uid
+          ? `Opponent forfeited! You won +${amount} PTS.`
+          : `Victory! Claim your +${amount} PTS prize pool.`
+        : ch.forfeitedBy === uid
+        ? `You forfeited and lost ${stake} PTS.`
+        : `Outscored by ${ch.winnerName || "your opponent"}.`;
     }
     if ($("battleResultComparison")) {
       $("battleResultComparison").innerHTML = buildResultComparisonHTML(ch);
     }
+
     const claimBtn = $("battleClaimButton");
-    if (claimBtn) claimBtn.style.display = isWin && !ch.members?.[uid]?.payoutApplied ? "inline-flex" : "none";
+    if (claimBtn) {
+      claimBtn.classList.toggle("tka-hidden", !isWin);
+      claimBtn.disabled = claimed;
+      claimBtn.innerHTML = claimed
+        ? '<i class="fa-solid fa-check"></i> Prize Claimed'
+        : `<i class="fa-solid fa-coins"></i> Claim +${amount} PTS`;
+    }
     $("battleResultModal")?.classList.add("active");
     syncBodyScrollLock();
   };
@@ -5874,387 +5594,52 @@
 
   window.taskoraClaimPrize = async () => {
     const ch = activeCode ? allChallenges[activeCode] : null;
-    const me = ch?.members?.[uid];
-    if (!db || !ch || ch.status !== "completed" || ch.winnerUid !== uid || !me || me.payoutApplied) return;
+    if (!db || !uid || !ch || ch.status !== "completed" || ch.winnerUid !== uid) return;
+    if (ch.members?.[uid]?.payoutApplied) {
+      window.taskoraCloseResult();
+      return;
+    }
     try {
       const tx = await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
         if (!cur || cur.payoutApplied) return;
         cur.payoutApplied = true;
-        cur.payoutAt = nowMs();
+        cur.payoutAppliedAt = nowMs();
         return cur;
       });
       if (tx.committed) {
-        const reward = Number(ch.stake || 0) * 2;
-        changePoints(reward);
+        const wonPts = Number(ch.stake || 0) * 2;
+        changePoints(wonPts);
         playTacticalSfx("victory");
-        notifyToast(`+${reward} PTS added to balance!`, "success");
+        notifyToast(`+${wonPts} PTS added to your balance!`, "success");
       }
-      window.taskoraCloseResult();
-    } catch (e) {
-      showError(permHint(e));
-    }
-  };
-
-  /* ==========================================================================
-     CREATE, JOIN, LEAVE, DELETE & DIAGNOSTICS
-     ========================================================================== */
-
-  window.createTaskoraChallenge = async () => {
-    const btn = $("tkaGenerateBattleBtn");
-    if (btn) btn.disabled = true;
-    try {
-      setStatusMessage("");
-      if (!uid || !db) throw Error("Not signed in yet");
-      if (!playerProfile?.name) {
-        render(true);
-        throw Error("Set your fighter profile first");
-      }
-
-      const mode = createForm.mode === "minitasks" ? "minitasks" : "timer";
-      let privPayload = null;
-      if (mode === "minitasks") {
-        privPayload = buildPrivateSelectionPayload(createForm);
-      }
-
-      const title =
-        String(createForm.title || "").trim().slice(0, 40) ||
-        (mode === "minitasks" ? "Mini-Task Sprint" : "Focus Battle");
-      const goalMinutes = Math.max(1, Math.min(1440, getCreateGoalMinutes()));
-      const stake = Math.max(1, Math.min(1000000, Math.round(Number(createForm.stake) || 100)));
-      const deadlineMinutes = Math.max(1, Math.min(10080, getCreateDeadlineMinutes()));
-      const deadlineHours = Math.max(1, Math.round((deadlineMinutes / 60) * 100) / 100);
-
-      if (points() < stake) {
-        openPointsModal(stake, "Not Enough Points", `You need ${stake} PTS to create this battle.`);
-        return;
-      }
-
-      let code = "";
-      for (let i = 0; i < 6; i += 1) {
-        const c = Math.random().toString(36).slice(2, 8).toUpperCase();
-        if (c.length === 6 && !(await get(ref(db, "challenges/" + c))).exists()) {
-          code = c;
-          break;
-        }
-      }
-      if (!code) throw Error("Could not generate room code");
-
-      const creatorName = getMyDisplayName();
-      const creatorAvatarId = playerProfile?.avatarId || "";
-      const creatorAvatarUrl = playerProfile?.avatarUrl || "";
-      const creatorPhotoUrl = playerProfile?.photoUrl || "";
-      const now = nowMs();
-
-      const challengeData = {
-        code,
-        mode,
-        title,
-        goalMinutes,
-        stake,
-        deadlineMinutes,
-        deadlineHours,
-        status: "open",
-        createdBy: uid,
-        creatorName,
-        creatorAvatarId,
-        creatorAvatarUrl,
-        creatorPhotoUrl,
-        createdAt: now,
-        members: {
-          [uid]: {
-            uid,
-            name: creatorName,
-            avatarId: creatorAvatarId,
-            avatarUrl: creatorAvatarUrl,
-            photoUrl: creatorPhotoUrl,
-            joinedAt: now,
-            elapsedMs: 0,
-            stage: "waiting",
-            stakePaid: false,
-            selectedMiniTasksCount: privPayload ? privPayload.selectedCount : 0,
-            completedMiniTasksCount: 0,
-            battleScore: 0,
-          },
-        },
-      };
-
-      await set(ref(db, "challenges/" + code), challengeData);
-
-      if (privPayload) {
-        await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privPayload);
-        myPrivateSelections[code] = privPayload;
-      }
-
-      try {
-        await set(ref(db, "publicChallenges/" + code), {
-          code,
-          mode,
-          title,
-          goalMinutes,
-          stake,
-          deadlineMinutes,
-          deadlineHours,
-          status: "open",
-          createdBy: uid,
-          creatorName,
-          creatorAvatarId,
-          creatorAvatarUrl,
-          creatorPhotoUrl,
-          createdAt: now,
-        });
-      } catch (e) {
-        console.warn("Public list update skipped:", permHint(e));
-      }
-
-      await indexCode(code);
-      watchCode(code);
-      activeCode = code;
-      currentView = "match";
-      playTacticalSfx("engage");
-      notifyToast(`Battle ${code} created!`, "success");
+      window.taskoraShowResult();
       render(true);
     } catch (e) {
       showError(permHint(e));
-    } finally {
-      if (btn) btn.disabled = false;
     }
   };
-
-  window.joinTaskoraChallenge = async (manualCode) => {
-    const acceptBtn = $("tkaAcceptBattleBtn");
-    if (acceptBtn) acceptBtn.disabled = true;
-    try {
-      setStatusMessage("");
-      const code = String(manualCode ?? $("challengeJoinCode")?.value ?? joinInputCode)
-        .trim()
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, "")
-        .slice(0, 6);
-      if (code.length < 6) throw Error("Enter a 6-character code");
-      if (!uid || !db) throw Error("Not signed in yet");
-      if (!playerProfile?.name) {
-        render(true);
-        throw Error("Set your fighter profile first");
-      }
-
-      const snap = await get(ref(db, "challenges/" + code));
-      if (!snap.exists()) throw Error("Battle not found");
-      const ch = snap.val();
-
-      if (ch.members?.[uid] || ch.createdBy === uid) {
-        await indexCode(code);
-        watchCode(code);
-        activeCode = code;
-        currentView = "match";
-        render(true);
-        return;
-      }
-
-      if (ch.status !== "open") throw Error("This battle is no longer open.");
-      if (points() < Number(ch.stake)) {
-        openPointsModal(ch.stake, "Not Enough Points", `You need ${ch.stake} PTS to join this battle.`);
-        return;
-      }
-
-      const mode = getBattleMode(ch);
-      let privPayload = null;
-      if (mode === "minitasks") {
-        privPayload = buildPrivateSelectionPayload(joinTaskForm);
-      }
-
-      const myName = getMyDisplayName();
-      const myAvatarId = playerProfile?.avatarId || "";
-      const myAvatarUrl = playerProfile?.avatarUrl || "";
-      const myPhotoUrl = playerProfile?.photoUrl || "";
-      const now = nowMs();
-
-      watchCode(code);
-
-      const tx = await runSafeTransaction(ref(db, "challenges/" + code), (cur) => {
-        if (!cur || cur.status !== "open") return;
-        const existingMembers = Object.values(cur.members || {}).filter(Boolean);
-        if (existingMembers.length >= 2) return;
-        if (!cur.members) cur.members = {};
-        cur.members[uid] = {
-          uid,
-          name: myName,
-          avatarId: myAvatarId,
-          avatarUrl: myAvatarUrl,
-          photoUrl: myPhotoUrl,
-          joinedAt: now,
-          elapsedMs: 0,
-          stage: "waiting",
-          stakePaid: false,
-          selectedMiniTasksCount: privPayload ? privPayload.selectedCount : 0,
-          completedMiniTasksCount: 0,
-          battleScore: 0,
-        };
-        cur.status = "ready";
-        return cur;
-      });
-
-      if (!tx.committed || !tx.snapshot?.exists()) {
-        showError("Could not join battle — another player may have joined first.");
-        return;
-      }
-
-      if (privPayload) {
-        await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privPayload);
-        myPrivateSelections[code] = privPayload;
-      }
-
-      remove(ref(db, "publicChallenges/" + code)).catch(() => {});
-      await indexCode(code);
-      activeCode = code;
-      autoOpenTimerCode = code;
-      currentView = "match";
-      playTacticalSfx("engage");
-      notifyToast("Joined battle!", "success");
-      render(true);
-    } catch (e) {
-      showError(permHint(e));
-    } finally {
-      if (acceptBtn) acceptBtn.disabled = false;
-    }
-  };
-
-  window.taskoraLeaveChallenge = async (code) => {
-    const c = code || activeCode;
-    const ch = allChallenges[c];
-    if (!ch || !uid || !db) return;
-
-    const isOpen = ch.status === "open" && ch.createdBy === uid;
-    const confirmed = await showConfirmModal(
-      isOpen ? "Cancel Battle?" : "Forfeit Battle?",
-      isOpen
-        ? "Remove this open battle? No points were deducted."
-        : "Forfeiting awards the prize pool to your opponent.",
-      isOpen ? "Cancel Battle" : "Forfeit"
-    );
-    if (!confirmed) return;
-
-    try {
-      if (isOpen) {
-        await update(ref(db, "challenges/" + c), { status: "cancelled", endedAt: nowMs() });
-        remove(ref(db, "publicChallenges/" + c)).catch(() => {});
-        notifyToast("Battle cancelled", "info");
-      } else if (ch.members && ch.members[uid]) {
-        const opp = Object.values(ch.members).find((m) => m.uid !== uid);
-        await update(ref(db, "challenges/" + c), {
-          status: opp ? "completed" : "cancelled",
-          winnerUid: opp ? opp.uid : null,
-          winnerName: opp ? opp.name || "Player" : null,
-          endedAt: nowMs(),
-          resultReason: "forfeit",
-        });
-        remove(ref(db, "publicChallenges/" + c)).catch(() => {});
-      }
-      if (activeCode === c) {
-        activeCode = "";
-        currentView = "lobby";
-      }
-      $("battleTimerScreen")?.classList.remove("active");
-      $("battleResultModal")?.classList.remove("active");
-      render(true);
-      syncBodyScrollLock();
-    } catch (e) {
-      showError(permHint(e));
-    }
-  };
-
-  window.taskoraLeaveBattleFromTimer = () => window.taskoraLeaveChallenge(activeCode);
 
   window.taskoraDeleteEnded = async (code) => {
-    const c = code || activeCode;
-    const ch = allChallenges[c];
-    if (!ch || !uid || !db) return;
-    if (!["completed", "draw", "failed", "cancelled"].includes(ch.status)) return;
-    if (ch.status === "completed" && ch.winnerUid === uid && !ch.members?.[uid]?.payoutApplied) {
-      showError("Claim your prize first.");
-      return;
-    }
     try {
-      const otherMembers = Object.keys(ch.members || {}).filter((m) => m !== uid);
-      if (ch.createdBy === uid && otherMembers.length === 0) {
-        await remove(ref(db, "challenges/" + c));
-      } else {
-        await update(ref(db, "challenges/" + c), { archived: true });
+      const ch = allChallenges[code];
+      if (!db || !uid || !ch) return;
+      if (ch.status === "completed" && ch.winnerUid === uid && !ch.members?.[uid]?.payoutApplied) {
+        showError("Claim your prize first.");
+        return;
       }
-      myCodes.delete(c);
+      await update(ref(db, "challenges/" + code), { archived: true });
+      await remove(ref(db, "publicChallenges/" + code)).catch(() => {});
+      myCodes.delete(code);
       try {
         localStorage.setItem("taskora_challenge_codes", JSON.stringify([...myCodes]));
       } catch (_) {}
-      remove(ref(db, "users/" + uid + "/challengeCodes/" + c)).catch(() => {});
-      unwatchCode(c);
-      if (activeCode === c) {
-        activeCode = "";
-        currentView = "lobby";
-      }
+      await remove(ref(db, "users/" + uid + "/challengeCodes/" + code)).catch(() => {});
+      unwatchCode(code);
+      if (activeCode === code) activeCode = "";
+      currentView = "lobby";
       render(true);
     } catch (e) {
       showError(permHint(e));
-    }
-  };
-
-  window.taskoraRefreshPublicChallenges = async () => {
-    if (!db) return;
-    try {
-      const snap = await get(ref(db, "publicChallenges"));
-      publicChallenges = snap.val() || {};
-      render(true);
-    } catch (e) {
-      showError("Could not refresh: " + permHint(e));
-    }
-  };
-
-  window.taskoraFirebaseCheck = async () => {
-    const out = $("chDiagOut");
-    if (!out) return;
-    out.classList.remove("hidden");
-    out.textContent = "Checking Firebase…";
-    const lines = [
-      "Auth UID: " + (uid || "NOT SIGNED IN"),
-      "DB URL: " + (app?.options?.databaseURL || "MISSING"),
-    ];
-    if (!db) {
-      lines.push("DB Instance: NOT INITIALIZED");
-      out.textContent = lines.join("\n");
-      return;
-    }
-    try {
-      const s = await get(ref(db, ".info/connected"));
-      lines.push("Connected: " + Boolean(s.val()));
-    } catch (e) {
-      lines.push("Connected: ERROR (" + permHint(e) + ")");
-    }
-    try {
-      const s = await get(ref(db, "publicChallenges"));
-      lines.push("publicChallenges read: OK (" + Object.keys(s.val() || {}).length + ")");
-    } catch (e) {
-      lines.push("publicChallenges read: FAILED (" + permHint(e) + ")");
-    }
-    out.textContent = lines.join("\n");
-  };
-
-  window.taskoraOpenBet = (code) => {
-    isChallengeOpen = true;
-    activeCode = code;
-    currentView = "match";
-    watchCode(code);
-    render(true);
-  };
-
-  window.taskoraBackToChallengeList = () => {
-    activeCode = "";
-    currentView = "lobby";
-    $("battleTimerScreen")?.classList.remove("active");
-    render(true);
-    syncBodyScrollLock();
-  };
-
-  window.copyChallengeCode = () => {
-    if (activeCode) {
-      copyTextSafe(activeCode, "Code copied: " + activeCode);
     }
   };
 
@@ -6263,141 +5648,217 @@
     render(true);
   };
 
-  window.taskoraOpenChallengeArena = (view = "lobby") => {
-    isChallengeOpen = true;
-    currentView = view || "lobby";
-    ensureArenaOverlays();
-    render(true);
-    syncBodyScrollLock();
+  window.taskoraRefreshPublicChallenges = async () => {
+    if (!db) return;
+    try {
+      const snap = await get(ref(db, "publicChallenges"));
+      publicChallenges = snap.val() || {};
+      render(true);
+      notifyToast("Open battles refreshed", "info");
+    } catch (e) {
+      showError(permHint(e));
+    }
   };
 
-  window.openChallenges = () => window.taskoraOpenChallengeArena("lobby");
-
   window.taskoraRegisterPlayer = async () => {
-    const btn = $("tkaRegSaveBtn");
-    const msg = $("chRegistrationMessage");
-    const nameInput = $("tkaRegNameInput") || $("challengePlayerName");
-    const name = String(nameInput?.value || "").trim().slice(0, 24);
-    if (msg) msg.textContent = "";
-    if (!name) {
-      if (msg) msg.textContent = "Enter your fighter name.";
-      return;
-    }
-    if (!uid || !db) {
-      if (msg) msg.textContent = "Waiting for sign-in…";
-      return;
-    }
-    if (btn) btn.disabled = true;
+    const saveBtn = $("tkaRegSaveBtn");
     try {
+      if (!db || !uid) throw Error("Not signed in.");
+      const regInput = $("tkaRegNameInput") || $("challengePlayerName");
+      const name = String(regInput?.value || "").trim().slice(0, 24);
+      if (!name) {
+        if ($("chRegistrationMessage")) {
+          $("chRegistrationMessage").textContent = "Enter a fighter name.";
+        }
+        return;
+      }
+      if (saveBtn) saveBtn.disabled = true;
       const playerId = "TAS-" + uid.slice(0, 8).toUpperCase();
-      const avatarId = selectedRegAvatarId || "cyber_unit";
+      const avatarId = selectedRegAvatarId || "azure_hero";
       const avatarUrl = selectedRegAvatarUrl || getGamerAvatarPreset(avatarId)?.url || "";
-      await update(ref(db, "users/" + uid), {
-        playerProfile: {
-          uid,
-          playerId,
-          name,
-          avatarId,
-          avatarUrl,
-          photoUrl: "",
-          registeredAt: nowMs(),
-        },
-      });
-      playerProfile = { uid, playerId, name, avatarId, avatarUrl, photoUrl: "" };
-      if ($("challengePlayerName")) $("challengePlayerName").value = name;
+      const profile = {
+        uid,
+        playerId,
+        name,
+        avatarId,
+        avatarUrl,
+        photoUrl: "",
+        registeredAt: nowMs(),
+      };
+      await update(ref(db, "users/" + uid), { playerProfile: profile });
+      playerProfile = profile;
       const s = state();
       if (s && s.profile) {
         s.profile.name = name;
         save();
       }
-      playTacticalSfx("engage");
-      notifyToast("Welcome to the Arena!", "success");
+      playTacticalSfx("victory");
+      notifyToast(`Welcome to Focus Battles, ${name}!`, "success");
       render(true);
     } catch (e) {
-      if (msg) msg.textContent = permHint(e);
+      if ($("chRegistrationMessage")) $("chRegistrationMessage").textContent = permHint(e);
+      showError(permHint(e));
     } finally {
-      if (btn) btn.disabled = false;
+      if (saveBtn) saveBtn.disabled = false;
     }
   };
 
   /* ==========================================================================
-     INIT & DYNAMIC FIREBASE AUTH BOOTSTRAP
+     MODAL LAUNCHERS & LEGACY BRIDGE
      ========================================================================== */
 
-  ensureArenaOverlays();
-  installGitHubChallengeErrorInterceptor();
-  installHostChallengeVisibilityWatcher();
-  render(true);
+  window.taskoraOpenChallengeArena = (initialView = "lobby") => {
+    isChallengeOpen = true;
+    currentView = initialView || "lobby";
+    activeCode = "";
+    openCustomDropdown = null;
+    ensureArenaOverlays();
+    render(true);
+    syncBodyScrollLock();
+  };
 
-  (async function bootFirebaseArena() {
+  window.openChallenges = function () {
+    isChallengeOpen = true;
+    currentView = "lobby";
+    activeCode = "";
+    openCustomDropdown = null;
+    if (origOpenChallenges) {
+      try {
+        origOpenChallenges.apply(this, arguments);
+      } catch (_) {}
+    }
+    hideHostChallengeContainerIfOpen();
+    ensureArenaOverlays();
+    render(true);
+    syncBodyScrollLock();
+  };
+
+  window.taskoraOpenCreateModal = () => window.taskoraOpenChallengeArena("create");
+  window.taskoraCloseCreateModal = () => window.taskoraSetArenaView("lobby");
+  window.taskoraOpenJoinModal = () => window.taskoraOpenChallengeArena("find");
+  window.taskoraCloseJoinModal = () => window.taskoraSetArenaView("lobby");
+
+  window.taskoraFirebaseCheck = async () => {
+    const out = $("chDiagOut");
+    if (!out) return;
+    out.classList.remove("hidden");
+    out.textContent = "Checking Firebase…";
+    try {
+      const host = String(app?.options?.databaseURL || "").replace(/^https?:\/\//, "");
+      const info = await get(ref(db, ".info/connected"));
+      await set(ref(db, "users/" + uid + "/lastCheck"), nowMs());
+      out.textContent = JSON.stringify(
+        {
+          host,
+          uid,
+          connected: info.val(),
+          serverOffsetMs: serverTimeOffsetMs,
+          points: points(),
+          openRooms: Object.keys(publicChallenges || {}).length,
+        },
+        null,
+        2
+      );
+    } catch (e) {
+      out.textContent = "Error: " + permHint(e);
+    }
+  };
+
+  /* ==========================================================================
+     BOOTSTRAP & REALTIME LOOP
+     ========================================================================== */
+
+  async function bootstrap() {
+    ensureArenaOverlays();
+    installGitHubChallengeErrorInterceptor();
+    installHostChallengeVisibilityWatcher();
+    if (isChallengeOpen) render(true);
+
     try {
       const resolved = await resolveFirebaseModules();
       app = resolved.app;
       auth = resolved.auth;
       db = resolved.db;
       fbDbMod = resolved.dbMod;
-
-      onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
-        const val = snap.val();
-        if (typeof val === "number" && Number.isFinite(val)) {
-          serverTimeOffsetMs = val;
-        }
-      });
-
-      auth.onAuthStateChanged(async (u) => {
-        Object.keys(listeners).forEach(unwatchCode);
-        allChallenges = {};
-        publicChallenges = {};
-        myPrivateSelections = {};
-        prevChallengeStates = {};
-        activeCode = "";
-        uid = u ? u.uid : null;
-        playerProfile = null;
-
-        if (!uid) {
-          isBootstrapping = false;
-          bootStatusText = "Sign in to play";
-          render(true);
-          return;
-        }
-
-        isBootstrapping = true;
-        bootStatusText = "Loading Fighter Profile…";
-        render(true);
-
-        try {
-          const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
-          if (snap.exists() && snap.val()?.name) {
-            playerProfile = snap.val();
-            if (!playerProfile.avatarUrl && playerProfile.avatarId) {
-              playerProfile.avatarUrl = getGamerAvatarPreset(playerProfile.avatarId)?.url || "";
-            }
-            const nameInput = $("challengePlayerName");
-            if (nameInput) nameInput.value = playerProfile.name;
-          }
-        } catch (e) {
-          console.warn("Could not read playerProfile:", permHint(e));
-        }
-
-        isBootstrapping = false;
-        watchAll();
-        render(true);
-
-        clearInterval(ticker);
-        ticker = setInterval(() => {
-          const ch = activeCode ? allChallenges[activeCode] : null;
-          if (ch && ch.status === "active") {
-            updateBattleTimerUI();
-            checkBattleCompletionOrDeadline(activeCode, ch);
-          }
-          syncNotificationBadge();
-        }, 1000);
-      });
-    } catch (err) {
+    } catch (e) {
       isBootstrapping = false;
-      bootStatusText = "Arena Offline";
-      setStatusMessage("Firebase connection error: " + permHint(err));
-      render(true);
+      bootStatusText = "Connection failed";
+      showError("Firebase error: " + permHint(e));
+      if (isChallengeOpen) render(true);
+      return;
     }
-  })();
+
+    onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
+      const val = snap.val();
+      if (typeof val === "number" && Number.isFinite(val)) {
+        serverTimeOffsetMs = val;
+      }
+    });
+
+    auth.onAuthStateChanged(async (user) => {
+      uid = user ? user.uid : null;
+      isBootstrapping = false;
+
+      if (!uid) {
+        playerProfile = null;
+        allChallenges = {};
+        if (isChallengeOpen) render(true);
+        return;
+      }
+
+      try {
+        const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
+        if (snap.exists() && snap.val()?.name) {
+          playerProfile = snap.val();
+          if ($("challengePlayerName")) $("challengePlayerName").value = playerProfile.name;
+        } else {
+          const host = getHostProfileInfo();
+          if (host.name && host.name !== "Player") {
+            const autoProfile = {
+              uid,
+              playerId: "TAS-" + uid.slice(0, 8).toUpperCase(),
+              name: host.name,
+              avatarId: host.photoUrl ? "" : "azure_hero",
+              avatarUrl: host.photoUrl ? "" : BASE_GAMER_AVATARS[0].url,
+              photoUrl: host.photoUrl || "",
+              registeredAt: nowMs(),
+            };
+            await update(ref(db, "users/" + uid), { playerProfile: autoProfile }).catch(() => {});
+            playerProfile = autoProfile;
+            if ($("challengePlayerName")) $("challengePlayerName").value = host.name;
+          } else {
+            playerProfile = null;
+          }
+        }
+      } catch (e) {
+        console.warn("[Taskora profile]", permHint(e));
+      }
+
+      watchAll();
+      if (isChallengeOpen) render(true);
+    });
+
+    if (!ticker) {
+      ticker = setInterval(() => {
+        if (!isChallengeOpen && !activeCode) return;
+        const ch = activeCode ? allChallenges[activeCode] : null;
+        if (ch && ch.status === "active") {
+          updateBattleTimerUI();
+          checkBattleCompletionOrDeadline(activeCode, ch);
+        } else if (isChallengeOpen && currentView === "lobby" && !activeCode) {
+          // Keep active battle countdown clocks ticking smoothly on the Home Duel Card
+          const hasLive = Object.values(allChallenges).some(
+            (c) => c && !c.archived && c.status === "active" && (c.createdBy === uid || c.members?.[uid])
+          );
+          if (hasLive) render(true);
+        }
+      }, 1000);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootstrap);
+  } else {
+    bootstrap();
+  }
 })();
