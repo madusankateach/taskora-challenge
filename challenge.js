@@ -2,32 +2,37 @@
  * Taskora Focus Battle 2.0 — Unified Tactical Arena Module (challenge.js)
  * --------------------------------------------------------------------------
  * Features:
- * - Headerless, immersive full-viewport Focus Battle HUD (#battleTimerScreen)
- * - Free Focus-Themed Gamer Avatars powered by DiceBear 9.x & RoboHash APIs
- *   with live "Load More Avatars" generator & Taskora theme color matching
- * - Real-time 1v1 Esports Combat HUD: Live Tug-of-War Momentum Bar, Dynamic
- *   Battle Telemetry Callouts, Web Audio Tactical SFX, and Animated Plasma Ring
- * - Seamless Firebase Realtime Database matchmaking, Pomodoro sync, and
- *   two-way Taskora mini-task synchronization
+ * - Universal Loader Compatibility: Dynamic Firebase SDK version matching &
+ *   zero top-level static imports (works in both ES module & classic script loaders)
+ * - Instant First-Open Takeover: Hooks bottom-nav Challenge tab, openChallenges(),
+ *   and host container visibility immediately on load
+ * - Spatial Glassmorphic UI: Bento lobby cards, segmented navigation dock,
+ *   live Vault balance chip, and headerless Focus Battle HUD (#battleTimerScreen)
+ * - Free Focus-Themed Gamer Avatars (DiceBear 9.x & RoboHash) with live shuffle
+ * - Atomic Firebase RTDB matchmaking, Pomodoro sync, and two-way mini-task sync
  */
 
-import { getApp } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/13.3.0/firebase-auth.js";
-import {
-  getDatabase,
-  ref,
-  get,
-  set,
-  update,
-  onValue,
-  runTransaction,
-  remove,
-} from "https://www.gstatic.com/firebasejs/13.3.0/firebase-database.js";
-
 (function () {
-  const app = getApp();
-  const auth = getAuth(app);
-  const db = getDatabase(app);
+  if (window.__taskoraChallengeModuleLoaded) return;
+  window.__taskoraChallengeModuleLoaded = true;
+
+  // Preserve original host functions before overriding
+  const origOpenChallenges = typeof window.openChallenges === "function" ? window.openChallenges : null;
+  const origCloseChallenges = typeof window.closeChallenges === "function" ? window.closeChallenges : null;
+
+  // Dynamic Firebase runtime handles (populated by initFirebaseBridge)
+  let app = null;
+  let auth = null;
+  let db = null;
+  let fbDbMod = null; // { ref, get, set, update, onValue, runTransaction, remove }
+
+  const ref = (...args) => fbDbMod.ref(...args);
+  const get = (...args) => fbDbMod.get(...args);
+  const set = (...args) => fbDbMod.set(...args);
+  const update = (...args) => fbDbMod.update(...args);
+  const onValue = (...args) => fbDbMod.onValue(...args);
+  const runTransaction = (...args) => fbDbMod.runTransaction(...args);
+  const remove = (...args) => fbDbMod.remove(...args);
 
   // Scoring Constants: Points per focus minute & per completed mini-task
   const POINTS_PER_FOCUS_MIN = 2;
@@ -110,7 +115,7 @@ import {
     },
   ];
 
-  // Active avatar roster (starts with curated 8 and can be shuffled with more free avatars)
+  // Active avatar roster
   let gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
   let avatarShuffleBatch = 0;
 
@@ -131,6 +136,7 @@ import {
 
   // Arena navigation & UI state
   let isChallengeOpen = false;
+  let hostContainerWasVisible = false;
   let currentView = "lobby"; // 'lobby' | 'create' | 'find' | 'join' | 'match'
   let findLayout = "grid"; // 'grid' | 'list'
   let expandedHistoryCode = null;
@@ -181,6 +187,220 @@ import {
   try {
     JSON.parse(localStorage.getItem("taskora_challenge_codes") || "[]").forEach((c) => myCodes.add(c));
   } catch (_) {}
+
+  /* ==========================================================================
+     DYNAMIC FIREBASE SDK AUTO-DETECTION BRIDGE
+     ========================================================================== */
+
+  function detectHostFirebaseVersion() {
+    try {
+      const candidates = [];
+      document.querySelectorAll('script[src*="firebase"]').forEach((s) => {
+        if (s.src) candidates.push(s.src);
+      });
+      if (typeof performance !== "undefined" && performance.getEntriesByType) {
+        performance.getEntriesByType("resource").forEach((r) => {
+          if (r && r.name && r.name.includes("firebase")) candidates.push(r.name);
+        });
+      }
+      for (const src of candidates) {
+        const m = src.match(/firebasejs\/(\d+\.\d+\.\d+)\//);
+        if (m && m[1]) return m[1];
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function resolveFirebaseModules() {
+    const detected = detectHostFirebaseVersion();
+    const versionsToTry = Array.from(
+      new Set([detected, "13.3.0", "12.1.0", "11.10.0", "11.6.0", "11.0.2", "10.14.1"].filter(Boolean))
+    );
+
+    let lastErr = null;
+    for (const ver of versionsToTry) {
+      try {
+        const base = `https://www.gstatic.com/firebasejs/${ver}`;
+        const [appMod, authMod, dbMod] = await Promise.all([
+          import(`${base}/firebase-app.js`),
+          import(`${base}/firebase-auth.js`),
+          import(`${base}/firebase-database.js`),
+        ]);
+        const apps = typeof appMod.getApps === "function" ? appMod.getApps() : [];
+        if (apps.length > 0) {
+          const foundApp = appMod.getApp();
+          return {
+            app: foundApp,
+            auth: authMod.getAuth(foundApp),
+            db: dbMod.getDatabase(foundApp),
+            dbMod,
+          };
+        }
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+
+    // Fallback: if window.firebaseConfig is exposed, initialize on detected or 13.3.0
+    const fallbackVer = detected || "13.3.0";
+    const base = `https://www.gstatic.com/firebasejs/${fallbackVer}`;
+    const [appMod, authMod, dbMod] = await Promise.all([
+      import(`${base}/firebase-app.js`),
+      import(`${base}/firebase-auth.js`),
+      import(`${base}/firebase-database.js`),
+    ]);
+
+    if (window.firebaseApp) {
+      return {
+        app: window.firebaseApp,
+        auth: window.firebaseAuth || authMod.getAuth(window.firebaseApp),
+        db: window.firebaseDb || dbMod.getDatabase(window.firebaseApp),
+        dbMod,
+      };
+    }
+
+    if (window.firebaseConfig) {
+      const created = appMod.initializeApp(window.firebaseConfig);
+      return {
+        app: created,
+        auth: authMod.getAuth(created),
+        db: dbMod.getDatabase(created),
+        dbMod,
+      };
+    }
+
+    throw lastErr || new Error("Firebase app not initialized on host page.");
+  }
+
+  /* ==========================================================================
+     HOST CHALLENGE CONTAINER DETECTION & BOTTOM-NAV HOOKS
+     ========================================================================== */
+
+  function isElementActuallyVisible(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.classList?.contains("hidden") || el.classList?.contains("tka-legacy-hidden")) return false;
+    try {
+      const style = window.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity || "1") === 0) {
+        return false;
+      }
+    } catch (_) {}
+    return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  }
+
+  function findHostChallengeContainer() {
+    const live = document.getElementById("challengeLiveContent");
+    if (live) {
+      const screen = live.closest(
+        '#challengeScreen, #challengesScreen, #challengeModal, #challengesModal, #challengeView, #challengesView, [data-screen="challenge"], [data-view="challenge"], [data-tab="challenge"], .modal, section, main'
+      );
+      if (screen && screen !== document.body && screen !== document.documentElement) {
+        return screen;
+      }
+      return live.parentElement || live;
+    }
+    return (
+      document.getElementById("challengeScreen") ||
+      document.getElementById("challengesScreen") ||
+      document.getElementById("challengeModal") ||
+      document.getElementById("challengesModal") ||
+      document.querySelector('[data-screen="challenge"], [data-view="challenge"]')
+    );
+  }
+
+  function isHostChallengeViewVisible() {
+    const container = findHostChallengeContainer();
+    if (isElementActuallyVisible(container)) return true;
+    const live = document.getElementById("challengeLiveContent");
+    if (isElementActuallyVisible(live)) return true;
+    const hero = document.querySelector(".ch-hero");
+    if (isElementActuallyVisible(hero)) return true;
+    return false;
+  }
+
+  function hideHostChallengeContainerIfOpen() {
+    const container = findHostChallengeContainer();
+    if (container && container !== document.body && container !== document.documentElement) {
+      container.classList.add("hidden");
+      container.classList.remove("active", "open", "show", "flex");
+    }
+  }
+
+  function isBottomNavChallengeSelected() {
+    try {
+      const activeBtns = document.querySelectorAll(
+        'nav button.active, .bottom-nav button.active, .nav-item.active, [aria-selected="true"]'
+      );
+      for (const btn of activeBtns) {
+        const lbl = String(btn.getAttribute("data-tab") || btn.getAttribute("data-view") || btn.textContent || "")
+          .trim()
+          .toLowerCase();
+        if (lbl === "challenge" || lbl === "challenges") return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function installHostChallengeVisibilityWatcher() {
+    hostContainerWasVisible = isHostChallengeViewVisible();
+    if (hostContainerWasVisible || isBottomNavChallengeSelected()) {
+      isChallengeOpen = true;
+      currentView = "lobby";
+    }
+
+    try {
+      const checkVisibilityTransition = () => {
+        const nowVisible = isHostChallengeViewVisible();
+        if (!hostContainerWasVisible && nowVisible && !isChallengeOpen) {
+          hostContainerWasVisible = true;
+          isChallengeOpen = true;
+          currentView = "lobby";
+          render(true);
+          syncBodyScrollLock();
+          return;
+        }
+        hostContainerWasVisible = nowVisible;
+      };
+
+      const obs = new MutationObserver(checkVisibilityTransition);
+      if (document.body) {
+        obs.observe(document.body, {
+          attributes: true,
+          attributeFilter: ["class", "style", "hidden"],
+          childList: true,
+          subtree: true,
+        });
+      }
+
+      // Directly hook host bottom-nav / tab triggers for Challenge
+      document.addEventListener(
+        "click",
+        (ev) => {
+          const target = ev.target;
+          if (!target || target.closest?.("#tkaFullArena, #battleTimerScreen, #battleResultModal")) return;
+          const navTrigger = target.closest?.(
+            '[data-tab="challenge"], [data-tab="challenges"], [data-view="challenge"], [data-screen="challenge"], #navChallengeBtn, #challengeTabBtn, nav button, .bottom-nav button, .nav-item, a'
+          );
+          if (!navTrigger) return;
+          const label = String(
+            navTrigger.getAttribute("data-tab") ||
+              navTrigger.getAttribute("data-view") ||
+              navTrigger.textContent ||
+              ""
+          )
+            .trim()
+            .toLowerCase();
+          if (label === "challenge" || label === "challenges") {
+            isChallengeOpen = true;
+            currentView = "lobby";
+            render(true);
+            syncBodyScrollLock();
+          }
+        },
+        true
+      );
+    } catch (_) {}
+  }
 
   /* ==========================================================================
      TACTICAL GAMING AUDIO ENGINE (WEB AUDIO SYNTH — ZERO EXTERNAL FILES)
@@ -251,13 +471,6 @@ import {
      SERVER TIME, SCORING & UTILITIES
      ========================================================================== */
 
-  onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
-    const val = snap.val();
-    if (typeof val === "number" && Number.isFinite(val)) {
-      serverTimeOffsetMs = val;
-    }
-  });
-
   function nowMs() {
     return Date.now() + serverTimeOffsetMs;
   }
@@ -306,7 +519,6 @@ import {
     }
   }
 
-  // Calculate unified battle score: 2 PTS/min + 10 PTS/task + 15 PTS speed bonus if first to finish
   function computeBattleScore(validFocusMs, completedTasksCount, isMiniMode, isFirstFinisher = false) {
     const focusMins = Math.max(0, Number(validFocusMs) || 0) / 60000;
     const focusPoints = Math.round(focusMins * POINTS_PER_FOCUS_MIN * 10) / 10;
@@ -324,7 +536,7 @@ import {
 
   function getHostProfileInfo() {
     const s = state();
-    const u = auth.currentUser;
+    const u = auth?.currentUser;
     const domName =
       document.getElementById("headerProfileName")?.textContent ||
       document.getElementById("profileNameDisplay")?.textContent ||
@@ -462,7 +674,6 @@ import {
     });
   }
 
-  // Push battle lifecycle events to Taskora's native Notification drawer + toast
   function pushBattleNotification(title, body, type = "info") {
     try {
       const s = state();
@@ -511,7 +722,6 @@ import {
     }, 3200);
   }
 
-  // Show errors as an unmistakable centered popup modal + toast
   window.taskoraShowErrorPopup = (msg, title = "Action Required") => {
     ensureArenaOverlays();
     const modal = $("tkaErrorPopupModal");
@@ -548,6 +758,7 @@ import {
 
   async function indexCode(code) {
     remember(code);
+    if (!db || !uid) return;
     try {
       await set(ref(db, "users/" + uid + "/challengeCodes/" + code), true);
     } catch (e) {
@@ -963,13 +1174,14 @@ import {
     style.textContent = `
       :root {
         --tka-accent: var(--accent-primary, #6366f1);
-        --tka-glow: var(--accent-glow, rgba(99, 102, 241, 0.36));
-        --tka-base: var(--bg-base, #05070d);
-        --tka-border: rgba(255, 255, 255, 0.09);
+        --tka-glow: var(--accent-glow, rgba(99, 102, 241, 0.38));
+        --tka-base: var(--bg-base, #04060c);
+        --tka-border: rgba(255, 255, 255, 0.08);
         --tka-border-strong: rgba(255, 255, 255, 0.14);
-        --tka-sub-bg: rgba(11, 16, 30, 0.72);
-        --tka-input-bg: rgba(4, 7, 16, 0.85);
-        --tka-card-grad: linear-gradient(165deg, rgba(16, 23, 42, 0.92) 0%, rgba(8, 11, 22, 0.96) 100%);
+        --tka-specular: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+        --tka-sub-bg: rgba(13, 19, 36, 0.62);
+        --tka-input-bg: rgba(4, 7, 16, 0.82);
+        --tka-card-grad: linear-gradient(165deg, rgba(19, 27, 49, 0.82) 0%, rgba(8, 12, 24, 0.92) 100%);
       }
       body.tka-no-scroll {
         overflow: hidden !important;
@@ -978,7 +1190,7 @@ import {
         display: none !important;
       }
 
-      /* FULL ARENA OVERLAY (LOBBY / CREATE / FIND / JOIN / MATCH) */
+      /* SPATIAL MESH AURORA BACKDROP */
       #tkaFullArena {
         position: fixed !important;
         inset: 0 !important;
@@ -988,10 +1200,11 @@ import {
         height: 100dvh;
         z-index: 9980 !important;
         background:
-          radial-gradient(65% 42% at 88% -6%, var(--tka-glow) 0%, transparent 70%),
-          radial-gradient(48% 36% at -8% 28%, rgba(34, 211, 238, 0.08) 0%, transparent 70%),
+          radial-gradient(75% 48% at 92% -8%, var(--tka-glow) 0%, transparent 68%),
+          radial-gradient(55% 42% at -10% 24%, rgba(34, 211, 238, 0.11) 0%, transparent 68%),
+          radial-gradient(50% 38% at 50% 108%, rgba(168, 85, 247, 0.09) 0%, transparent 70%),
           var(--tka-base) !important;
-        color: #f1f5f9;
+        color: #f8fafc;
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
         display: none;
         flex-direction: column;
@@ -999,11 +1212,22 @@ import {
         overflow-x: hidden;
         -webkit-overflow-scrolling: touch;
       }
+      #tkaFullArena::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0);
+        background-size: 22px 22px;
+        mask-image: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent 75%);
+        -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent 75%);
+        z-index: 0;
+      }
       #tkaFullArena.active {
         display: flex !important;
       }
 
-      /* ARENA LOBBY TOPBAR */
+      /* FLOATING FROSTED TOPBAR + SEGMENTED NAV DOCK */
       .tka-topbar {
         position: sticky !important;
         top: 0 !important;
@@ -1011,30 +1235,30 @@ import {
         right: 0 !important;
         z-index: 40 !important;
         width: 100% !important;
-        background: rgba(5, 7, 13, 0.86) !important;
-        backdrop-filter: blur(24px) saturate(160%);
-        -webkit-backdrop-filter: blur(24px) saturate(160%);
+        background: rgba(5, 8, 17, 0.76) !important;
+        backdrop-filter: blur(28px) saturate(180%);
+        -webkit-backdrop-filter: blur(28px) saturate(180%);
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
         padding-top: env(safe-area-inset-top, 0px);
         flex-shrink: 0;
       }
       .tka-topbar-inner {
         width: 100% !important;
-        max-width: 100% !important;
-        margin: 0 !important;
+        max-width: 38rem !important;
+        margin: 0 auto !important;
         padding: 0 16px !important;
-        height: 4rem !important;
+        height: 3.85rem !important;
         display: flex !important;
         flex-direction: row !important;
         align-items: center !important;
         justify-content: space-between !important;
-        gap: 12px !important;
+        gap: 10px !important;
       }
       .tka-topbar-left {
         display: flex !important;
         flex-direction: row !important;
         align-items: center !important;
-        gap: 11px !important;
+        gap: 10px !important;
         min-width: 0 !important;
         flex: 1 1 auto !important;
       }
@@ -1053,19 +1277,75 @@ import {
         gap: 8px !important;
         flex-shrink: 0 !important;
       }
+      .tka-balance-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 36px;
+        padding: 0 11px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(251, 191, 36, 0.07));
+        border: 1px solid rgba(251, 191, 36, 0.32);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        color: #fbbf24;
+        font-size: 12px;
+        font-weight: 800;
+      }
+      .tka-nav-dock-wrap {
+        width: 100%;
+        max-width: 38rem;
+        margin: 0 auto;
+        padding: 0 16px 10px;
+      }
+      .tka-nav-dock {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding: 4px;
+        border-radius: 16px;
+        background: rgba(2, 6, 18, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+      }
+      .tka-nav-tab {
+        position: relative;
+        border: none;
+        border-radius: 12px;
+        padding: 7px 8px;
+        background: transparent;
+        color: #94a3b8;
+        font-size: 11.5px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        cursor: pointer;
+        transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .tka-nav-tab:hover {
+        color: #e2e8f0;
+      }
+      .tka-nav-tab.active {
+        background: linear-gradient(135deg, color-mix(in srgb, var(--tka-accent) 32%, rgba(30, 41, 59, 0.9)), rgba(15, 23, 42, 0.95));
+        color: #ffffff;
+        box-shadow: 0 4px 14px -4px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      }
+
       .tka-icon-btn {
         position: relative;
-        width: 38px;
-        height: 38px;
-        border-radius: 13px;
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
         background: rgba(255, 255, 255, 0.05);
-        border: 1px solid rgba(255, 255, 255, 0.09);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: var(--tka-specular);
         color: #cbd5e1;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: transform 0.15s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+        transition: transform 0.14s ease, background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
         flex-shrink: 0;
       }
       .tka-icon-btn:hover {
@@ -1074,20 +1354,20 @@ import {
         color: #ffffff;
       }
       .tka-icon-btn:active {
-        transform: scale(0.94);
+        transform: scale(0.93);
       }
       .tka-bell-badge {
         position: absolute;
         top: -4px;
         right: -4px;
-        min-width: 18px;
-        height: 18px;
+        min-width: 17px;
+        height: 17px;
         padding: 0 4px;
         border-radius: 9999px;
-        background: #f43f5e;
+        background: linear-gradient(135deg, #f43f5e, #e11d48);
         color: #ffffff;
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 9.5px;
+        font-weight: 800;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1099,7 +1379,7 @@ import {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        padding: 2px 8px;
+        padding: 3px 9px;
         border-radius: 999px;
         font-size: 10px;
         font-weight: 800;
@@ -1107,16 +1387,17 @@ import {
         text-transform: uppercase;
         background: color-mix(in srgb, var(--tka-accent) 22%, rgba(15, 23, 42, 0.88));
         border: 1px solid color-mix(in srgb, var(--tka-accent) 50%, transparent);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
         color: #e0e7ff;
       }
       .tka-vs-crest {
         position: relative;
-        width: 36px;
-        height: 36px;
-        border-radius: 11px;
-        background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(244, 63, 94, 0.25));
-        border: 1px solid rgba(251, 191, 36, 0.45);
-        box-shadow: 0 0 20px rgba(245, 158, 11, 0.28);
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(244, 63, 94, 0.28));
+        border: 1px solid rgba(251, 191, 36, 0.48);
+        box-shadow: 0 0 22px rgba(245, 158, 11, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1144,17 +1425,17 @@ import {
       .tka-momentum-bar {
         position: relative;
         display: flex;
-        height: 7px;
+        height: 8px;
         border-radius: 999px;
         overflow: hidden;
-        background: rgba(2, 6, 23, 0.85);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+        background: rgba(2, 6, 23, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.65);
       }
       .tka-momentum-you {
         height: 100%;
         background: linear-gradient(90deg, var(--tka-accent), #22d3ee);
-        box-shadow: 0 0 12px var(--tka-glow);
+        box-shadow: 0 0 14px var(--tka-glow);
         transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .tka-momentum-opp {
@@ -1169,10 +1450,11 @@ import {
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        padding: 7px 11px;
-        border-radius: 12px;
-        background: rgba(2, 6, 23, 0.68);
+        padding: 8px 12px;
+        border-radius: 13px;
+        background: rgba(2, 6, 23, 0.72);
         border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
         font-size: 10.5px;
         font-weight: 800;
         letter-spacing: 0.05em;
@@ -1185,31 +1467,57 @@ import {
         to { transform: rotate(360deg); }
       }
       @keyframes tkaReactorPulse {
-        0%, 100% { box-shadow: 0 0 28px -4px var(--tka-glow), inset 0 0 22px rgba(34, 211, 238, 0.12); }
-        50% { box-shadow: 0 0 46px 2px var(--tka-glow), inset 0 0 32px rgba(34, 211, 238, 0.22); }
+        0%, 100% { box-shadow: 0 0 30px -4px var(--tka-glow), inset 0 0 24px rgba(34, 211, 238, 0.14); }
+        50% { box-shadow: 0 0 52px 4px var(--tka-glow), inset 0 0 36px rgba(34, 211, 238, 0.24); }
       }
       .tka-ring-orbit {
         position: absolute;
-        inset: -6px;
+        inset: -7px;
         border-radius: 50%;
         border: 1.5px dashed rgba(255, 255, 255, 0.14);
         pointer-events: none;
         transition: border-color 0.3s ease;
       }
       .tka-ring-box.engaged .tka-ring-orbit {
-        border-color: color-mix(in srgb, var(--tka-accent) 60%, #22d3ee);
-        animation: tkaOrbitSpin 22s linear infinite;
+        border-color: color-mix(in srgb, var(--tka-accent) 65%, #22d3ee);
+        animation: tkaOrbitSpin 20s linear infinite;
       }
       .tka-ring-box.engaged .tka-ring-core {
         border-radius: 50%;
         animation: tkaReactorPulse 2.4s ease-in-out infinite;
       }
 
+      /* SESSION PIPS */
+      .tka-session-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 6px;
+      }
+      .tka-session-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+        transition: all 0.25s ease;
+      }
+      .tka-session-dot.done {
+        background: #34d399;
+        box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
+      }
+      .tka-session-dot.current {
+        width: 16px;
+        background: var(--tka-accent);
+        box-shadow: 0 0 10px var(--tka-glow);
+      }
+
       .tka-arena-body {
+        position: relative;
+        z-index: 1;
         width: 100%;
-        max-width: 36rem;
+        max-width: 38rem;
         margin: 0 auto;
-        padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+        padding: 14px 16px calc(36px + env(safe-area-inset-bottom, 0px));
         flex: 1;
         display: flex;
         flex-direction: column;
@@ -1217,7 +1525,7 @@ import {
 
       .tka-root {
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-        color: #f1f5f9;
+        color: #f8fafc;
         width: 100%;
         box-sizing: border-box;
       }
@@ -1232,24 +1540,68 @@ import {
         font-variant-numeric: tabular-nums;
       }
 
-      /* CARDS */
+      /* SPATIAL GLASS CARDS */
       .tka-card {
         background: var(--tka-card-grad);
+        backdrop-filter: blur(24px) saturate(160%);
+        -webkit-backdrop-filter: blur(24px) saturate(160%);
         border: 1px solid var(--tka-border-strong);
-        border-radius: 28px;
+        border-radius: 26px;
         padding: 18px;
-        box-shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-        color: #f1f5f9;
-        animation: tkaCardIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+        box-shadow: 0 24px 50px -24px rgba(0, 0, 0, 0.88), var(--tka-specular);
+        color: #f8fafc;
+        animation: tkaCardIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
       }
       .tka-subcard {
         background: var(--tka-sub-bg);
         border: 1px solid var(--tka-border);
-        border-radius: 20px;
+        border-radius: 18px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.16s ease;
+      }
+      button.tka-subcard:hover {
+        border-color: color-mix(in srgb, var(--tka-accent) 45%, rgba(255, 255, 255, 0.16));
+        background: rgba(18, 26, 48, 0.78);
+        transform: translateY(-1px);
       }
       @keyframes tkaCardIn {
-        from { opacity: 0; transform: translateY(10px) scale(0.99); }
+        from { opacity: 0; transform: translateY(10px) scale(0.988); }
         to { opacity: 1; transform: none; }
+      }
+
+      /* BENTO ACTION TILES */
+      .tka-bento-cta {
+        position: relative;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 15px;
+        border-radius: 20px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        text-align: left;
+        cursor: pointer;
+        transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, filter 0.2s ease;
+      }
+      .tka-bento-cta:hover {
+        transform: translateY(-2px);
+        filter: brightness(1.06);
+      }
+      .tka-bento-cta:active {
+        transform: scale(0.97);
+      }
+      .tka-bento-cta.primary {
+        background: linear-gradient(145deg, var(--tka-accent) 0%, color-mix(in srgb, var(--tka-accent) 48%, #0ea5e9) 100%);
+        box-shadow: 0 16px 32px -12px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+        color: #ffffff;
+      }
+      .tka-bento-cta.secondary {
+        background: linear-gradient(145deg, rgba(245, 158, 11, 0.2) 0%, rgba(244, 63, 94, 0.16) 100%);
+        border-color: rgba(251, 191, 36, 0.34);
+        box-shadow: 0 16px 32px -14px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+        color: #ffffff;
       }
 
       /* CUSTOM DROPDOWNS */
@@ -1260,10 +1612,10 @@ import {
         align-items: center;
         gap: 10px;
         padding: 11px 13px;
-        border-radius: 16px;
+        border-radius: 15px;
         background: var(--tka-input-bg);
         border: 1px solid var(--tka-border);
-        color: #f1f5f9;
+        color: #f8fafc;
         font-size: 13px;
         font-weight: 600;
         text-align: left;
@@ -1298,9 +1650,10 @@ import {
         overflow-y: auto;
         padding: 6px;
         border-radius: 18px;
-        background: #0d1220;
+        background: rgba(11, 16, 30, 0.96);
+        backdrop-filter: blur(20px);
         border: 1px solid var(--tka-border-strong);
-        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.7);
+        box-shadow: 0 22px 44px rgba(0, 0, 0, 0.78);
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -1388,25 +1741,25 @@ import {
 
       /* TYPOGRAPHY */
       .tka-section-label {
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.09em;
         text-transform: uppercase;
         color: #94a3b8;
       }
       .tka-title {
         font-size: 20px;
         font-weight: 800;
-        letter-spacing: -0.02em;
+        letter-spacing: -0.025em;
         color: #ffffff;
         margin: 0;
         line-height: 1.2;
       }
       .tka-label {
         display: block;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.06em;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.07em;
         text-transform: uppercase;
         color: #94a3b8;
         margin-bottom: 7px;
@@ -1420,22 +1773,23 @@ import {
         margin-bottom: 16px;
       }
       .tka-mode-card {
+        position: relative;
         text-align: left;
-        padding: 13px;
+        padding: 14px;
         border-radius: 20px;
         background: var(--tka-sub-bg);
-        border: 1px solid var(--tka-border);
-        color: #f1f5f9;
+        border: 1.5px solid var(--tka-border);
+        color: #f8fafc;
         cursor: pointer;
-        transition: all 0.16s ease;
+        transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
       }
-      .tka-mode-card:hover { border-color: rgba(255, 255, 255, 0.18); }
+      .tka-mode-card:hover { border-color: rgba(255, 255, 255, 0.2); }
       .tka-mode-card.active {
         background:
-          radial-gradient(120% 120% at 100% 0%, var(--tka-glow) 0%, transparent 70%),
+          radial-gradient(120% 120% at 100% 0%, var(--tka-glow) 0%, transparent 72%),
           rgba(255, 255, 255, 0.06);
         border-color: var(--tka-accent);
-        box-shadow: 0 12px 26px -14px var(--tka-glow);
+        box-shadow: 0 14px 28px -14px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.15);
       }
 
       .tka-status-bar {
@@ -1469,35 +1823,36 @@ import {
         gap: 8px;
         min-height: 44px;
         padding: 11px 16px;
-        border-radius: 16px;
+        border-radius: 15px;
         border: none;
         font-size: 12.5px;
         font-weight: 700;
+        letter-spacing: 0.01em;
         cursor: pointer;
-        transition: transform 0.15s ease, filter 0.18s ease, opacity 0.18s ease;
+        transition: transform 0.14s ease, filter 0.18s ease, opacity 0.18s ease;
       }
       .tka-btn:disabled {
         opacity: 0.45;
         cursor: not-allowed;
         transform: none !important;
       }
-      .tka-btn:hover:not(:disabled) { filter: brightness(1.07); }
-      .tka-btn:active:not(:disabled) { transform: scale(0.97); }
+      .tka-btn:hover:not(:disabled) { filter: brightness(1.08); }
+      .tka-btn:active:not(:disabled) { transform: scale(0.96); }
 
       .tka-btn-primary {
-        background-image: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 55%, #22d3ee));
+        background-image: linear-gradient(135deg, var(--tka-accent), color-mix(in srgb, var(--tka-accent) 52%, #22d3ee));
         color: #ffffff;
-        box-shadow: 0 12px 26px -10px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        box-shadow: 0 12px 26px -10px var(--tka-glow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       }
       .tka-btn-warm {
         background-image: linear-gradient(135deg, #f59e0b, #ef4444);
         color: #ffffff;
-        box-shadow: 0 12px 26px -10px rgba(245, 158, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        box-shadow: 0 12px 26px -10px rgba(245, 158, 11, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       }
       .tka-btn-emerald {
         background-image: linear-gradient(135deg, #10b981, #06b6d4);
         color: #ffffff;
-        box-shadow: 0 12px 26px -10px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        box-shadow: 0 12px 26px -10px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
       }
       .tka-btn-coral {
         background-image: linear-gradient(135deg, #f43f5e, #e11d48);
@@ -1512,6 +1867,7 @@ import {
       .tka-btn-ghost {
         background: rgba(255, 255, 255, 0.05);
         border: 1px solid var(--tka-border);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
         color: #e2e8f0;
       }
       .tka-btn-ghost:hover:not(:disabled) {
@@ -1522,7 +1878,7 @@ import {
       .tka-input {
         width: 100%;
         padding: 11px 14px;
-        border-radius: 16px;
+        border-radius: 15px;
         background: var(--tka-input-bg);
         border: 1px solid var(--tka-border);
         color: #ffffff;
@@ -1564,9 +1920,10 @@ import {
         white-space: nowrap;
       }
       .tka-stake-pill.active {
-        background: color-mix(in srgb, var(--tka-accent) 22%, transparent);
+        background: color-mix(in srgb, var(--tka-accent) 24%, transparent);
         border-color: var(--tka-accent);
         color: #ffffff;
+        box-shadow: 0 6px 16px -6px var(--tka-glow);
       }
 
       .tka-field-row {
@@ -1615,6 +1972,10 @@ import {
         user-select: none;
         overflow: hidden;
         position: relative;
+        transition: box-shadow 0.25s ease, transform 0.25s ease;
+      }
+      .tka-avatar.live-glow {
+        box-shadow: 0 0 0 2px var(--tka-accent), 0 0 20px var(--tka-glow);
       }
       .tka-avatar img {
         width: 100%;
@@ -1631,7 +1992,7 @@ import {
         box-shadow: 0 8px 20px -6px rgba(245, 158, 11, 0.4);
       }
       .tka-avatar.sm { width: 38px; height: 38px; border-radius: 13px; font-size: 12px; }
-      .tka-avatar.lg { width: 52px; height: 52px; border-radius: 18px; font-size: 16px; }
+      .tka-avatar.lg { width: 54px; height: 54px; border-radius: 18px; font-size: 16px; }
 
       .tka-gamer-grid {
         display: grid;
@@ -1744,8 +2105,8 @@ import {
       .tka-prog-track {
         height: 8px;
         border-radius: 999px;
-        background: rgba(2, 6, 23, 0.75);
-        border: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(2, 6, 23, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.07);
         padding: 1px;
         overflow: hidden;
       }
@@ -1769,10 +2130,10 @@ import {
         z-index: 9990 !important;
         background:
           radial-gradient(65% 45% at 88% -8%, var(--tka-glow) 0%, transparent 72%),
-          radial-gradient(55% 40% at -10% 35%, rgba(34, 211, 238, 0.09) 0%, transparent 72%),
-          radial-gradient(50% 35% at 50% 105%, rgba(244, 63, 94, 0.07) 0%, transparent 70%),
+          radial-gradient(55% 40% at -10% 35%, rgba(34, 211, 238, 0.1) 0%, transparent 72%),
+          radial-gradient(50% 35% at 50% 105%, rgba(244, 63, 94, 0.08) 0%, transparent 70%),
           var(--tka-base) !important;
-        color: #f1f5f9;
+        color: #f8fafc;
         font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
         display: none;
         flex-direction: column;
@@ -1797,11 +2158,11 @@ import {
         width: 100%;
         flex: 1;
         padding: 16px 15px;
-        border-radius: 26px;
+        border-radius: 28px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        border-color: color-mix(in srgb, var(--tka-accent) 32%, rgba(255, 255, 255, 0.12));
+        border-color: color-mix(in srgb, var(--tka-accent) 34%, rgba(255, 255, 255, 0.12));
       }
 
       /* COMPACT FLOATING HUD CONTROL STRIP (REPLACES TOPBAR HEADER) */
@@ -1815,11 +2176,12 @@ import {
       .tka-hud-pill {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 5px 10px;
+        gap: 7px;
+        padding: 6px 12px;
         border-radius: 999px;
-        background: rgba(2, 6, 23, 0.72);
-        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(2, 6, 23, 0.76);
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
         font-size: 10.5px;
         font-weight: 800;
         letter-spacing: 0.05em;
@@ -1829,8 +2191,8 @@ import {
 
       .tka-ring-box {
         position: relative;
-        width: clamp(202px, 53vw, 244px);
-        height: clamp(202px, 53vw, 244px);
+        width: clamp(206px, 54vw, 248px);
+        height: clamp(206px, 54vw, 248px);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1884,8 +2246,8 @@ import {
         inset: 0 !important;
         z-index: 10010 !important;
         background: rgba(2, 4, 10, 0.84) !important;
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
         display: none;
         align-items: center;
         justify-content: center;
@@ -1902,7 +2264,7 @@ import {
         inset: 0 !important;
         z-index: 10035 !important;
         background: rgba(2, 4, 10, 0.85) !important;
-        backdrop-filter: blur(12px);
+        backdrop-filter: blur(16px);
         display: none !important;
         align-items: center;
         justify-content: center;
@@ -1914,7 +2276,7 @@ import {
         inset: 0 !important;
         z-index: 10045 !important;
         background: rgba(2, 4, 10, 0.86) !important;
-        backdrop-filter: blur(12px);
+        backdrop-filter: blur(16px);
         display: none !important;
         align-items: center;
         justify-content: center;
@@ -1951,8 +2313,9 @@ import {
         font-size: 12px;
         font-weight: 600;
         text-align: center;
-        color: #e2e8f0;
-        background: rgba(15, 23, 42, 0.96);
+        color: #f8fafc;
+        background: rgba(15, 23, 42, 0.94);
+        backdrop-filter: blur(16px);
         border: 1px solid rgba(255, 255, 255, 0.14);
         box-shadow: 0 16px 32px -12px rgba(0, 0, 0, 0.78);
         transition: opacity 0.25s ease;
@@ -2230,16 +2593,33 @@ import {
                 <i class="fa-solid fa-arrow-left" style="font-size:13px;"></i>
               </button>
               <div class="tka-topbar-titles">
-                <div style="font-size:10.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#94a3b8;line-height:1.1;margin-bottom:3px;" id="tkaHeaderSub">Taskora</div>
-                <h1 style="font-size:16.5px;font-weight:800;color:#ffffff;margin:0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="tkaHeaderTitle">Focus Arena</h1>
+                <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#94a3b8;line-height:1.1;margin-bottom:2px;" id="tkaHeaderSub">Taskora</div>
+                <h1 style="font-size:16px;font-weight:800;color:#ffffff;margin:0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="tkaHeaderTitle">Focus Arena</h1>
               </div>
             </div>
             <div class="tka-topbar-right">
+              <div class="tka-balance-chip" title="Your Arena Balance">
+                <i class="fa-solid fa-coins" style="font-size:11px;"></i>
+                <span id="tkaHeaderBalance" class="tka-mono">0</span>
+              </div>
               <button type="button" class="tka-icon-btn" onclick="taskoraOpenNotifications()" aria-label="Notifications">
                 <i class="fa-regular fa-bell" style="font-size:13px;"></i>
                 <span id="tkaBellBadge" class="tka-bell-badge tka-hidden">0</span>
               </button>
             </div>
+          </div>
+          <div id="tkaNavDockWrap" class="tka-nav-dock-wrap">
+            <nav class="tka-nav-dock" aria-label="Arena Navigation">
+              <button type="button" data-arena-tab="lobby" class="tka-nav-tab active" onclick="taskoraSetArenaView('lobby')">
+                <i class="fa-solid fa-shield-halved" style="font-size:11px;"></i><span>Lobby</span>
+              </button>
+              <button type="button" data-arena-tab="create" class="tka-nav-tab" onclick="taskoraSetArenaView('create')">
+                <i class="fa-solid fa-plus" style="font-size:11px;"></i><span>Create</span>
+              </button>
+              <button type="button" data-arena-tab="find" class="tka-nav-tab" onclick="taskoraSetArenaView('find')">
+                <i class="fa-solid fa-compass" style="font-size:11px;"></i><span>Browse</span>
+              </button>
+            </nav>
           </div>
         </header>
         <main id="tkaFullArenaBody" class="tka-arena-body"></main>
@@ -2255,12 +2635,10 @@ import {
     }
     if (!timerScreen.classList.contains("tka-upgraded")) {
       timerScreen.classList.add("tka-upgraded");
-      // HEADERLESS FOCUS TIMER SECTION — Immersive full-screen tactical HUD without topbar header
       timerScreen.innerHTML = `
         <div class="tka-timer-shell">
           <div class="tka-card">
             <div>
-              <!-- Compact Floating Battle Controls Strip (No Header) -->
               <div class="tka-hud-strip">
                 <button type="button" class="tka-icon-btn" style="width:34px;height:34px;border-radius:11px;" onclick="taskoraCloseBattleTimer()" aria-label="Back to Lobby" title="Back to Lobby">
                   <i class="fa-solid fa-chevron-left" style="font-size:12px;"></i>
@@ -2282,7 +2660,6 @@ import {
                 </div>
               </div>
 
-              <!-- 1v1 Head-to-Head Combat HUD -->
               <div class="tka-subcard" style="padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">
                 <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
                   <div id="battleMyAvatarBox" class="tka-avatar sm"><span id="battleMyAvatar">YO</span></div>
@@ -2293,7 +2670,10 @@ import {
                   </div>
                 </div>
 
-                <div class="tka-vs-crest">VS</div>
+                <div style="display:flex;flex-direction:column;align-items:center;gap:4px;flex-shrink:0;">
+                  <div class="tka-vs-crest">VS</div>
+                  <span id="battleDiffPill" class="tka-mono" style="font-size:9.5px;font-weight:800;color:#94a3b8;background:rgba(2,6,23,0.75);border:1px solid rgba(255,255,255,0.08);padding:1px 6px;border-radius:999px;">TIED</span>
+                </div>
 
                 <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex:1;text-align:right;">
                   <div style="min-width:0;">
@@ -2307,13 +2687,11 @@ import {
                 </div>
               </div>
 
-              <!-- Tug-of-War Momentum Bar -->
               <div class="tka-momentum-bar" style="margin-bottom:8px;" title="Live Battle Score Momentum">
                 <div id="battleMomentumYou" class="tka-momentum-you" style="width:50%;"></div>
                 <div id="battleMomentumOpp" class="tka-momentum-opp" style="width:50%;"></div>
               </div>
 
-              <!-- Live Combat Telemetry Callout -->
               <div id="battleTelemetryStrip" class="tka-telemetry-strip" style="margin-bottom:10px;">
                 <span id="battleTelemetryText" style="color:#a5b4fc;display:inline-flex;align-items:center;gap:6px;">
                   <i class="fa-solid fa-crosshairs"></i><span>READY TO ENGAGE</span>
@@ -2322,7 +2700,6 @@ import {
               </div>
             </div>
 
-            <!-- Target Progress Bar -->
             <div style="margin-bottom:8px;">
               <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:5px;">
                 <span id="battleModeGoalHint" style="color:#94a3b8;">First to finish wins</span>
@@ -2333,7 +2710,6 @@ import {
               </div>
             </div>
 
-            <!-- Tactical Reactor Focus Ring -->
             <div style="position:relative;display:flex;align-items:center;justify-content:center;flex:1;margin:6px 0 10px;">
               <div id="battleRingBox" class="tka-ring-box">
                 <div class="tka-ring-orbit"></div>
@@ -2349,12 +2725,13 @@ import {
                         <stop offset="100%" stop-color="#06b6d4" />
                       </linearGradient>
                     </defs>
-                    <circle cx="55" cy="55" r="46" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="6.5" />
+                    <circle cx="55" cy="55" r="49.5" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="2 4" />
+                    <circle cx="55" cy="55" r="45.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="6.5" />
                     <circle
                       id="battleTimerRingProgress"
                       cx="55"
                       cy="55"
-                      r="46"
+                      r="45.5"
                       fill="none"
                       stroke="url(#tkaRingWork)"
                       stroke-width="6.5"
@@ -2363,15 +2740,15 @@ import {
                     />
                   </svg>
                   <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px;">
-                    <div id="battleTimerClock" class="tka-mono" style="font-size:38px;font-weight:800;color:#ffffff;letter-spacing:-0.03em;line-height:1;">25:00</div>
-                    <div id="battlePomodoroPhase" style="font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#a5b4fc;margin-top:7px;">Focus</div>
-                    <div id="battlePomodoroSession" class="tka-mono" style="font-size:11px;color:#64748b;margin-top:3px;">1 / 4</div>
+                    <div id="battleTimerClock" class="tka-mono" style="font-size:39px;font-weight:800;color:#ffffff;letter-spacing:-0.03em;line-height:1;">25:00</div>
+                    <div id="battlePomodoroPhase" style="font-size:10.5px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#a5b4fc;margin-top:7px;">Focus</div>
+                    <div id="battlePomodoroSessionDots" class="tka-session-dots"></div>
+                    <div id="battlePomodoroSession" class="tka-mono" style="font-size:10px;color:#64748b;margin-top:4px;">1 / 4</div>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Action Controls, Private Mini-Tasks & Telemetry Footer -->
             <div>
               <div id="battlePomodoroControls" class="tka-timer-controls">
                 <button id="battleTimerToggle" type="button" class="tka-btn tka-btn-primary" onclick="taskoraToggleBattleTimer()" style="width:100%;">
@@ -2553,11 +2930,27 @@ import {
   }
 
   /* ==========================================================================
+     FIREBASE TRANSACTION HELPER (HANDLES UNCACHED INITIAL NULL SNAPSHOTS)
+     ========================================================================== */
+
+  async function runSafeTransaction(dbRef, updateFn) {
+    let sawInitialNull = false;
+    return runTransaction(dbRef, (cur) => {
+      if (cur === null) {
+        if (sawInitialNull) return;
+        sawInitialNull = true;
+        return null;
+      }
+      return updateFn(cur);
+    });
+  }
+
+  /* ==========================================================================
      FIREBASE LISTENERS & POINT-BASED SETTLEMENT
      ========================================================================== */
 
   function watchPrivateSelection(code) {
-    if (privateListeners[code]) return;
+    if (!db || !uid || privateListeners[code]) return;
     const unsub = onValue(
       ref(db, "challenges/" + code + "/privateSelections/" + uid),
       (snap) => {
@@ -2578,6 +2971,7 @@ import {
   }
 
   function watchCode(code) {
+    if (!db) return Promise.resolve(false);
     if (listeners[code]) return listeners[code].ready;
     watchPrivateSelection(code);
     let done;
@@ -2594,7 +2988,6 @@ import {
           ch.code = code;
           allChallenges[code] = ch;
 
-          // Notify opponent join & reveal
           if (prev && prev.status === "open" && (ch.status === "ready" || ch.status === "active")) {
             const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
             playTacticalSfx("engage");
@@ -2605,7 +2998,6 @@ import {
             );
           }
 
-          // Notify final score reveal when battle concludes
           if (
             prev &&
             prev.status === "active" &&
@@ -2706,7 +3098,7 @@ import {
   }
 
   async function checkBattleCompletionOrDeadline(code, ch) {
-    if (!ch || ch.status !== "active" || finalizePending.has(code)) return;
+    if (!db || !ch || ch.status !== "active" || finalizePending.has(code)) return;
     const members = Object.values(ch.members || {});
     if (members.length < 2) return;
 
@@ -2714,7 +3106,6 @@ import {
     const goalMs = Number(ch.goalMinutes || 30) * 60000;
     const deadlinePassed = !!(ch.endsAt && nowMs() >= Number(ch.endsAt));
 
-    // Record my own completion timestamp as soon as I hit the focus target
     const me = ch.members?.[uid];
     if (me && !me.finishedAt) {
       const myValidMs = getValidElapsedMs(me, goalMs);
@@ -2725,7 +3116,7 @@ import {
           mode === "minitasks",
           false
         );
-        await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
+        await runSafeTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
           if (!cur || cur.finishedAt) return;
           cur.elapsedMs = goalMs;
           cur.runningSince = null;
@@ -2768,7 +3159,7 @@ import {
         }
       }
 
-      await runTransaction(ref(db, "challenges/" + code), (cur) => {
+      await runSafeTransaction(ref(db, "challenges/" + code), (cur) => {
         if (!cur || cur.status !== "active") return;
         const curMembers = Object.values(cur.members || {});
         if (curMembers.length < 2) return;
@@ -2903,6 +3294,7 @@ import {
   }
 
   async function payMyStake(code, ch) {
+    if (!db || !uid) return;
     const me = ch?.members?.[uid];
     if (!me || me.stakePaid || stakePending.has(code)) return;
     stakePending.add(code);
@@ -2910,7 +3302,7 @@ import {
       if (points() < Number(ch.stake)) {
         throw Error("Not enough points to pay your stake.");
       }
-      const tx = await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
+      const tx = await runSafeTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
         if (!cur || cur.stakePaid) return;
         cur.stakePaid = true;
         cur.stakePaidAt = nowMs();
@@ -2925,7 +3317,6 @@ import {
     }
   }
 
-  // Intercept host "Challenge code error" popups from GitHub script loaders and open the Arena cleanly
   function installGitHubChallengeErrorInterceptor() {
     const isGitHubChallengeErrorText = (text) => {
       const s = String(text || "");
@@ -3026,6 +3417,7 @@ import {
   }
 
   async function refundCancelledStake(code, ch) {
+    if (!db || !uid) return;
     const me = ch?.members?.[uid];
     if (
       ch?.status !== "cancelled" ||
@@ -3036,7 +3428,7 @@ import {
       return;
     stakePending.add("refund:" + code);
     try {
-      const tx = await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
+      const tx = await runSafeTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
         if (!cur || !cur.stakePaid || cur.refundApplied) return;
         cur.refundApplied = true;
         cur.refundedAt = nowMs();
@@ -3054,6 +3446,7 @@ import {
   }
 
   async function refundDrawStake(code, ch) {
+    if (!db || !uid) return;
     const me = ch?.members?.[uid];
     if (
       ch?.status !== "draw" ||
@@ -3064,7 +3457,7 @@ import {
       return;
     stakePending.add("draw:" + code);
     try {
-      const tx = await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
+      const tx = await runSafeTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
         if (!cur || !cur.stakePaid || cur.refundApplied) return;
         cur.refundApplied = true;
         cur.refundedAt = nowMs();
@@ -3083,8 +3476,9 @@ import {
   }
 
   async function autoStartReadyChallenge(code) {
+    if (!db) return;
     try {
-      await runTransaction(ref(db, "challenges/" + code), (cur) => {
+      await runSafeTransaction(ref(db, "challenges/" + code), (cur) => {
         if (
           !cur ||
           cur.status !== "ready" ||
@@ -3108,6 +3502,7 @@ import {
   }
 
   function watchAll() {
+    if (!db || !uid) return;
     myCodes.forEach(watchCode);
     onValue(
       ref(db, "users/" + uid + "/challengeCodes"),
@@ -3214,6 +3609,11 @@ import {
     const drawsOrExp = history.filter(
       ([, h]) => h.status === "draw" || h.status === "failed" || h.status === "cancelled"
     ).length;
+    const decidedMatches = wins + losses;
+    const winRatePct = decidedMatches > 0 ? Math.round((wins / decidedMatches) * 100) : 0;
+    const openLobbyCount = Object.values(publicChallenges || {}).filter(
+      (ch) => ch && ch.status === "open" && ch.createdBy !== uid
+    ).length;
     const rank = getFighterRank(wins);
     const unclaimedWins = history.filter(
       ([, h]) => h.status === "completed" && h.winnerUid === uid && !h.members?.[uid]?.payoutApplied
@@ -3227,26 +3627,26 @@ import {
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
             <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-              ${avatarHTML(displayName, "", "lg", playerProfile)}
+              ${avatarHTML(displayName, "live-glow", "lg", playerProfile)}
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <span style="font-size:16.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(displayName)}</span>
-                  <button type="button" onclick="taskoraEditPlayerName()" aria-label="Edit fighter profile" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:8px;color:#cbd5e1;cursor:pointer;padding:4px 7px;">
+                  <span style="font-size:17px;font-weight:800;color:#ffffff;letter-spacing:-0.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(displayName)}</span>
+                  <button type="button" onclick="taskoraEditPlayerName()" aria-label="Edit fighter profile" style="background:rgba(255,255,255,0.06);border:1px solid var(--tka-border);border-radius:9px;color:#cbd5e1;cursor:pointer;padding:4px 7px;">
                     <i class="fa-solid fa-pen" style="font-size:10px;"></i>
                   </button>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap;">
                   <span class="tka-rank-pill"><i class="fa-solid ${rank.icon}" style="font-size:9px;color:#fbbf24;"></i> ${rank.title}</span>
-                  <span class="tka-mono" style="font-size:10.5px;color:#64748b;">${esc(pid)}</span>
+                  <span class="tka-mono" style="font-size:10px;font-weight:700;color:#94a3b8;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);padding:2px 7px;border-radius:999px;">${esc(pid)}</span>
                 </div>
               </div>
             </div>
 
-            <div style="text-align:right;flex-shrink:0;">
-              <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;">Balance</div>
-              <div class="tka-mono" style="display:flex;align-items:baseline;justify-content:flex-end;gap:4px;margin-top:2px;">
-                <span style="font-size:22px;font-weight:800;color:#fbbf24;">${points().toLocaleString()}</span>
-                <span style="font-size:10px;font-weight:700;color:rgba(251,191,36,0.75);">PTS</span>
+            <div class="tka-subcard" style="padding:8px 12px;text-align:right;flex-shrink:0;border-color:rgba(251,191,36,0.28);background:rgba(251,191,36,0.07);">
+              <div style="font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.08em;color:#fbbf24;">Vault</div>
+              <div class="tka-mono" style="display:flex;align-items:baseline;justify-content:flex-end;gap:3px;margin-top:1px;">
+                <span style="font-size:19px;font-weight:800;color:#ffffff;">${points().toLocaleString()}</span>
+                <span style="font-size:9.5px;font-weight:700;color:#fbbf24;">PTS</span>
               </div>
             </div>
           </div>
@@ -3254,15 +3654,15 @@ import {
           ${
             unclaimedWins.length
               ? `
-            <div class="tka-subcard" style="padding:11px 13px;margin-bottom:14px;border-color:rgba(251,191,36,0.35);background:rgba(251,191,36,0.08);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div class="tka-subcard" style="padding:11px 13px;margin-bottom:14px;border-color:rgba(251,191,36,0.4);background:linear-gradient(135deg, rgba(251,191,36,0.14), rgba(245,158,11,0.05));display:flex;align-items:center;justify-content:space-between;gap:10px;">
               <div style="display:flex;align-items:center;gap:9px;min-width:0;">
                 <span class="tka-outcome-badge tka-outcome-win">${miniTrophySVG(16)}</span>
                 <div style="min-width:0;">
-                  <div style="font-size:12.5px;font-weight:700;color:#fbbf24;">Unclaimed Reward · +${Number(unclaimedWins[0][1].stake || 0) * 2} PTS</div>
-                  <div style="font-size:11px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(unclaimedWins[0][1].title || "Focus Battle")}</div>
+                  <div style="font-size:12.5px;font-weight:800;color:#fbbf24;">Prize Ready · +${Number(unclaimedWins[0][1].stake || 0) * 2} PTS</div>
+                  <div style="font-size:11px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(unclaimedWins[0][1].title || "Focus Battle")}</div>
                 </div>
               </div>
-              <button type="button" class="tka-btn tka-btn-warm" style="min-height:34px;padding:6px 13px;font-size:11.5px;" onclick="taskoraOpenBet('${escJsAttr(unclaimedWins[0][0])}')">
+              <button type="button" class="tka-btn tka-btn-warm" style="min-height:34px;padding:6px 14px;font-size:11.5px;" onclick="taskoraOpenBet('${escJsAttr(unclaimedWins[0][0])}')">
                 Claim
               </button>
             </div>
@@ -3270,12 +3670,32 @@ import {
               : ""
           }
 
-          <div class="tka-grid-2">
-            <button type="button" class="tka-btn tka-btn-primary" onclick="taskoraSetArenaView('create')">
-              <i class="fa-solid fa-plus"></i> Create Battle
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+            <button type="button" class="tka-bento-cta primary" onclick="taskoraSetArenaView('create')">
+              <div style="width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,0.18);display:inline-flex;align-items:center;justify-content:center;">
+                <i class="fa-solid fa-fire" style="font-size:14px;"></i>
+              </div>
+              <div>
+                <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.01em;">Create Battle</div>
+                <div style="font-size:10.5px;opacity:0.86;margin-top:2px;">Host 1v1 room</div>
+              </div>
             </button>
-            <button type="button" class="tka-btn tka-btn-warm" onclick="taskoraSetArenaView('find')">
-              <i class="fa-solid fa-bolt"></i> Join Battle
+
+            <button type="button" class="tka-bento-cta secondary" onclick="taskoraSetArenaView('find')">
+              <div style="width:100%;display:flex;align-items:center;justify-content:space-between;">
+                <div style="width:34px;height:34px;border-radius:11px;background:rgba(251,191,36,0.2);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;">
+                  <i class="fa-solid fa-bolt" style="font-size:14px;"></i>
+                </div>
+                ${
+                  openLobbyCount > 0
+                    ? `<span class="tka-mono" style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(52,211,153,0.18);border:1px solid rgba(52,211,153,0.35);color:#6ee7b7;">${openLobbyCount} LIVE</span>`
+                    : ""
+                }
+              </div>
+              <div>
+                <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.01em;">Join Battle</div>
+                <div style="font-size:10.5px;color:#cbd5e1;margin-top:2px;">Browse or enter code</div>
+              </div>
             </button>
           </div>
         </div>
@@ -3283,7 +3703,7 @@ import {
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
             <span class="tka-section-label">Active Matches</span>
-            <span class="tka-mono" style="font-size:11px;font-weight:700;color:#94a3b8;">${mine.length}</span>
+            <span class="tka-mono" style="font-size:11px;font-weight:800;color:#c7d2fe;background:rgba(99,102,241,0.16);padding:2px 8px;border-radius:999px;">${mine.length}</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;">
             ${
@@ -3296,16 +3716,16 @@ import {
                       return `
                         <button type="button" onclick="taskoraOpenBet('${escJsAttr(code)}')" class="tka-subcard" style="width:100%;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;cursor:pointer;">
                           <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                            ${avatarHTML(opp ? opp.name : ch.title, isLive ? "" : "amber", "sm", opp)}
+                            ${avatarHTML(opp ? opp.name : ch.title, isLive ? "live-glow" : "amber", "sm", opp)}
                             <div style="min-width:0;">
-                              <div style="font-size:13.5px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
+                              <div style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
                               <div style="font-size:11px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                                 <span style="color:#c7d2fe;font-weight:700;">${isMini ? "Timer + Tasks" : "Focus Timer"}</span>
                                 <span>·</span>
                                 <span class="tka-mono" style="color:#fbbf24;font-weight:700;">${Number(ch.stake || 0) * 2} pts</span>
                                 <span>· ${fmtMinutesLabel(ch.goalMinutes || 0)}</span>
-                                <span style="font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;background:${
-                                  isLive ? "rgba(52,211,153,0.16);color:#6ee7b7;" : "rgba(251,191,36,0.14);color:#fbbf24;"
+                                <span style="font-size:10px;font-weight:800;padding:1px 7px;border-radius:999px;background:${
+                                  isLive ? "rgba(52,211,153,0.18);color:#6ee7b7;" : "rgba(251,191,36,0.15);color:#fbbf24;"
                                 }">${esc(ch.status || "open")}</span>
                               </div>
                             </div>
@@ -3315,30 +3735,39 @@ import {
                       `;
                     })
                     .join("")
-                : `<div style="padding:18px 12px;text-align:center;font-size:12px;color:#64748b;">No active matches</div>`
+                : `<div style="padding:18px 12px;text-align:center;font-size:12px;color:#64748b;border:1px dashed rgba(255,255,255,0.08);border-radius:16px;">No active matches right now</div>`
             }
           </div>
         </div>
 
         <div class="tka-card">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-            <span class="tka-section-label">Record</span>
-            <span class="tka-mono" style="font-size:11px;color:#64748b;">${history.length} total</span>
+            <span class="tka-section-label">Battle Record</span>
+            <span class="tka-mono" style="font-size:11px;font-weight:700;color:#94a3b8;">${decidedMatches > 0 ? `${winRatePct}% Win Rate` : `${history.length} total`}</span>
           </div>
 
-          <div class="tka-subcard" style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:12px 6px;margin-bottom:10px;">
-            <div>
-              <div style="font-size:11px;color:#94a3b8;font-weight:600;display:inline-flex;align-items:center;gap:4px;">${miniTrophySVG(13)}<span>Won</span></div>
-              <div class="tka-mono" style="font-size:20px;font-weight:800;color:#34d399;margin-top:2px;">${wins}</div>
+          <div class="tka-subcard" style="padding:12px 8px;margin-bottom:10px;">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);text-align:center;">
+              <div>
+                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniTrophySVG(13)}<span>Won</span></div>
+                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#34d399;margin-top:2px;">${wins}</div>
+              </div>
+              <div style="border-left:1px solid var(--tka-border);border-right:1px solid var(--tka-border);">
+                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniSwordsSVG(13)}<span>Lost</span></div>
+                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fb7185;margin-top:2px;">${losses}</div>
+              </div>
+              <div>
+                <div style="font-size:10.5px;color:#94a3b8;font-weight:700;display:inline-flex;align-items:center;gap:4px;">${miniClockSVG(13)}<span>Draw/End</span></div>
+                <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fbbf24;margin-top:2px;">${drawsOrExp}</div>
+              </div>
             </div>
-            <div style="border-left:1px solid var(--tka-border);border-right:1px solid var(--tka-border);">
-              <div style="font-size:11px;color:#94a3b8;font-weight:600;display:inline-flex;align-items:center;gap:4px;">${miniSwordsSVG(13)}<span>Lost</span></div>
-              <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fb7185;margin-top:2px;">${losses}</div>
-            </div>
-            <div>
-              <div style="font-size:11px;color:#94a3b8;font-weight:600;display:inline-flex;align-items:center;gap:4px;">${miniClockSVG(13)}<span>Draw/End</span></div>
-              <div class="tka-mono" style="font-size:20px;font-weight:800;color:#fbbf24;margin-top:2px;">${drawsOrExp}</div>
-            </div>
+            ${
+              decidedMatches > 0
+                ? `<div class="tka-prog-track" style="height:5px;margin:10px 8px 2px;">
+                    <div class="tka-prog-fill" style="width:${winRatePct}%;background-image:linear-gradient(90deg, #10b981, #22d3ee);"></div>
+                  </div>`
+                : ""
+            }
           </div>
 
           <div style="display:flex;flex-direction:column;gap:7px;">
@@ -3435,11 +3864,14 @@ import {
             class="tka-mode-card ${!isMini ? "active" : ""}"
             onclick="taskoraSetCreateMode('timer')"
           >
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-              <i class="fa-solid fa-stopwatch" style="color:var(--accent-primary);font-size:14px;"></i>
-              <span style="font-size:13px;font-weight:800;color:#ffffff;">Focus Timer</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="width:28px;height:28px;border-radius:9px;background:rgba(99,102,241,0.2);color:#a5b4fc;display:inline-flex;align-items:center;justify-content:center;">
+                <i class="fa-solid fa-stopwatch" style="font-size:13px;"></i>
+              </span>
+              <span class="tka-mono" style="font-size:9.5px;font-weight:800;color:#a5b4fc;">1V1 RACE</span>
             </div>
-            <div style="font-size:11px;color:#94a3b8;">First to finish timer wins · +${POINTS_PER_FOCUS_MIN} PTS/min</div>
+            <div style="font-size:13px;font-weight:800;color:#ffffff;">Focus Timer</div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">First to finish wins · +${POINTS_PER_FOCUS_MIN} PTS/min</div>
           </button>
 
           <button
@@ -3447,11 +3879,14 @@ import {
             class="tka-mode-card ${isMini ? "active" : ""}"
             onclick="taskoraSetCreateMode('minitasks')"
           >
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-              <i class="fa-solid fa-list-check" style="color:#22d3ee;font-size:14px;"></i>
-              <span style="font-size:13px;font-weight:800;color:#ffffff;">Timer + Tasks</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <span style="width:28px;height:28px;border-radius:9px;background:rgba(34,211,238,0.18);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;">
+                <i class="fa-solid fa-list-check" style="font-size:13px;"></i>
+              </span>
+              <span class="tka-mono" style="font-size:9.5px;font-weight:800;color:#67e8f9;">HYBRID</span>
             </div>
-            <div style="font-size:11px;color:#94a3b8;">+${POINTS_PER_FOCUS_MIN} PTS/min · +${POINTS_PER_MINI_TASK}/task · +${FIRST_FINISH_BONUS_PTS} 1st finish</div>
+            <div style="font-size:13px;font-weight:800;color:#ffffff;">Timer + Tasks</div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:2px;">+${POINTS_PER_FOCUS_MIN}/min · +${POINTS_PER_MINI_TASK}/task · +${FIRST_FINISH_BONUS_PTS} 1st</div>
           </button>
         </div>
 
@@ -3505,7 +3940,7 @@ import {
         <div style="margin-bottom:14px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
             <label class="tka-label" for="tkaCreateStakeInput" style="margin:0;">Stake</label>
-            <span style="font-size:11px;color:#94a3b8;">Pool: <strong id="tkaPrizeBadge" class="tka-mono" style="color:#fbbf24;">${createForm.stake * 2} PTS</strong></span>
+            <span style="font-size:11px;color:#94a3b8;">Winner Takes: <strong id="tkaPrizeBadge" class="tka-mono" style="color:#fbbf24;">${createForm.stake * 2} PTS</strong></span>
           </div>
           <input
             id="tkaCreateStakeInput"
@@ -3565,7 +4000,7 @@ import {
         </div>
 
         <button id="tkaGenerateBattleBtn" type="button" class="tka-btn tka-btn-primary" style="width:100%;" onclick="createTaskoraChallenge()">
-          <i class="fa-solid fa-fire"></i> Create Battle
+          <i class="fa-solid fa-fire"></i> Launch Battle Room
         </button>
       </div>
     `;
@@ -3765,6 +4200,7 @@ import {
         </div>
 
         <button
+          id="tkaAcceptBattleBtn"
           type="button"
           class="tka-btn tka-btn-primary"
           style="width:100%;"
@@ -4032,6 +4468,24 @@ import {
   function updateArenaHeaderTitle(activeCh) {
     const sub = $("tkaHeaderSub");
     const title = $("tkaHeaderTitle");
+    const balEl = $("tkaHeaderBalance");
+    const navWrap = $("tkaNavDockWrap");
+
+    if (balEl) {
+      balEl.textContent = points().toLocaleString();
+    }
+
+    const showNavDock = !isBootstrapping && !!(uid && playerProfile?.name) && !activeCh;
+    if (navWrap) {
+      navWrap.classList.toggle("tka-hidden", !showNavDock);
+      if (showNavDock) {
+        const activeTab = currentView === "create" ? "create" : currentView === "find" || currentView === "join" ? "find" : "lobby";
+        navWrap.querySelectorAll("[data-arena-tab]").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-arena-tab") === activeTab);
+        });
+      }
+    }
+
     if (!sub || !title) return;
 
     if (activeCh) {
@@ -4058,7 +4512,27 @@ import {
 
     document.querySelectorAll(".ch-hero").forEach((el) => el.classList.add("tka-legacy-hidden"));
     const legacyEntry = $("challengeEntryPanel");
-    if (legacyEntry) legacyEntry.classList.add("tka-legacy-hidden");
+    if (legacyEntry) {
+      legacyEntry.classList.remove("hidden", "tka-legacy-hidden");
+      legacyEntry.innerHTML = `
+        <button
+          type="button"
+          onclick="taskoraOpenChallengeArena('lobby')"
+          style="width:100%;padding:11px 14px;border-radius:16px;background:linear-gradient(135deg, rgba(99,102,241,0.18), rgba(34,211,238,0.1));border:1px solid rgba(99,102,241,0.34);color:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;text-align:left;"
+        >
+          <span style="display:flex;align-items:center;gap:9px;min-width:0;">
+            <span style="width:28px;height:28px;border-radius:9px;background:rgba(251,191,36,0.16);border:1px solid rgba(251,191,36,0.32);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <i class="fa-solid fa-trophy" style="font-size:12px;"></i>
+            </span>
+            <span style="min-width:0;">
+              <span style="display:block;font-size:12.5px;font-weight:800;color:#ffffff;">Focus Arena · 1v1 Battles</span>
+              <span style="display:block;font-size:10.5px;color:#94a3b8;">Stake points &amp; race your focus timer</span>
+            </span>
+          </span>
+          <span style="font-size:11px;font-weight:800;color:#fbbf24;white-space:nowrap;">Enter <i class="fa-solid fa-chevron-right" style="font-size:9px;margin-left:3px;"></i></span>
+        </button>
+      `;
+    }
 
     const fullArena = $("tkaFullArena");
     const fullArenaBody = $("tkaFullArenaBody");
@@ -4238,11 +4712,13 @@ import {
     $("tkaErrorPopupModal")?.classList.remove("active");
     $("chPointsModal")?.classList.remove("active", "flex");
     $("taskoraNameEditModal")?.classList.remove("active", "flex");
+    hideHostChallengeContainerIfOpen();
+    hostContainerWasVisible = false;
     syncBodyScrollLock();
 
-    if (typeof window.closeChallenges === "function") {
+    if (origCloseChallenges) {
       try {
-        window.closeChallenges();
+        origCloseChallenges();
       } catch (_) {}
     } else if (typeof window.taskoraCloseChallenges === "function") {
       try {
@@ -4250,22 +4726,33 @@ import {
       } catch (_) {}
     } else if (typeof window.switchTab === "function") {
       try {
-        window.switchTab("tasks");
-      } catch (_) {}
+        window.switchTab("home");
+      } catch (_) {
+        try {
+          window.switchTab("tasks");
+        } catch (__) {}
+      }
     } else if (typeof window.showView === "function") {
       try {
         window.showView("main");
       } catch (_) {}
-    } else {
-      const mainNavBtn = document.querySelector(
-        '[data-tab="tasks"], [data-view="tasks"], [data-view="main"], #navTasksBtn, #tasksTabBtn'
-      );
-      if (mainNavBtn && typeof mainNavBtn.click === "function") {
-        try {
-          mainNavBtn.click();
-        } catch (_) {}
-      }
     }
+
+    // Ensure host bottom-nav highlights Home instead of leaving Challenge selected
+    try {
+      const navBtns = document.querySelectorAll(
+        '[data-tab="home"], [data-tab="tasks"], [data-view="home"], [data-view="tasks"], #navHomeBtn, #navTasksBtn, nav button, .bottom-nav button, .nav-item'
+      );
+      for (const btn of navBtns) {
+        const lbl = String(btn.getAttribute("data-tab") || btn.getAttribute("data-view") || btn.textContent || "")
+          .trim()
+          .toLowerCase();
+        if (lbl === "home" || lbl === "tasks") {
+          btn.click();
+          break;
+        }
+      }
+    } catch (_) {}
   };
 
   window.taskoraToggleCustomDropdown = (id, ev) => {
@@ -4317,11 +4804,11 @@ import {
 
   window.taskoraToggleBattleMiniTask = (prefix, miniTaskId) => {
     const formObj = prefix === "join" ? joinTaskForm : createForm;
-    const id = String(miniTaskId || "");
-    const setIds = new Set(formObj.selectedMiniTaskIds || []);
-    if (setIds.has(id)) setIds.delete(id);
-    else setIds.add(id);
-    formObj.selectedMiniTaskIds = Array.from(setIds);
+    const idStr = String(miniTaskId || "");
+    const set = new Set(formObj.selectedMiniTaskIds || []);
+    if (set.has(idStr)) set.delete(idStr);
+    else set.add(idStr);
+    formObj.selectedMiniTaskIds = Array.from(set);
     render(true);
   };
 
@@ -4341,13 +4828,13 @@ import {
     render(true);
   };
 
-  window.taskoraToggleDiagnostics = () => {
-    diagOpen = !diagOpen;
+  window.taskoraToggleHistoryRow = (code) => {
+    expandedHistoryCode = expandedHistoryCode === code ? null : code;
     render(true);
   };
 
-  window.taskoraToggleHistoryRow = (code) => {
-    expandedHistoryCode = expandedHistoryCode === code ? null : code;
+  window.taskoraToggleDiagnostics = () => {
+    diagOpen = !diagOpen;
     render(true);
   };
 
@@ -4355,14 +4842,52 @@ import {
     setStatusMessage("");
   };
 
-  window.taskoraSetCreateUnit = (unitField, unit) => {
-    const clean = unit === "hr" ? "hr" : "min";
-    if (unitField === "goalUnit") {
-      createForm.goalUnit = clean;
-      if (clean === "hr" && createForm.goalValue > 24) createForm.goalValue = 1;
-    } else if (unitField === "deadlineUnit") {
-      createForm.deadlineUnit = clean;
-      if (clean === "hr" && createForm.deadlineValue > 168) createForm.deadlineValue = 2;
+  window.taskoraUpdateCreateField = (field, rawVal, rerenderNow = false) => {
+    if (field === "title") {
+      createForm.title = String(rawVal || "");
+    } else if (field === "goalValue") {
+      const maxVal = createForm.goalUnit === "hr" ? 24 : 360;
+      createForm.goalValue = Math.max(1, Math.min(maxVal, Math.round(Number(rawVal) || 1)));
+      if ($("tkaGoalBadge")) $("tkaGoalBadge").textContent = fmtMinutesLabel(getCreateGoalMinutes());
+      document.querySelectorAll("[data-goal-quick]").forEach((btn) => {
+        const expected = `${createForm.goalValue}-${createForm.goalUnit}`;
+        btn.classList.toggle("active", btn.getAttribute("data-goal-quick") === expected);
+      });
+    } else if (field === "stake") {
+      createForm.stake = Math.max(1, Math.round(Number(rawVal) || 1));
+      if ($("tkaPrizeBadge")) $("tkaPrizeBadge").textContent = `${createForm.stake * 2} PTS`;
+      if (rerenderNow && $("tkaCreateStakeInput")) $("tkaCreateStakeInput").value = String(createForm.stake);
+      document.querySelectorAll("[data-stake-preset]").forEach((btn) => {
+        btn.classList.toggle("active", Number(btn.getAttribute("data-stake-preset")) === createForm.stake);
+      });
+    } else if (field === "deadlineValue") {
+      const maxVal = createForm.deadlineUnit === "hr" ? 168 : 1440;
+      createForm.deadlineValue = Math.max(1, Math.min(maxVal, Math.round(Number(rawVal) || 1)));
+      if ($("tkaDeadlineBadge")) $("tkaDeadlineBadge").textContent = fmtMinutesLabel(getCreateDeadlineMinutes());
+      document.querySelectorAll("[data-deadline-quick]").forEach((btn) => {
+        const expected = `${createForm.deadlineValue}-${createForm.deadlineUnit}`;
+        btn.classList.toggle("active", btn.getAttribute("data-deadline-quick") === expected);
+      });
+    }
+    if (rerenderNow) render(true);
+  };
+
+  window.taskoraSetCreateUnit = (which, unit) => {
+    const cleanUnit = unit === "hr" ? "hr" : "min";
+    if (which === "goalUnit" && createForm.goalUnit !== cleanUnit) {
+      if (cleanUnit === "hr") {
+        createForm.goalValue = Math.max(1, Math.round((Number(createForm.goalValue) || 30) / 60));
+      } else {
+        createForm.goalValue = Math.min(360, Math.max(1, (Number(createForm.goalValue) || 1) * 60));
+      }
+      createForm.goalUnit = cleanUnit;
+    } else if (which === "deadlineUnit" && createForm.deadlineUnit !== cleanUnit) {
+      if (cleanUnit === "hr") {
+        createForm.deadlineValue = Math.max(1, Math.round((Number(createForm.deadlineValue) || 60) / 60));
+      } else {
+        createForm.deadlineValue = Math.min(1440, Math.max(1, (Number(createForm.deadlineValue) || 1) * 60));
+      }
+      createForm.deadlineUnit = cleanUnit;
     }
     render(true);
   };
@@ -4379,110 +4904,46 @@ import {
     render(true);
   };
 
-  window.taskoraUpdateCreateField = (field, value, shouldRender = true) => {
-    if (field === "title") {
-      createForm.title = String(value || "").slice(0, 40);
-      return;
-    }
-    const parsed = Math.round(Number(value));
-    if (field === "goalValue") {
-      if (!Number.isFinite(parsed) || parsed < 1) return;
-      const maxVal = createForm.goalUnit === "hr" ? 24 : 360;
-      createForm.goalValue = Math.max(1, Math.min(maxVal, parsed));
-      if (!shouldRender) {
-        if ($("tkaGoalBadge")) $("tkaGoalBadge").textContent = fmtMinutesLabel(getCreateGoalMinutes());
-        document.querySelectorAll("[data-goal-quick]").forEach((btn) => {
-          btn.classList.toggle("active", btn.dataset.goalQuick === `${createForm.goalValue}-${createForm.goalUnit}`);
-        });
-        return;
-      }
-    } else if (field === "stake") {
-      if (!Number.isFinite(parsed) || parsed < 1) return;
-      createForm.stake = Math.max(1, parsed);
-      if (!shouldRender) {
-        if ($("tkaPrizeBadge")) $("tkaPrizeBadge").textContent = createForm.stake * 2 + " PTS";
-        document.querySelectorAll("[data-stake-preset]").forEach((btn) => {
-          btn.classList.toggle("active", Number(btn.dataset.stakePreset) === createForm.stake);
-        });
-        return;
-      }
-    } else if (field === "deadlineValue") {
-      if (!Number.isFinite(parsed) || parsed < 1) return;
-      const maxVal = createForm.deadlineUnit === "hr" ? 168 : 1440;
-      createForm.deadlineValue = Math.max(1, Math.min(maxVal, parsed));
-      if (!shouldRender) {
-        if ($("tkaDeadlineBadge")) $("tkaDeadlineBadge").textContent = fmtMinutesLabel(getCreateDeadlineMinutes());
-        document.querySelectorAll("[data-deadline-quick]").forEach((btn) => {
-          btn.classList.toggle(
-            "active",
-            btn.dataset.deadlineQuick === `${createForm.deadlineValue}-${createForm.deadlineUnit}`
-          );
-        });
-        return;
-      }
-    }
-    render(true);
-  };
+  /* ==========================================================================
+     JOIN CODE LOOKUP & PREVIEW
+     ========================================================================== */
+
+  let lookupTimer = null;
 
   window.taskoraHandleJoinCodeInput = (val) => {
-    const clean = String(val || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-    joinInputCode = clean;
+    const cleaned = String(val || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    joinInputCode = cleaned;
     const inp = $("challengeJoinCode");
-    if (inp && inp.value !== clean) inp.value = clean;
-    if (clean.length === 6) {
-      window.taskoraLookupJoinCode(clean);
-    } else {
-      joinPreview = null;
-      joinLookupError = "";
-    }
-  };
+    if (inp && inp.value !== cleaned) inp.value = cleaned;
 
-  window.taskoraOpenJoinCode = (code) => {
-    isChallengeOpen = true;
-    const clean = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-    joinInputCode = clean;
-    currentView = "join";
-    if (clean.length === 6) {
-      window.taskoraLookupJoinCode(clean);
-    } else {
+    joinLookupError = "";
+    if (cleaned.length < 6) {
       joinPreview = null;
-      joinLookupError = clean ? "Code must be 6 characters." : "";
-      render(true);
+      clearTimeout(lookupTimer);
+      return;
     }
+    clearTimeout(lookupTimer);
+    lookupTimer = setTimeout(() => {
+      window.taskoraLookupJoinCode(cleaned);
+    }, 200);
   };
 
   window.taskoraLookupJoinCode = async (rawCode) => {
-    const code = String(rawCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    const code = String(rawCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
     joinInputCode = code;
-    joinLookupError = "";
-    if (code.length !== 6) {
-      joinPreview = null;
+    if (code.length < 6) {
       joinLookupError = "Enter a 6-character code.";
+      joinPreview = null;
       render(true);
       return;
     }
-
-    if (publicChallenges[code]) {
-      const pub = publicChallenges[code];
-      joinPreview = {
-        code,
-        mode: getBattleMode(pub),
-        title: pub.title || "Focus Battle",
-        rivalName: pub.creatorName || "Player",
-        rivalAvatarId: pub.creatorAvatarId || "",
-        rivalAvatarUrl: pub.creatorAvatarUrl || "",
-        rivalPhotoUrl: pub.creatorPhotoUrl || "",
-        stake: Number(pub.stake || 0),
-        goalMinutes: Number(pub.goalMinutes || 30),
-        deadlineHours: Number(pub.deadlineHours || 12),
-        deadlineMinutes: Number(pub.deadlineMinutes || 0) || undefined,
-      };
-      if (joinPreview.mode === "minitasks") syncTaskSelectionForm(joinTaskForm);
+    if (!db) {
+      joinLookupError = "Connecting to database…";
       render(true);
       return;
     }
-
     joinLookupPending = true;
+    joinLookupError = "";
     render(true);
     try {
       const snap = await get(ref(db, "challenges/" + code));
@@ -4491,21 +4952,27 @@ import {
         joinLookupError = "Battle not found.";
       } else {
         const ch = snap.val();
-        const hostMember = ch.members?.[ch.createdBy] || Object.values(ch.members || {})[0];
+        const creator = ch.members?.[ch.createdBy] || Object.values(ch.members || {})[0];
         joinPreview = {
           code,
           mode: getBattleMode(ch),
           title: ch.title || "Focus Battle",
-          rivalName: hostMember?.name || "Player",
-          rivalAvatarId: hostMember?.avatarId || "",
-          rivalAvatarUrl: hostMember?.avatarUrl || "",
-          rivalPhotoUrl: hostMember?.photoUrl || "",
           stake: Number(ch.stake || 0),
-          goalMinutes: Number(ch.goalMinutes || 30),
-          deadlineHours: Number(ch.deadlineHours || 12),
-          deadlineMinutes: Number(ch.deadlineMinutes || 0) || undefined,
+          goalMinutes: Number(ch.goalMinutes || 0),
+          deadlineHours: Number(ch.deadlineHours || 1),
+          deadlineMinutes: Number(ch.deadlineMinutes || 0),
+          status: ch.status || "open",
+          rivalName: ch.creatorName || creator?.name || "Rival",
+          rivalAvatarId: ch.creatorAvatarId || creator?.avatarId || "",
+          rivalAvatarUrl: ch.creatorAvatarUrl || creator?.avatarUrl || "",
+          rivalPhotoUrl: ch.creatorPhotoUrl || creator?.photoUrl || "",
         };
-        if (joinPreview.mode === "minitasks") syncTaskSelectionForm(joinTaskForm);
+        if (joinPreview.mode === "minitasks") {
+          syncTaskSelectionForm(joinTaskForm);
+        }
+        if (ch.status !== "open") {
+          joinLookupError = "This battle is already " + ch.status + ".";
+        }
       }
     } catch (e) {
       joinPreview = null;
@@ -4516,755 +4983,56 @@ import {
     }
   };
 
+  window.taskoraOpenJoinCode = async (code) => {
+    const cleaned = String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+    isChallengeOpen = true;
+    joinInputCode = cleaned;
+    joinPreview = null;
+    joinLookupError = "";
+    currentView = "join";
+    render(true);
+    if (cleaned.length === 6) {
+      await window.taskoraLookupJoinCode(cleaned);
+    }
+  };
+
   /* ==========================================================================
-     POMODORO ENGINE & LIVE COMBAT HUD
+     MODALS, PROFILE SYNC & GAMER AVATAR PICKER
      ========================================================================== */
 
-  function ensureBattlePomodoro(ch, me) {
-    if (typeof window.taskoraEnsureBattlePomodoro !== "function") return null;
-    const task = window.taskoraEnsureBattlePomodoro(ch, me);
-    if (task && task.focus) {
-      const effWork = getEffectiveWorkMinutes(ch, task);
-      const goalMin = Math.max(1, Number(ch?.goalMinutes ?? ch?.goal ?? effWork));
-      task.focus.totalMin = goalMin;
-      task.focus.workMin = Math.min(25, effWork);
-      task.focus.shortMin = Number(task.focus.shortMin) || 5;
-      task.focus.longMin = Number(task.focus.longMin) || 15;
-      task.focus.every = Number(task.focus.every) || 4;
-    }
-    return task;
-  }
-
-  window.taskoraOpenBattleTimer = () => {
-    const code = activeCode;
-    const ch = allChallenges[code];
-    const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "active" || !me) {
-      showError("Battle is not active yet.");
-      return;
-    }
-    ensureBattlePomodoro(ch, me);
-    if (getBattleMode(ch) === "minitasks") {
-      watchPrivateSelection(code);
-    }
+  function openPointsModal(needed, title = "Not Enough Points", message = "") {
     ensureArenaOverlays();
-    const screen = $("battleTimerScreen");
-    if (screen) {
-      screen.dataset.challengeCode = code;
-      screen.classList.add("active");
+    const m = $("chPointsModal");
+    if (!m) {
+      showError(message || `Need ${needed} PTS (Balance: ${points()} PTS).`, title);
+      return;
     }
-    updateBattleTimerUI();
+    if ($("chPointsTitle")) $("chPointsTitle").textContent = title;
+    if ($("chPointsMessage")) {
+      $("chPointsMessage").textContent = message || `You need ${needed} PTS to join this battle.`;
+    }
+    if ($("chPointsCurrent")) $("chPointsCurrent").textContent = points().toLocaleString() + " PTS";
+    if ($("chPointsNeeded")) $("chPointsNeeded").textContent = Number(needed || 0).toLocaleString() + " PTS";
+    m.classList.remove("hidden");
+    m.classList.add("active");
+    syncBodyScrollLock();
+  }
+
+  window.taskoraClosePointsModal = () => {
+    const m = $("chPointsModal");
+    if (m) {
+      m.classList.add("hidden");
+      m.classList.remove("active");
+    }
     syncBodyScrollLock();
   };
 
-  window.taskoraLeaveBattleFromTimer = () => {
-    const screen = $("battleTimerScreen");
-    const code = screen?.dataset?.challengeCode || activeCode;
-    window.taskoraLeaveChallenge(code);
-  };
-
-  window.taskoraCloseBattleTimer = () => {
-    $("battleTimerScreen")?.classList.remove("active");
-    autoOpenTimerCode = "";
-    activeCode = "";
-    currentView = "lobby";
-    isChallengeOpen = true;
-    render(true);
-    syncBodyScrollLock();
-  };
-
-  window.taskoraBattlePomodoroSync = async () => {
-    const ch = allChallenges[activeCode];
-    const me = ch?.members?.[uid];
-    const snap = window.taskoraGetBattlePomodoroSnapshot?.();
-    const task = snap?.task;
-    const ft = snap?.timer;
-    if (!ch || !me || !task || task.id !== "__taskora_battle__" + activeCode) return;
-    const running = !!(ft && ft.phase === "work" && ft.endsAt);
-    const goalMs = Number(ch.goalMinutes || 30) * 60000;
-    const valid = getValidElapsedMs(me, goalMs);
-    const scoreObj = computeBattleScore(
-      valid,
-      Number(me.completedMiniTasksCount || 0),
-      getBattleMode(ch) === "minitasks"
-    );
-    const patch = {
-      elapsedMs: valid,
-      runningSince: running ? nowMs() : null,
-      stage: valid >= goalMs ? "completed" : valid > 0 || running ? "in_progress" : "waiting",
-      battleScore: scoreObj.totalPoints,
-      updatedAt: nowMs(),
-    };
-    await update(ref(db, "challenges/" + activeCode + "/members/" + uid), patch);
-  };
-
-  window.taskoraBattlePomodoroGoalComplete = async () => {
-    const code = activeCode;
-    const ch = allChallenges[code];
-    const me = ch?.members?.[uid];
-    if (!ch || !me) return;
-    const total = Number(ch.goalMinutes || 30) * 60000;
-    const scoreObj = computeBattleScore(
-      total,
-      Number(me.completedMiniTasksCount || 0),
-      getBattleMode(ch) === "minitasks"
-    );
-    try {
-      await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
-        if (!cur || cur.finishedAt) return;
-        cur.elapsedMs = total;
-        cur.runningSince = null;
-        cur.finishedAt = nowMs();
-        cur.stage = "completed";
-        cur.battleScore = scoreObj.totalPoints;
-        return cur;
-      });
-      await checkBattleCompletionOrDeadline(code, allChallenges[code]);
-      playTacticalSfx("victory");
-      notifyToast("Focus target reached! Points locked in.", "success");
-      updateBattleTimerUI();
-    } catch (e) {
-      showError(e.message);
-    }
-  };
-
-  window.taskoraToggleBattleTimer = async () => {
-    const code = activeCode;
-    const ch = allChallenges[code];
-    const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "active" || !me) return;
-
-    const goalMs = Number(ch.goalMinutes || 30) * 60000;
-    if (me.finishedAt || getValidElapsedMs(me, goalMs) >= goalMs) {
-      notifyToast("Focus target already completed.", "info");
-      return;
-    }
-
-    const task = ensureBattlePomodoro(ch, me);
-    if (task && typeof window.taskoraBattlePomodoroLocalToggle === "function") {
-      const appState = state();
-      const ft = appState?.focusTimer;
-      if (ft && ft.taskId !== task.id) {
-        notifyToast("Stop your active Taskora focus timer first.", "penalty");
-        return;
-      }
-      if (!appState.focusTimer) {
-        const effWork = getEffectiveWorkMinutes(ch, task);
-        const min = Math.min(
-          effWork,
-          Math.max(1, Number(task.focus.totalMin || effWork) - Number(task.focus.doneMin || 0))
-        );
-        task.focus.workMin = effWork;
-        appState.focusTimer = {
-          taskId: task.id,
-          phase: "work",
-          phaseMin: min,
-          endsAt: null,
-          pausedLeft: min * 60000,
-        };
-      }
-      const wasRunning = !!(appState.focusTimer && appState.focusTimer.endsAt);
-      window.taskoraBattlePomodoroLocalToggle(task.id);
-      playTacticalSfx(wasRunning ? "pause" : "engage");
-      await window.taskoraBattlePomodoroSync();
-      updateBattleTimerUI();
-      return;
-    }
-
-    try {
-      let engagedNow = false;
-      await runTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
-        if (!cur || cur.finishedAt) return;
-        const now = nowMs();
-        if (cur.runningSince) {
-          const valid = getValidElapsedMs(cur, goalMs);
-          cur.elapsedMs = valid;
-          cur.runningSince = null;
-          cur.pausedAt = now;
-          if (valid >= goalMs) {
-            cur.finishedAt = now;
-            cur.stage = "completed";
-          } else {
-            cur.stage = "in_progress";
-          }
-          engagedNow = false;
-        } else {
-          cur.runningSince = now;
-          cur.stage = "in_progress";
-          engagedNow = true;
-        }
-        cur.updatedAt = now;
-        return cur;
-      });
-      playTacticalSfx(engagedNow ? "engage" : "pause");
-      updateBattleTimerUI();
-    } catch (e) {
-      showError(permHint(e));
-    }
-  };
-
-  window.taskoraBattleRestart = async () => {
-    const ch = allChallenges[activeCode];
-    const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "active" || !me) return;
-    const task = ensureBattlePomodoro(ch, me);
-    if (!task) return;
-    const appState = state();
-    const ft = appState?.focusTimer;
-    if (!ft || ft.taskId !== task.id) return;
-    if (ft.phase === "work") {
-      if (typeof window.taskoraBattlePomodoroAccrue === "function") {
-        window.taskoraBattlePomodoroAccrue(task, ft);
-      } else if (typeof window.accrueFocus === "function") {
-        window.accrueFocus(task, ft, false);
-      }
-      if (typeof window.flushFocusLog === "function") window.flushFocusLog(task, ft, false);
-    }
-    const effWork = getEffectiveWorkMinutes(ch, task);
-    const workMins =
-      typeof window.pomoPhaseMinutes === "function"
-        ? Math.min(effWork, Number(window.pomoPhaseMinutes(task, "work")) || effWork)
-        : effWork;
-    ft.phaseMin =
-      ft.phase === "work" ? workMins : ft.phase === "long" ? task.focus.longMin || 15 : task.focus.shortMin || 5;
-    ft.pausedLeft = ft.phaseMin * 60000;
-    ft.endsAt = null;
-    if (typeof window.holdAwake === "function") window.holdAwake(false);
-    save();
-    playTacticalSfx("pause");
-    await window.taskoraBattlePomodoroSync?.();
-    updateBattleTimerUI();
-  };
-
-  window.taskoraBattleSkip = async () => {
-    const ch = allChallenges[activeCode];
-    const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "active" || !me) return;
-    const task = ensureBattlePomodoro(ch, me);
-    if (!task) return;
-    const appState = state();
-    const ft = appState?.focusTimer;
-    if (!ft || ft.taskId !== task.id) return;
-    if (ft.phase === "work") {
-      if (typeof window.accrueFocus === "function") window.accrueFocus(task, ft, false);
-      if (typeof window.flushFocusLog === "function") window.flushFocusLog(task, ft, false);
-      const every = Number(task.focus.every) || 4;
-      const long = ((task.focus.sessions || 0) + 1) % every === 0;
-      const phase = long ? "long" : "short";
-      const mins = long ? Number(task.focus.longMin) || 15 : Number(task.focus.shortMin) || 5;
-      appState.focusTimer = {
-        taskId: task.id,
-        phase,
-        phaseMin: mins,
-        endsAt: null,
-        pausedLeft: mins * 60000,
-      };
-    } else {
-      const effWork = getEffectiveWorkMinutes(ch, task);
-      const mins =
-        typeof window.pomoPhaseMinutes === "function"
-          ? Math.min(effWork, Number(window.pomoPhaseMinutes(task, "work")) || effWork)
-          : effWork;
-      appState.focusTimer = {
-        taskId: task.id,
-        phase: "work",
-        phaseMin: mins,
-        endsAt: null,
-        pausedLeft: mins * 60000,
-      };
-    }
-    if (typeof window.holdAwake === "function") window.holdAwake(false);
-    save();
-    playTacticalSfx("click");
-    await window.taskoraBattlePomodoroSync?.();
-    updateBattleTimerUI();
-  };
-
-  function renderBattlePomodoroUI() {
-    if (!$("battleTimerScreen")?.classList.contains("active")) return;
-    updateBattleTimerUI();
-  }
-  window.taskoraRenderBattlePomodoroUI = renderBattlePomodoroUI;
-
-  window.taskoraToggleBattleChecklistItem = async (miniTaskId) => {
-    const code = activeCode;
-    const ch = allChallenges[code];
-    const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "active" || !me || getBattleMode(ch) !== "minitasks") return;
-
-    const goalMs = Number(ch.goalMinutes || 30) * 60000;
-    if (me.finishedAt || getValidElapsedMs(me, goalMs) >= goalMs) return;
-
-    const id = String(miniTaskId || "");
-    try {
-      const tx = await runTransaction(
-        ref(db, "challenges/" + code + "/privateSelections/" + uid),
-        (cur) => {
-          if (!cur || !Array.isArray(cur.miniTasks)) return;
-          let changed = false;
-          const seen = new Set();
-          let completedCount = 0;
-
-          cur.miniTasks = cur.miniTasks.map((mt) => {
-            if (!mt) return mt;
-            const mtId = String(mt.id);
-            if (mtId === id) {
-              mt.completed = !mt.completed;
-              mt.completedAt = mt.completed ? nowMs() : null;
-              changed = true;
-            }
-            if (mt.completed && !seen.has(mtId)) {
-              seen.add(mtId);
-              completedCount += 1;
-            }
-            return mt;
-          });
-
-          if (!changed) return;
-          cur.completedCount = completedCount;
-          cur.miniTaskScore = completedCount * POINTS_PER_MINI_TASK;
-          cur.updatedAt = nowMs();
-          return cur;
-        }
-      );
-
-      if (tx.committed && tx.snapshot?.exists()) {
-        const updatedPriv = tx.snapshot.val();
-        myPrivateSelections[code] = updatedPriv;
-        const toggledItem = (updatedPriv.miniTasks || []).find((m) => String(m.id) === id);
-        if (toggledItem && updatedPriv.mainTaskId) {
-          syncMiniTaskCompletionToMainTaskora(updatedPriv.mainTaskId, id, !!toggledItem.completed);
-        }
-        if (toggledItem?.completed) {
-          playTacticalSfx("task");
-        }
-        const validMs = getValidElapsedMs(me, goalMs);
-        const scoreObj = computeBattleScore(validMs, Number(updatedPriv.completedCount || 0), true);
-        await update(ref(db, "challenges/" + code + "/members/" + uid), {
-          completedMiniTasksCount: Number(updatedPriv.completedCount || 0),
-          battleScore: scoreObj.totalPoints,
-          updatedAt: nowMs(),
-        }).catch(() => {});
-        updateBattleTimerUI();
-      }
-    } catch (e) {
-      showError(permHint(e));
-    }
-  };
-
-  function renderBattlePrivateChecklist(ch, me, goalMs) {
-    const box = $("battlePrivateChecklistBox");
-    if (!box) return;
-    if (getBattleMode(ch) !== "minitasks") {
-      box.classList.add("tka-hidden");
-      box.innerHTML = "";
-      return;
-    }
-
-    box.classList.remove("tka-hidden");
-    const priv = myPrivateSelections[activeCode] || {};
-    const items = Array.isArray(priv.miniTasks) ? priv.miniTasks : [];
-    const completedCount = Number(priv.completedCount || 0);
-    const battlePts = completedCount * POINTS_PER_MINI_TASK;
-    const isMyTimerDone = !!(me?.finishedAt || getValidElapsedMs(me, goalMs) >= goalMs);
-
-    box.innerHTML = `
-      <div class="tka-subcard" style="padding:11px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;">
-          <span style="font-size:12px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(priv.mainTaskTitle || "Tasks")}</span>
-          <span class="tka-mono" style="font-size:12px;font-weight:800;color:#fbbf24;flex-shrink:0;">+${battlePts} PTS (${completedCount}/${items.length})</span>
-        </div>
-
-        <div style="display:flex;flex-direction:column;gap:5px;max-height:145px;overflow-y:auto;">
-          ${
-            items.length
-              ? items
-                  .map((mt) => {
-                    const done = !!mt.completed;
-                    return `
-                      <button
-                        type="button"
-                        ${isMyTimerDone ? "disabled" : ""}
-                        onclick="taskoraToggleBattleChecklistItem('${escJsAttr(mt.id)}')"
-                        style="width:100%;display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:12px;background:${
-                          done ? "rgba(52,211,153,0.12)" : "var(--tka-input-bg)"
-                        };border:1px solid ${
-                          done ? "rgba(52,211,153,0.35)" : "var(--tka-border)"
-                        };color:#f1f5f9;text-align:left;cursor:${isMyTimerDone ? "default" : "pointer"};"
-                      >
-                        <i class="fa-solid ${done ? "fa-square-check" : "fa-square"}" style="color:${
-                          done ? "#34d399" : "#64748b"
-                        };font-size:14px;"></i>
-                        <span style="flex:1;min-width:0;font-size:12px;font-weight:600;text-decoration:${
-                          done ? "line-through" : "none"
-                        };color:${done ? "#94a3b8" : "#f1f5f9"};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
-                          mt.title
-                        )}</span>
-                        <span class="tka-mono" style="font-size:10px;font-weight:700;color:${done ? "#34d399" : "#fbbf24"};">+${POINTS_PER_MINI_TASK}</span>
-                      </button>
-                    `;
-                  })
-                  .join("")
-              : `<div style="font-size:11px;color:#64748b;text-align:center;padding:6px;">No mini-tasks</div>`
-          }
-        </div>
-      </div>
-    `;
-  }
-
-  function updateBattleTimerUI() {
-    const ch = allChallenges[activeCode];
-    if (!ch) return;
-    const me = ch.members?.[uid];
-    const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
-    const goalMs = Number(ch.goalMinutes || 30) * 60000;
-    const mineMs = getValidElapsedMs(me, goalMs);
-    const oppMs = getValidElapsedMs(opp, goalMs);
-    const deadlineLeftMs = Math.max(0, Number(ch.endsAt || 0) - nowMs());
-    const isMyDone = !!(me?.finishedAt || mineMs >= goalMs);
-    const isMini = getBattleMode(ch) === "minitasks";
-
-    const put = (id, v) => {
-      if ($(id)) $(id).textContent = v;
-    };
-
-    // Title & Sound Icon
-    put("battleTimerTitle", ch.title || "Focus Battle");
-    const sfxBtn = $("battleSfxToggleBtn");
-    if (sfxBtn) {
-      sfxBtn.innerHTML = `<i class="fa-solid ${battleSoundEnabled ? "fa-volume-high" : "fa-volume-xmark"}" style="font-size:12px;color:${
-        battleSoundEnabled ? "#a5b4fc" : "#64748b"
-      };"></i>`;
-    }
-
-    // Player & Rival Identities + Avatars
-    const myName = me?.name || getMyDisplayName();
-    const oppName = opp?.name || "Rival";
-    put("battleMyName", myName);
-    put("battleOppName", oppName);
-    applyAvatarToElement($("battleMyAvatarBox"), myName, me || playerProfile);
-    applyAvatarToElement($("battleOppAvatarBox"), oppName, opp);
-
-    // Scores & Momentum Bar
-    const myCompletedTasks = Number(
-      myPrivateSelections[activeCode]?.completedCount ?? me?.completedMiniTasksCount ?? 0
-    );
-    const oppCompletedTasks = Number(opp?.completedMiniTasksCount ?? 0);
-    const myScoreObj = computeBattleScore(mineMs, myCompletedTasks, isMini);
-    const oppScoreObj = computeBattleScore(oppMs, oppCompletedTasks, isMini);
-
-    put("battleMyProgressLabel", `${fmt(mineMs)} / ${fmt(goalMs)}`);
-    put("battleMyScorePill", `${fmtScoreNum(myScoreObj.totalPoints)} PTS`);
-    put("battleOppScorePill", `${fmtScoreNum(oppScoreObj.totalPoints)} PTS`);
-
-    // Opponent Live Telemetry Pill
-    const oppPill = $("battleOppStatusPill");
-    if (oppPill) {
-      const oppDone = !!(opp?.finishedAt || oppMs >= goalMs);
-      const oppRunning = !!(opp?.runningSince && !oppDone);
-      oppPill.className = "tka-opp-pill " + (oppDone ? "completed" : oppRunning ? "in_progress" : "waiting");
-      oppPill.innerHTML = oppDone
-        ? `<i class="fa-solid fa-check"></i><span>Finished</span>`
-        : oppRunning
-        ? `<span class="tka-live-dot" style="width:5px;height:5px;"></span><span>Focusing · ${fmt(oppMs)}</span>`
-        : `<span>Standby</span>`;
-    }
-
-    const totalBothPts = myScoreObj.totalPoints + oppScoreObj.totalPoints;
-    const youSharePct =
-      totalBothPts > 0 ? Math.max(12, Math.min(88, Math.round((myScoreObj.totalPoints / totalBothPts) * 100))) : 50;
-    if ($("battleMomentumYou")) $("battleMomentumYou").style.width = youSharePct + "%";
-    if ($("battleMomentumOpp")) $("battleMomentumOpp").style.width = 100 - youSharePct + "%";
-
-    // Dynamic Combat Telemetry Callout
-    const diffPts = Math.round((myScoreObj.totalPoints - oppScoreObj.totalPoints) * 10) / 10;
-    const currentLeadState = diffPts > 0.5 ? "lead" : diffPts < -0.5 ? "behind" : "tied";
-    if (lastLeadState && lastLeadState !== "lead" && currentLeadState === "lead") {
-      playTacticalSfx("lead");
-    }
-    lastLeadState = currentLeadState;
-
-    const teleText = $("battleTelemetryText");
-    if (teleText) {
-      if (isMyDone) {
-        teleText.style.color = "#34d399";
-        teleText.innerHTML = `<i class="fa-solid fa-shield-halved"></i><span>TARGET LOCKED · AWAITING SETTLEMENT</span>`;
-      } else if (diffPts > 0.5) {
-        teleText.style.color = "#34d399";
-        teleText.innerHTML = `<i class="fa-solid fa-bolt"></i><span>IN THE LEAD (+${fmtScoreNum(diffPts)} PTS)</span>`;
-      } else if (diffPts < -0.5) {
-        teleText.style.color = "#fb7185";
-        teleText.innerHTML = `<i class="fa-solid fa-fire"></i><span>RIVAL AHEAD BY ${fmtScoreNum(Math.abs(diffPts))} PTS</span>`;
-      } else {
-        teleText.style.color = "#a5b4fc";
-        teleText.innerHTML = `<i class="fa-solid fa-crosshairs"></i><span>DEAD HEAT · STRIKE TO TAKE LEAD</span>`;
-      }
-    }
-
-    // Target Progress Bar
-    const pct = goalMs > 0 ? Math.min(100, Math.round((mineMs / goalMs) * 100)) : 0;
-    put("battleModeGoalHint", isMini ? "Highest total points wins (+15 1st finish)" : "First to finish timer wins");
-    put("battleMyProgressText", pct + "%");
-    if ($("battleMyProgress")) $("battleMyProgress").style.width = pct + "%";
-
-    // Circular Pomodoro Reactor Ring & Clock
-    const snap = window.taskoraGetBattlePomodoroSnapshot?.();
-    const task = snap?.task;
-    const ft = snap?.timer && snap.timer.taskId === "__taskora_battle__" + activeCode ? snap.timer : null;
-    const effWork = getEffectiveWorkMinutes(ch, task);
-    let phase = ft?.phase || "work";
-    let phaseTotalMs = (ft?.phaseMin || effWork) * 60000;
-    let remainingMs = Math.max(0, goalMs - mineMs);
-    let isRunning = !!(me?.runningSince && !isMyDone);
-
-    if (ft) {
-      isRunning = !!(ft.endsAt && !isMyDone);
-      remainingMs = ft.endsAt ? Math.max(0, Number(ft.endsAt) - nowMs()) : Math.max(0, Number(ft.pausedLeft ?? phaseTotalMs));
-    }
-
-    put("battleTimerClock", isMyDone ? "00:00" : fmt(remainingMs));
-    put(
-      "battlePomodoroPhase",
-      isMyDone ? "Target Complete" : phase === "long" ? "Long Break" : phase === "short" ? "Short Break" : isRunning ? "Focus Engaged" : "Focus Ready"
-    );
-    const totalSessions = Math.max(1, Math.ceil(Number(ch.goalMinutes || 30) / Math.max(1, effWork)));
-    const curSession = Math.min(totalSessions, Number(task?.focus?.sessions || 0) + 1);
-    put("battlePomodoroSession", `${curSession} / ${totalSessions}`);
-
-    const ring = $("battleTimerRingProgress");
-    if (ring) {
-      const r = 46;
-      const circumference = 2 * Math.PI * r;
-      ring.style.strokeDasharray = String(circumference);
-      const ratio = phaseTotalMs > 0 ? Math.max(0, Math.min(1, remainingMs / phaseTotalMs)) : 0;
-      ring.style.strokeDashoffset = String(circumference * (1 - ratio));
-      ring.setAttribute("stroke", phase === "work" ? "url(#tkaRingWork)" : "url(#tkaRingBreak)");
-    }
-
-    const ringBox = $("battleRingBox");
-    if (ringBox) {
-      ringBox.classList.toggle("engaged", isRunning);
-    }
-
-    // Start / Pause Button
-    const toggleBtn = $("battleTimerToggle");
-    if (toggleBtn) {
-      toggleBtn.disabled = isMyDone;
-      if (isMyDone) {
-        toggleBtn.innerHTML = `<i class="fa-solid fa-check"></i><span>Completed</span>`;
-      } else if (isRunning) {
-        toggleBtn.innerHTML = `<i class="fa-solid fa-pause"></i><span>Pause</span>`;
-      } else {
-        toggleBtn.innerHTML = `<i class="fa-solid fa-play"></i><span>${mineMs > 0 ? "Resume" : "Engage Focus"}</span>`;
-      }
-    }
-
-    // Private Checklist & HUD Footer
-    renderBattlePrivateChecklist(ch, me, goalMs);
-    put("battleTimerDeadline", fmt(deadlineLeftMs));
-    put("battleEngineLabel", `${effWork}/${task?.focus?.shortMin || 5}/${task?.focus?.longMin || 15}m`);
-    put("battleTimerStake", String(Number(ch.stake || 0) * 2));
-  }
-
-  /* ==========================================================================
-     MATCH RESULT MODAL & PRIZE CLAIMING
-     ========================================================================== */
-
-  window.taskoraShowResult = () => {
-    const ch = allChallenges[activeCode];
-    if (!ch) return;
+  function showConfirmModal(title, desc, confirmLabel = "Confirm") {
     ensureArenaOverlays();
-
-    $("battleTimerScreen")?.classList.remove("active");
-
-    const me = ch.members?.[uid];
-    const isWin = ch.status === "completed" && ch.winnerUid === uid;
-    const isDraw = ch.status === "draw";
-    const isFailed = ch.status === "failed";
-    const claimed = !!me?.payoutApplied;
-    const amount = Number(ch.stake || 0) * 2;
-
-    const put = (id, v) => {
-      if ($(id)) $(id).textContent = v;
-    };
-
-    put("battleResultTitle", isFailed ? "Expired" : isDraw ? "Draw!" : isWin ? "Victory!" : "Defeat");
-    if ($("battleResultTitle")) {
-      $("battleResultTitle").style.color = isFailed
-        ? "#fbbf24"
-        : isDraw
-        ? "#22d3ee"
-        : isWin
-        ? "#34d399"
-        : "#fb7185";
-    }
-
-    put(
-      "battleResultText",
-      isFailed
-        ? "Goal period passed"
-        : isDraw
-        ? "Equal score · Stakes refunded"
-        : ch.resultReason === "forfeit"
-        ? isWin
-          ? "Opponent forfeited"
-          : "You forfeited"
-        : ch.resultReason === "first_finish"
-        ? isWin
-          ? "You finished the focus timer first!"
-          : "Opponent finished the focus timer first"
-        : isWin
-        ? "Highest total battle points!"
-        : "Opponent earned more total battle points"
-    );
-
-    put(
-      "battlePrizeAmount",
-      isFailed
-        ? "0 PTS"
-        : isDraw
-        ? "Refunded"
-        : isWin
-        ? "+" + amount + " PTS"
-        : "−" + Number(ch.stake || 0) + " PTS"
-    );
-    if ($("battlePrizeAmount")) {
-      $("battlePrizeAmount").style.color = isFailed
-        ? "#fbbf24"
-        : isDraw
-        ? "#22d3ee"
-        : isWin
-        ? "#fbbf24"
-        : "#fb7185";
-    }
-
-    if ($("battleResultComparison")) {
-      $("battleResultComparison").innerHTML = buildResultComparisonHTML(ch);
-    }
-
-    if ($("battleResultIcon")) {
-      $("battleResultIcon").innerHTML = isFailed
-        ? hourglassSVG(76)
-        : isDraw
-        ? scaleDrawSVG(80)
-        : isWin
-        ? trophySVG(80)
-        : crossedSwordsSVG(80);
-    }
-
-    if ($("battleClaimButton")) {
-      $("battleClaimButton").classList.toggle("tka-hidden", !isWin || claimed);
-      $("battleClaimButton").disabled = false;
-      $("battleClaimButton").textContent = "Claim " + amount + " PTS";
-    }
-
-    $("battleResultModal")?.classList.add("active");
-    syncBodyScrollLock();
-  };
-
-  window.taskoraCloseResult = () => {
-    $("battleResultModal")?.classList.remove("active");
-    resultShownCode = activeCode;
-    activeCode = "";
-    currentView = "lobby";
-    isChallengeOpen = true;
-    render(true);
-    syncBodyScrollLock();
-  };
-
-  window.taskoraClaimPrize = async () => {
-    const ch = allChallenges[activeCode];
-    const me = ch?.members?.[uid];
-    if (!ch || ch.status !== "completed" || ch.winnerUid !== uid || !me) return;
-    const btn = $("battleClaimButton");
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Claiming…";
-    }
-    try {
-      const tx = await runTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
-        if (!cur || cur.payoutApplied) return;
-        cur.payoutApplied = true;
-        cur.payoutAppliedAt = nowMs();
-        return cur;
-      });
-      if (tx.committed) {
-        me.payoutApplied = true;
-        const reward = Number(ch.stake || 0) * 2;
-        changePoints(reward);
-        playTacticalSfx("victory");
-        pushBattleNotification("Prize Claimed!", `+${reward} PTS added to your balance.`, "success");
-      } else if (!me.payoutApplied) {
-        throw Error("Could not claim reward.");
-      }
-      $("battleResultModal")?.classList.remove("active");
-      syncBodyScrollLock();
-      render(true);
-    } catch (e) {
-      showError(e.message);
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "Claim Prize";
-      }
-    }
-  };
-
-  /* ==========================================================================
-     MATCHMAKING, CREATE, JOIN, FORFEIT & PROFILE ACTIONS
-     ========================================================================== */
-
-  window.taskoraBackToChallengeList = () => {
-    activeCode = "";
-    currentView = "lobby";
-    render(true);
-  };
-
-  window.taskoraToggleFullHistory = () => {
-    window.taskoraFullHistory = !window.taskoraFullHistory;
-    render(true);
-  };
-
-  window.taskoraOpenBet = (code) => {
-    isChallengeOpen = true;
-    activeCode = code;
-    currentView = "match";
-    resultShownCode = "";
-    watchCode(code);
-    render(true);
-  };
-
-  window.taskoraDeleteEnded = async (code) => {
-    const ch = allChallenges[code];
-    if (!ch) return;
-    try {
-      const members = ch.members || {};
-      const otherMembers = Object.keys(members).filter((mUid) => mUid !== uid);
-      if (otherMembers.length === 0) {
-        await remove(ref(db, "challenges/" + code));
-        await remove(ref(db, "publicChallenges/" + code)).catch(() => {});
-      } else {
-        await update(ref(db, "challenges/" + code), { archived: true });
-      }
-      await remove(ref(db, "users/" + uid + "/challengeCodes/" + code)).catch(() => {});
-      myCodes.delete(code);
-      localStorage.setItem("taskora_challenge_codes", JSON.stringify([...myCodes]));
-      unwatchCode(code);
-      if (activeCode === code) {
-        activeCode = "";
-        currentView = "lobby";
-      }
-      render(true);
-    } catch (e) {
-      showError(permHint(e));
-    }
-  };
-
-  function showConfirmPopup(title, desc, confirmLabel = "Confirm") {
     return new Promise((resolve) => {
-      ensureArenaOverlays();
       const modal = $("tkaConfirmCancelModal");
       if (!modal) {
-        resolve(true);
+        resolve(false);
         return;
       }
       if ($("tkaConfirmTitle")) $("tkaConfirmTitle").textContent = title;
@@ -5273,15 +5041,16 @@ import {
       const noBtn = $("tkaConfirmNo");
       if (yesBtn) yesBtn.textContent = confirmLabel;
 
-      const cleanup = (ans) => {
+      const finish = (val) => {
         modal.classList.remove("active");
         syncBodyScrollLock();
-        resolve(ans);
+        resolve(val);
       };
-      if (yesBtn) yesBtn.onclick = () => cleanup(true);
-      if (noBtn) noBtn.onclick = () => cleanup(false);
+
+      if (yesBtn) yesBtn.onclick = () => finish(true);
+      if (noBtn) noBtn.onclick = () => finish(false);
       modal.onclick = (ev) => {
-        if (ev.target === modal) cleanup(false);
+        if (ev.target === modal) finish(false);
       };
 
       modal.classList.add("active");
@@ -5289,95 +5058,892 @@ import {
     });
   }
 
-  window.taskoraLeaveChallenge = async (code) => {
-    const ch = allChallenges[code];
-    if (!ch) return;
-    const isActive = ch.status === "active";
-    const confirmed = await showConfirmPopup(
-      isActive ? "Forfeit Battle?" : "Cancel Battle?",
-      isActive
-        ? `Forfeiting immediately awards the ${Number(ch.stake || 0) * 2} PTS prize pool to your opponent.`
-        : "Your stake will be refunded and this open battle will be closed.",
-      isActive ? "Forfeit" : "Cancel Battle"
+  window.taskoraSelectRegAvatar = (id, url = "") => {
+    selectedRegAvatarId = id;
+    const preset = getGamerAvatarPreset(id, url);
+    selectedRegAvatarUrl = preset?.url || url || "";
+    const inp = $("tkaRegNameInput");
+    if (inp && $("challengePlayerName")) {
+      $("challengePlayerName").value = inp.value;
+    }
+    playTacticalSfx("click");
+    render(true);
+  };
+
+  window.taskoraUseHostProfileForReg = () => {
+    const host = getHostProfileInfo();
+    const inp = $("tkaRegNameInput");
+    if (inp) inp.value = host.name;
+    if ($("challengePlayerName")) $("challengePlayerName").value = host.name;
+    notifyToast(`Synced profile name: ${host.name}`, "success");
+  };
+
+  function renderEditGamerAvatarGrid() {
+    const grid = $("tkaEditGamerGrid");
+    if (!grid) return;
+    grid.innerHTML = gamerAvatarRoster
+      .map(
+        (g) => `
+      <button
+        type="button"
+        class="tka-gamer-opt ${!selectedEditPhotoUrl && selectedEditAvatarId === g.id ? "selected" : ""}"
+        onclick="taskoraPickEditGamerAvatar('${g.id}', '${escJsAttr(g.url)}')"
+      >
+        <span class="tka-gamer-badge" style="background:${g.grad};"><img src="${esc(g.url)}" alt="${esc(g.label)}" loading="lazy" /></span>
+        <span style="font-size:10px;font-weight:700;">${esc(g.label)}</span>
+      </button>
+    `
+      )
+      .join("");
+  }
+
+  window.taskoraRefreshEditAvatarPreview = () => {
+    const prev = $("tkaEditAvatarPreview");
+    const nameVal = $("taskoraNameEditInput")?.value || getMyDisplayName();
+    if (!prev) return;
+    applyAvatarToElement(prev, nameVal, {
+      avatarId: selectedEditAvatarId,
+      avatarUrl: selectedEditAvatarUrl,
+      photoUrl: selectedEditPhotoUrl,
+    });
+  };
+
+  window.taskoraPickEditGamerAvatar = (id, url = "") => {
+    selectedEditAvatarId = id;
+    const preset = getGamerAvatarPreset(id, url);
+    selectedEditAvatarUrl = preset?.url || url || "";
+    selectedEditPhotoUrl = "";
+    playTacticalSfx("click");
+    renderEditGamerAvatarGrid();
+    window.taskoraRefreshEditAvatarPreview();
+  };
+
+  window.taskoraSyncProfileNameAndPic = () => {
+    const host = getHostProfileInfo();
+    const inp = $("taskoraNameEditInput");
+    if (inp) inp.value = host.name;
+    if (host.photoUrl) {
+      selectedEditPhotoUrl = host.photoUrl;
+      selectedEditAvatarId = "";
+      selectedEditAvatarUrl = "";
+    }
+    renderEditGamerAvatarGrid();
+    window.taskoraRefreshEditAvatarPreview();
+    notifyToast("Loaded Taskora profile info", "success");
+  };
+
+  window.taskoraEditPlayerName = () => {
+    ensureArenaOverlays();
+    const modal = $("taskoraNameEditModal");
+    const input = $("taskoraNameEditInput");
+    const err = $("taskoraNameEditError");
+    if (!modal || !input) return;
+    input.value = getMyDisplayName();
+    selectedEditAvatarId = playerProfile?.avatarId || "cyber_unit";
+    selectedEditAvatarUrl = playerProfile?.avatarUrl || getGamerAvatarPreset(selectedEditAvatarId)?.url || "";
+    selectedEditPhotoUrl = playerProfile?.photoUrl || "";
+    if (err) err.textContent = "";
+    renderEditGamerAvatarGrid();
+    window.taskoraRefreshEditAvatarPreview();
+    modal.classList.remove("hidden");
+    modal.classList.add("active");
+    syncBodyScrollLock();
+    setTimeout(() => input.focus(), 40);
+  };
+
+  window.taskoraCloseNameEdit = () => {
+    const modal = $("taskoraNameEditModal");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.classList.remove("active");
+    }
+    syncBodyScrollLock();
+  };
+
+  window.taskoraSavePlayerName = async () => {
+    const input = $("taskoraNameEditInput");
+    const err = $("taskoraNameEditError");
+    const nextName = String(input?.value || "").trim().slice(0, 24);
+    if (!nextName) {
+      if (err) err.textContent = "Enter a fighter name.";
+      return;
+    }
+    if (!uid || !db) {
+      if (err) err.textContent = "Not signed in.";
+      return;
+    }
+    try {
+      const playerId = playerProfile?.playerId || "TAS-" + uid.slice(0, 8).toUpperCase();
+      const avatarId = selectedEditPhotoUrl ? "" : selectedEditAvatarId || "cyber_unit";
+      const avatarUrl = selectedEditPhotoUrl
+        ? ""
+        : selectedEditAvatarUrl || getGamerAvatarPreset(avatarId)?.url || "";
+      const photoUrl = selectedEditPhotoUrl || "";
+
+      await update(ref(db, "users/" + uid), {
+        playerProfile: {
+          uid,
+          playerId,
+          name: nextName,
+          avatarId,
+          avatarUrl,
+          photoUrl,
+          registeredAt: playerProfile?.registeredAt || nowMs(),
+          updatedAt: nowMs(),
+        },
+      });
+      playerProfile = {
+        ...(playerProfile || {}),
+        uid,
+        playerId,
+        name: nextName,
+        avatarId,
+        avatarUrl,
+        photoUrl,
+      };
+      const hiddenInput = $("challengePlayerName");
+      if (hiddenInput) hiddenInput.value = nextName;
+      const s = state();
+      if (s && s.profile) {
+        s.profile.name = nextName;
+        save();
+      }
+      window.taskoraCloseNameEdit();
+      notifyToast("Fighter profile updated", "success");
+      render(true);
+    } catch (e) {
+      if (err) err.textContent = permHint(e);
+    }
+  };
+
+  /* ==========================================================================
+     ACTIVE POMODORO FOCUS TIMER ENGINE
+     ========================================================================== */
+
+  function ensureBattlePomodoro(code, ch) {
+    const appState = state();
+    if (!appState) return null;
+    const taskId = "__taskora_battle__" + code;
+    let task = (appState.tasks || []).find((t) => t.id === taskId);
+    const defaults = getPomoDefaults();
+    const goalMin = Math.max(1, Number(ch.goalMinutes ?? ch.goal ?? defaults.work));
+    if (!task) {
+      const effectiveWork = Math.min(defaults.work, goalMin);
+      task = {
+        id: taskId,
+        title: ch.title || "Focus Battle",
+        category: "other",
+        completed: false,
+        archived: true,
+        battleOnly: true,
+        focus: {
+          workMin: effectiveWork,
+          shortMin: defaults.short,
+          longMin: defaults.long,
+          longEvery: defaults.every,
+          phase: "work",
+          sessionCount: 0,
+          remainingSec: effectiveWork * 60,
+          totalFocusSec: 0,
+          completedPomodoros: 0,
+        },
+      };
+      appState.tasks = Array.isArray(appState.tasks) ? appState.tasks : [];
+      appState.tasks.push(task);
+    }
+    const effectiveWork = getEffectiveWorkMinutes(ch, task);
+    if (task.focus.workMin !== effectiveWork) {
+      task.focus.workMin = effectiveWork;
+      if (task.focus.phase === "work" && task.focus.remainingSec > effectiveWork * 60) {
+        task.focus.remainingSec = effectiveWork * 60;
+      }
+    }
+    if (!appState.focusTimer || appState.focusTimer.taskId !== taskId) {
+      appState.focusTimer = {
+        taskId,
+        running: false,
+        endAt: null,
+        phaseEndAt: null,
+        lastTickAt: null,
+      };
+    }
+    return { app: appState, task, timer: appState.focusTimer };
+  }
+
+  function advanceBattlePomodoroPhase(task, timer, ch, now = nowMs()) {
+    const f = task.focus;
+    const defaults = getPomoDefaults();
+    const workMin = getEffectiveWorkMinutes(ch, task);
+    const shortMin = Math.max(1, Number(f.shortMin || defaults.short));
+    const longMin = Math.max(1, Number(f.longMin || defaults.long));
+    const longEvery = Math.max(1, Number(f.longEvery || defaults.every));
+
+    if (f.phase === "work") {
+      f.sessionCount = (Number(f.sessionCount) || 0) + 1;
+      f.completedPomodoros = (Number(f.completedPomodoros) || 0) + 1;
+      if (f.sessionCount % longEvery === 0) {
+        f.phase = "long";
+        f.remainingSec = longMin * 60;
+      } else {
+        f.phase = "short";
+        f.remainingSec = shortMin * 60;
+      }
+    } else {
+      f.phase = "work";
+      f.remainingSec = workMin * 60;
+    }
+    timer.phaseEndAt = timer.running ? now + f.remainingSec * 1000 : null;
+    timer.endAt = timer.phaseEndAt;
+  }
+
+  function tickBattlePomodoro(code, ch, me) {
+    const ctx = ensureBattlePomodoro(code, ch);
+    if (!ctx) return null;
+    const { task, timer } = ctx;
+    const f = task.focus;
+    const now = nowMs();
+
+    if (me?.runningSince) {
+      timer.running = true;
+      if (!timer.phaseEndAt) {
+        timer.phaseEndAt = now + Math.max(1, Number(f.remainingSec || 1)) * 1000;
+        timer.endAt = timer.phaseEndAt;
+      }
+    } else {
+      timer.running = false;
+      timer.phaseEndAt = null;
+      timer.endAt = null;
+    }
+
+    if (timer.running && timer.phaseEndAt) {
+      let guard = 0;
+      while (timer.phaseEndAt <= now && guard < 12) {
+        guard += 1;
+        if (f.phase === "work") {
+          f.totalFocusSec = (Number(f.totalFocusSec) || 0) + getEffectiveWorkMinutes(ch, task) * 60;
+        }
+        const expiredAt = timer.phaseEndAt;
+        advanceBattlePomodoroPhase(task, timer, ch, expiredAt);
+      }
+      f.remainingSec = Math.max(0, Math.ceil((timer.phaseEndAt - now) / 1000));
+    }
+    return ctx;
+  }
+
+  window.taskoraToggleBattleChecklistItem = async (miniTaskId) => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    if (!ch || ch.status !== "active" || getBattleMode(ch) !== "minitasks") return;
+    const code = activeCode;
+    const idStr = String(miniTaskId || "");
+    if (!idStr) return;
+
+    const priv = myPrivateSelections[code];
+    if (!priv || !Array.isArray(priv.miniTasks)) {
+      showError("Your private tasks are still loading.");
+      return;
+    }
+
+    const idx = priv.miniTasks.findIndex((m) => String(m.id) === idStr);
+    if (idx === -1) return;
+
+    const nowCompleted = !priv.miniTasks[idx].completed;
+    const nextTasks = priv.miniTasks.map((m, i) =>
+      i === idx
+        ? {
+            ...m,
+            completed: nowCompleted,
+            completedAt: nowCompleted ? nowMs() : null,
+          }
+        : m
     );
-    if (!confirmed) return;
+
+    const uniqueDone = new Set(nextTasks.filter((m) => m.completed).map((m) => String(m.id)));
+    const completedCount = uniqueDone.size;
+    const miniTaskScore = completedCount * POINTS_PER_MINI_TASK;
 
     try {
-      if (ch.status === "open" || ch.status === "ready") {
-        await update(ref(db, "challenges/" + code), {
-          status: "cancelled",
-          endedAt: nowMs(),
-        });
-        await remove(ref(db, "publicChallenges/" + code)).catch(() => {});
-        await refundCancelledStake(code, allChallenges[code]);
-      } else if (ch.status === "active") {
-        const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
-        await update(ref(db, "challenges/" + code), {
-          status: "completed",
-          winnerUid: opp?.uid || null,
-          winnerName: opp?.name || "Opponent",
-          resultReason: "forfeit",
-          endedAt: nowMs(),
-        });
-      }
-      $("battleTimerScreen")?.classList.remove("active");
-      if (activeCode === code && ch.status !== "active") {
-        activeCode = "";
-        currentView = "lobby";
-      }
-      render(true);
-      syncBodyScrollLock();
+      await update(ref(db, "challenges/" + code + "/privateSelections/" + uid), {
+        miniTasks: nextTasks,
+        completedCount,
+        miniTaskScore,
+        updatedAt: nowMs(),
+      });
+
+      const goalMs = Number(ch.goalMinutes || 30) * 60000;
+      await runSafeTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
+        if (!cur) return;
+        const validMs = getValidElapsedMs(cur, goalMs);
+        const scoreObj = computeBattleScore(validMs, completedCount, true, !!cur.finishedAt);
+        cur.completedMiniTasksCount = completedCount;
+        cur.battleScore = scoreObj.totalPoints;
+        return cur;
+      });
+
+      syncMiniTaskCompletionToMainTaskora(priv.mainTaskId, idStr, nowCompleted);
+
+      playTacticalSfx(nowCompleted ? "task" : "click");
+      notifyToast(
+        nowCompleted
+          ? `Task Complete (+${POINTS_PER_MINI_TASK} PTS)`
+          : "Mini-task unchecked",
+        nowCompleted ? "success" : "info"
+      );
+      updateBattleTimerUI();
     } catch (e) {
       showError(permHint(e));
     }
   };
 
-  function generateCode() {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let out = "";
-    for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
-    return out;
-  }
-
-  window.createTaskoraChallenge = async () => {
-    if (!uid) {
-      showError("Connecting to Arena… please try again.");
+  window.taskoraOpenBattleTimer = () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    if (!ch || ch.status !== "active") {
+      showError("Battle is not active yet.");
       return;
     }
-    const mode = createForm.mode === "minitasks" ? "minitasks" : "timer";
-    const title = String(createForm.title || (mode === "minitasks" ? "Mini-Task Sprint" : "Focus Battle")).trim().slice(0, 40) || "Focus Battle";
-    const goalMinutes = getCreateGoalMinutes();
-    const stake = Math.max(1, Math.round(Number(createForm.stake) || 100));
-    const deadlineMinutes = getCreateDeadlineMinutes();
+    ensureArenaOverlays();
+    isChallengeOpen = true;
+    ensureBattlePomodoro(activeCode, ch);
+    const s = state();
+    if (s && s.focusTimer && s.focusTimer.taskId !== "__taskora_battle__" + activeCode) {
+      s.focusTimer.running = false;
+      s.focusTimer.endAt = null;
+      s.focusTimer.phaseEndAt = null;
+    }
+    $("battleTimerScreen")?.classList.add("active");
+    syncBodyScrollLock();
+    updateBattleTimerUI();
+  };
 
-    if (points() < stake) {
-      window.taskoraShowPointsModal(points(), stake);
+  window.taskoraCloseBattleTimer = () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    const me = ch?.members?.[uid];
+    if (me?.runningSince) {
+      notifyToast("Focus timer keeps running in background", "info");
+    }
+    $("battleTimerScreen")?.classList.remove("active");
+    activeCode = "";
+    currentView = "lobby";
+    render(true);
+    syncBodyScrollLock();
+  };
+
+  window.taskoraToggleBattleTimer = async () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    if (!ch || ch.status !== "active") {
+      showError("Battle is not active yet.");
+      return;
+    }
+    const ctx = ensureBattlePomodoro(activeCode, ch);
+    const me = ch.members?.[uid];
+    if (!ctx || !me) return;
+    if (me.finishedAt) {
+      notifyToast("You already completed your focus target!", "success");
       return;
     }
 
-    let privPayload = null;
-    if (mode === "minitasks") {
-      try {
-        privPayload = buildPrivateSelectionPayload(createForm);
-      } catch (e) {
-        showError(e.message, "Select Task");
-        return;
+    const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 30) * 60000;
+    const mode = getBattleMode(ch);
+    const isMini = mode === "minitasks";
+    const { task, timer } = ctx;
+    const now = nowMs();
+
+    if (!me.runningSince) {
+      const remSec = Math.max(1, Number(task.focus.remainingSec || getEffectiveWorkMinutes(ch, task) * 60));
+      timer.running = true;
+      timer.phaseEndAt = now + remSec * 1000;
+      timer.endAt = timer.phaseEndAt;
+      save();
+      playTacticalSfx("engage");
+      await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
+        if (!cur || cur.runningSince || cur.finishedAt) return;
+        cur.runningSince = now;
+        cur.stage = "in_progress";
+        return cur;
+      });
+    } else {
+      const added = Math.max(0, now - Number(me.runningSince));
+      const newElapsed = Math.min(goalMs, Number(me.elapsedMs || 0) + added);
+      const reachedGoal = newElapsed >= goalMs;
+      if (task.focus.phase === "work") {
+        task.focus.totalFocusSec = (Number(task.focus.totalFocusSec) || 0) + Math.floor(added / 1000);
+      }
+      if (timer.phaseEndAt) {
+        task.focus.remainingSec = Math.max(1, Math.ceil((timer.phaseEndAt - now) / 1000));
+      }
+      timer.running = false;
+      timer.phaseEndAt = null;
+      timer.endAt = null;
+      save();
+      playTacticalSfx(reachedGoal ? "victory" : "pause");
+      await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
+        if (!cur || !cur.runningSince) return;
+        const delta = Math.max(0, now - Number(cur.runningSince));
+        const nextMs = Math.min(goalMs, Number(cur.elapsedMs || 0) + delta);
+        const done = nextMs >= goalMs;
+        const scoreObj = computeBattleScore(nextMs, Number(cur.completedMiniTasksCount || 0), isMini, done);
+        cur.elapsedMs = nextMs;
+        cur.runningSince = null;
+        if (done) {
+          cur.finishedAt = now;
+          cur.stage = "completed";
+        } else {
+          cur.stage = "in_progress";
+        }
+        cur.battleScore = scoreObj.totalPoints;
+        return cur;
+      });
+      await checkBattleCompletionOrDeadline(activeCode, allChallenges[activeCode]);
+    }
+    updateBattleTimerUI();
+  };
+
+  window.taskoraBattleSkip = async () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    if (!ch || ch.status !== "active") return;
+    const ctx = ensureBattlePomodoro(activeCode, ch);
+    if (!ctx) return;
+    const { task, timer } = ctx;
+    const now = nowMs();
+    const me = ch.members?.[uid];
+
+    if (me?.runningSince) {
+      const added = Math.max(0, now - Number(me.runningSince));
+      const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 30) * 60000;
+      const isMini = getBattleMode(ch) === "minitasks";
+      await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
+        if (!cur || !cur.runningSince) return;
+        const nextMs = Math.min(goalMs, Number(cur.elapsedMs || 0) + added);
+        const scoreObj = computeBattleScore(nextMs, Number(cur.completedMiniTasksCount || 0), isMini, nextMs >= goalMs);
+        cur.elapsedMs = nextMs;
+        cur.runningSince = null;
+        if (nextMs >= goalMs) {
+          cur.finishedAt = now;
+          cur.stage = "completed";
+        }
+        cur.battleScore = scoreObj.totalPoints;
+        return cur;
+      });
+    }
+
+    timer.running = false;
+    advanceBattlePomodoroPhase(task, timer, ch, now);
+    save();
+    playTacticalSfx("click");
+    updateBattleTimerUI();
+  };
+
+  window.taskoraBattleRestart = async () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    if (!ch || ch.status !== "active") return;
+    const ctx = ensureBattlePomodoro(activeCode, ch);
+    if (!ctx) return;
+    const { task, timer } = ctx;
+    const defaults = getPomoDefaults();
+    const f = task.focus;
+    const sec =
+      (f.phase === "work"
+        ? getEffectiveWorkMinutes(ch, task)
+        : f.phase === "short"
+        ? Number(f.shortMin || defaults.short)
+        : Number(f.longMin || defaults.long)) * 60;
+    f.remainingSec = sec;
+    if (timer.running) {
+      timer.phaseEndAt = nowMs() + sec * 1000;
+      timer.endAt = timer.phaseEndAt;
+    }
+    save();
+    playTacticalSfx("click");
+    updateBattleTimerUI();
+  };
+
+  function updateBattleTimerUI() {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    if (!ch) return;
+    const me = ch.members?.[uid];
+    const opp = Object.values(ch.members || {}).find((m) => m.uid !== uid);
+    const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 30) * 60000;
+    const mode = getBattleMode(ch);
+    const isMini = mode === "minitasks";
+
+    const myElapsed = getValidElapsedMs(me, goalMs);
+    const oppElapsed = getValidElapsedMs(opp, goalMs);
+
+    const ctx = ch.status === "active" ? tickBattlePomodoro(activeCode, ch, me) : null;
+    const f = ctx?.task?.focus;
+
+    const priv = myPrivateSelections[activeCode];
+    const privTasks = Array.isArray(priv?.miniTasks) ? priv.miniTasks : [];
+    const myDoneMiniCount = privTasks.length
+      ? new Set(privTasks.filter((m) => m.completed).map((m) => String(m.id))).size
+      : Number(me?.completedMiniTasksCount || 0);
+    const oppDoneMiniCount = Number(opp?.completedMiniTasksCount || 0);
+
+    const myScoreObj = computeBattleScore(myElapsed, myDoneMiniCount, isMini, !!me?.finishedAt);
+    const oppScoreObj = computeBattleScore(oppElapsed, oppDoneMiniCount, isMini, !!opp?.finishedAt);
+
+    if ($("battleTimerTitle")) $("battleTimerTitle").textContent = ch.title || "Focus Battle";
+    if ($("battleTimerStake")) $("battleTimerStake").textContent = Number(ch.stake || 0) * 2;
+    if ($("battleModeGoalHint")) {
+      $("battleModeGoalHint").textContent = isMini
+        ? `Target: ${fmtMinutesLabel(ch.goalMinutes || 30)} + Tasks (+${FIRST_FINISH_BONUS_PTS} 1st finish)`
+        : "First to finish focus timer wins";
+    }
+
+    const sfxBtn = $("battleSfxToggleBtn");
+    if (sfxBtn) {
+      sfxBtn.innerHTML = battleSoundEnabled
+        ? '<i class="fa-solid fa-volume-high" style="font-size:12px;"></i>'
+        : '<i class="fa-solid fa-volume-xmark" style="font-size:12px;color:#64748b;"></i>';
+    }
+
+    const myNameStr = me?.name || getMyDisplayName();
+    if ($("battleMyName")) $("battleMyName").textContent = myNameStr;
+    applyAvatarToElement($("battleMyAvatarBox"), myNameStr, me || playerProfile);
+    if ($("battleMyAvatarBox")) {
+      $("battleMyAvatarBox").classList.toggle("live-glow", !!me?.runningSince && !me?.finishedAt);
+    }
+
+    if ($("battleMyScorePill")) {
+      $("battleMyScorePill").textContent = `${fmtScoreNum(myScoreObj.totalPoints)} PTS`;
+    }
+
+    const oppNameStr = opp?.name || "Rival";
+    if ($("battleOppName")) $("battleOppName").textContent = oppNameStr;
+    applyAvatarToElement($("battleOppAvatarBox"), oppNameStr, opp);
+
+    if ($("battleOppScorePill")) {
+      $("battleOppScorePill").textContent = `${fmtScoreNum(oppScoreObj.totalPoints)} PTS`;
+    }
+
+    const totalCombatPts = myScoreObj.totalPoints + oppScoreObj.totalPoints;
+    const youPct = totalCombatPts > 0 ? Math.min(92, Math.max(8, (myScoreObj.totalPoints / totalCombatPts) * 100)) : 50;
+    const oppPct = 100 - youPct;
+    if ($("battleMomentumYou")) $("battleMomentumYou").style.width = youPct.toFixed(1) + "%";
+    if ($("battleMomentumOpp")) $("battleMomentumOpp").style.width = oppPct.toFixed(1) + "%";
+
+    const diffPts = Math.round((myScoreObj.totalPoints - oppScoreObj.totalPoints) * 10) / 10;
+    const diffPill = $("battleDiffPill");
+    if (diffPill) {
+      if (diffPts > 0.2) {
+        diffPill.textContent = `+${fmtScoreNum(diffPts)}`;
+        diffPill.style.color = "#34d399";
+        diffPill.style.borderColor = "rgba(52, 211, 153, 0.35)";
+      } else if (diffPts < -0.2) {
+        diffPill.textContent = `−${fmtScoreNum(Math.abs(diffPts))}`;
+        diffPill.style.color = "#fb7185";
+        diffPill.style.borderColor = "rgba(244, 63, 94, 0.35)";
+      } else {
+        diffPill.textContent = "TIED";
+        diffPill.style.color = "#94a3b8";
+        diffPill.style.borderColor = "rgba(255, 255, 255, 0.08)";
       }
     }
 
-    const btn = $("tkaGenerateBattleBtn");
-    if (btn) {
-      btn.disabled = true;
-      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Creating…`;
+    const teleEl = $("battleTelemetryText");
+    if (teleEl) {
+      if (me?.finishedAt) {
+        teleEl.style.color = "#34d399";
+        teleEl.innerHTML = `<i class="fa-solid fa-flag-checkered"></i><span>TARGET COMPLETE · AWAITING SETTLEMENT</span>`;
+      } else if (diffPts > 0.2) {
+        teleEl.style.color = "#34d399";
+        teleEl.innerHTML = `<i class="fa-solid fa-fire-flame-curved"></i><span>IN THE LEAD · +${fmtScoreNum(diffPts)} PTS AHEAD</span>`;
+        if (lastLeadState === "behind" && me?.runningSince) playTacticalSfx("lead");
+        lastLeadState = "ahead";
+      } else if (diffPts < -0.2) {
+        teleEl.style.color = "#fb7185";
+        teleEl.innerHTML = `<i class="fa-solid fa-bolt"></i><span>RIVAL LEADS · ${fmtScoreNum(Math.abs(diffPts))} PTS BEHIND</span>`;
+        lastLeadState = "behind";
+      } else {
+        teleEl.style.color = "#a5b4fc";
+        teleEl.innerHTML = me?.runningSince
+          ? `<i class="fa-solid fa-crosshairs"></i><span>NECK AND NECK · STAY LOCKED IN</span>`
+          : `<i class="fa-solid fa-crosshairs"></i><span>READY TO ENGAGE</span>`;
+      }
     }
 
+    const oppPill = $("battleOppStatusPill");
+    if (oppPill) {
+      const oppDone = !!opp?.finishedAt || oppElapsed >= goalMs;
+      const oppActive = !!opp?.runningSince || oppElapsed > 0 || opp?.stage === "in_progress";
+      if (oppDone) {
+        oppPill.className = "tka-opp-pill completed";
+        oppPill.textContent = "Completed";
+      } else if (oppActive) {
+        oppPill.className = "tka-opp-pill in_progress";
+        oppPill.textContent = opp?.runningSince ? "Focusing Live" : "In Progress";
+      } else {
+        oppPill.className = "tka-opp-pill waiting";
+        oppPill.textContent = "Standby";
+      }
+    }
+
+    const myPercent = Math.min(100, Math.round((myElapsed / Math.max(1, goalMs)) * 100));
+    if ($("battleMyProgress")) $("battleMyProgress").style.width = myPercent + "%";
+    if ($("battleMyProgressText")) $("battleMyProgressText").textContent = myPercent + "%";
+    if ($("battleMyProgressLabel")) $("battleMyProgressLabel").textContent = `${fmt(myElapsed)} / ${fmt(goalMs)}`;
+
+    const checklistBox = $("battlePrivateChecklistBox");
+    if (checklistBox) {
+      if (isMini) {
+        checklistBox.classList.remove("tka-hidden");
+        checklistBox.innerHTML = `
+          <div class="tka-subcard" style="padding:11px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;">
+              <span style="font-size:11px;font-weight:700;color:#cbd5e1;display:inline-flex;align-items:center;gap:6px;">
+                <i class="fa-solid fa-lock" style="color:var(--accent-primary);font-size:10px;"></i>
+                ${esc(priv?.mainTaskTitle || "Your Mini-Tasks")}
+              </span>
+              <span class="tka-mono" style="font-size:11px;font-weight:700;color:#fbbf24;">+${POINTS_PER_MINI_TASK} PTS each</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:112px;overflow-y:auto;">
+              ${
+                privTasks.length
+                  ? privTasks
+                      .map(
+                        (mt) => `
+                    <label class="tka-mini-opt ${mt.completed ? "checked" : ""}" style="padding:7px 10px;">
+                      <input
+                        type="checkbox"
+                        ${mt.completed ? "checked" : ""}
+                        onchange="taskoraToggleBattleChecklistItem('${escJsAttr(mt.id)}')"
+                      />
+                      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:600;${
+                        mt.completed ? "text-decoration:line-through;color:#94a3b8;" : "color:#f1f5f9;"
+                      }">${esc(mt.title)}</span>
+                      <span class="tka-mono" style="font-size:10px;font-weight:700;color:${
+                        mt.completed ? "#34d399" : "#64748b"
+                      };">${mt.completed ? "+" + POINTS_PER_MINI_TASK : "0"}</span>
+                    </label>
+                  `
+                      )
+                      .join("")
+                  : `<div style="font-size:11px;color:#94a3b8;text-align:center;padding:6px;">No mini-tasks selected</div>`
+              }
+            </div>
+          </div>
+        `;
+      } else {
+        checklistBox.classList.add("tka-hidden");
+        checklistBox.innerHTML = "";
+      }
+    }
+
+    const defaults = getPomoDefaults();
+    const effectiveWork = getEffectiveWorkMinutes(ch, ctx?.task);
+    const totalSec = f
+      ? (f.phase === "work"
+          ? effectiveWork
+          : f.phase === "short"
+          ? Number(f.shortMin || defaults.short)
+          : Number(f.longMin || defaults.long)) * 60
+      : effectiveWork * 60;
+    const remSec = f ? Math.max(0, Number(f.remainingSec || 0)) : totalSec;
+
+    if ($("battleTimerClock")) $("battleTimerClock").textContent = fmt(remSec * 1000);
+    if ($("battleEngineLabel")) $("battleEngineLabel").textContent = `${effectiveWork}/${defaults.short}/${defaults.long}m`;
+
+    const phaseEl = $("battlePomodoroPhase");
+    if (phaseEl) {
+      if (me?.finishedAt) {
+        phaseEl.textContent = "Target Complete";
+        phaseEl.style.color = "#34d399";
+      } else if (!f || f.phase === "work") {
+        phaseEl.textContent = "Focus";
+        phaseEl.style.color = "#a5b4fc";
+      } else if (f.phase === "short") {
+        phaseEl.textContent = "Short Break";
+        phaseEl.style.color = "#34d399";
+      } else {
+        phaseEl.textContent = "Long Break";
+        phaseEl.style.color = "#22d3ee";
+      }
+    }
+    if ($("battlePomodoroSession")) {
+      const longEvery = Math.max(1, Number(f?.longEvery || defaults.every));
+      const completedInCycle = (Number(f?.sessionCount) || 0) % longEvery;
+      const curNum = completedInCycle + 1;
+      $("battlePomodoroSession").textContent = `${curNum} / ${longEvery}`;
+      const dotsEl = $("battlePomodoroSessionDots");
+      if (dotsEl) {
+        dotsEl.innerHTML = Array.from({ length: longEvery }, (_, idx) => {
+          const cls = idx < completedInCycle ? "done" : idx === completedInCycle ? "current" : "";
+          return `<span class="tka-session-dot ${cls}"></span>`;
+        }).join("");
+      }
+    }
+
+    const ring = $("battleTimerRingProgress");
+    if (ring) {
+      const r = 45.5;
+      const circ = 2 * Math.PI * r;
+      ring.setAttribute("stroke-dasharray", circ.toFixed(2));
+      const ratio = totalSec > 0 ? Math.min(1, Math.max(0, remSec / totalSec)) : 0;
+      ring.setAttribute("stroke-dashoffset", (circ * (1 - ratio)).toFixed(2));
+      ring.setAttribute("stroke", !f || f.phase === "work" ? "url(#tkaRingWork)" : "url(#tkaRingBreak)");
+    }
+
+    const ringBox = $("battleRingBox");
+    if (ringBox) {
+      ringBox.classList.toggle("engaged", !!me?.runningSince && !me?.finishedAt);
+    }
+
+    const skipBtn = $("battleSkipBtn");
+    if (skipBtn) {
+      const skipSpan = skipBtn.querySelector("span");
+      if (skipSpan) skipSpan.textContent = !f || f.phase === "work" ? "Break" : "Focus";
+    }
+
+    const toggle = $("battleTimerToggle");
+    if (toggle) {
+      if (me?.finishedAt) {
+        toggle.disabled = true;
+        toggle.className = "tka-btn tka-btn-emerald";
+        toggle.innerHTML = '<i class="fa-solid fa-check"></i><span>Completed</span>';
+      } else {
+        toggle.disabled = false;
+        if (me?.runningSince) {
+          toggle.className = "tka-btn tka-btn-warm";
+          toggle.innerHTML = '<i class="fa-solid fa-pause"></i><span>Pause</span>';
+        } else {
+          toggle.className = "tka-btn tka-btn-primary";
+          toggle.innerHTML = '<i class="fa-solid fa-play"></i><span>Engage Focus</span>';
+        }
+      }
+    }
+
+    if ($("battleTimerDeadline")) {
+      $("battleTimerDeadline").textContent = ch.endsAt ? fmt(Math.max(0, Number(ch.endsAt) - nowMs())) : "--:--";
+    }
+  }
+
+  /* ==========================================================================
+     RESULT MODAL & CLAIMING
+     ========================================================================== */
+
+  window.taskoraShowResult = () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    if (!ch) return;
+    ensureArenaOverlays();
+    $("battleTimerScreen")?.classList.remove("active");
+    const isWin = ch.status === "completed" && ch.winnerUid === uid;
+    const isDraw = ch.status === "draw";
+    const prize = Number(ch.stake || 0) * 2;
+    const titleEl = $("battleResultTitle");
+    const prizeEl = $("battlePrizeAmount");
+
+    if (titleEl) {
+      titleEl.textContent = isWin ? "Victory!" : isDraw ? "Draw!" : ch.status === "failed" ? "Expired" : "Defeat";
+      titleEl.style.color = isWin ? "#34d399" : isDraw ? "#22d3ee" : "#fb7185";
+    }
+    if ($("battleResultIcon")) {
+      $("battleResultIcon").innerHTML = isWin
+        ? trophySVG(80)
+        : isDraw
+        ? scaleDrawSVG(80)
+        : ch.status === "failed"
+        ? hourglassSVG(76)
+        : crossedSwordsSVG(80);
+    }
+    if (prizeEl) {
+      prizeEl.textContent = isWin ? "+" + prize + " PTS" : isDraw ? "Stake Refunded" : "−" + Number(ch.stake || 0) + " PTS";
+      prizeEl.style.color = isWin ? "#fbbf24" : isDraw ? "#22d3ee" : "#fb7185";
+    }
+    if ($("battleResultText")) {
+      $("battleResultText").textContent = isWin
+        ? `${ch.winnerName || "You"} won "${ch.title || "Focus Battle"}".`
+        : isDraw
+        ? `Equal battle points on "${ch.title || "Focus Battle"}".`
+        : `${ch.winnerName || "Rival"} won "${ch.title || "Focus Battle"}".`;
+    }
+    if ($("battleResultComparison")) {
+      $("battleResultComparison").innerHTML = buildResultComparisonHTML(ch);
+    }
+    const claimBtn = $("battleClaimButton");
+    if (claimBtn) claimBtn.style.display = isWin && !ch.members?.[uid]?.payoutApplied ? "inline-flex" : "none";
+    $("battleResultModal")?.classList.add("active");
+    syncBodyScrollLock();
+  };
+
+  window.taskoraCloseResult = () => {
+    $("battleResultModal")?.classList.remove("active");
+    activeCode = "";
+    currentView = "lobby";
+    render(true);
+    syncBodyScrollLock();
+  };
+
+  window.taskoraClaimPrize = async () => {
+    const ch = activeCode ? allChallenges[activeCode] : null;
+    const me = ch?.members?.[uid];
+    if (!db || !ch || ch.status !== "completed" || ch.winnerUid !== uid || !me || me.payoutApplied) return;
     try {
-      const code = generateCode();
+      const tx = await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
+        if (!cur || cur.payoutApplied) return;
+        cur.payoutApplied = true;
+        cur.payoutAt = nowMs();
+        return cur;
+      });
+      if (tx.committed) {
+        const reward = Number(ch.stake || 0) * 2;
+        changePoints(reward);
+        playTacticalSfx("victory");
+        notifyToast(`+${reward} PTS added to balance!`, "success");
+      }
+      window.taskoraCloseResult();
+    } catch (e) {
+      showError(permHint(e));
+    }
+  };
+
+  /* ==========================================================================
+     CREATE, JOIN, LEAVE, DELETE & DIAGNOSTICS
+     ========================================================================== */
+
+  window.createTaskoraChallenge = async () => {
+    const btn = $("tkaGenerateBattleBtn");
+    if (btn) btn.disabled = true;
+    try {
+      setStatusMessage("");
+      if (!uid || !db) throw Error("Not signed in yet");
+      if (!playerProfile?.name) {
+        render(true);
+        throw Error("Set your fighter profile first");
+      }
+
+      const mode = createForm.mode === "minitasks" ? "minitasks" : "timer";
+      let privPayload = null;
+      if (mode === "minitasks") {
+        privPayload = buildPrivateSelectionPayload(createForm);
+      }
+
+      const title =
+        String(createForm.title || "").trim().slice(0, 40) ||
+        (mode === "minitasks" ? "Mini-Task Sprint" : "Focus Battle");
+      const goalMinutes = Math.max(1, Math.min(1440, getCreateGoalMinutes()));
+      const stake = Math.max(1, Math.min(1000000, Math.round(Number(createForm.stake) || 100)));
+      const deadlineMinutes = Math.max(1, Math.min(10080, getCreateDeadlineMinutes()));
+      const deadlineHours = Math.max(1, Math.round((deadlineMinutes / 60) * 100) / 100);
+
+      if (points() < stake) {
+        openPointsModal(stake, "Not Enough Points", `You need ${stake} PTS to create this battle.`);
+        return;
+      }
+
+      let code = "";
+      for (let i = 0; i < 6; i += 1) {
+        const c = Math.random().toString(36).slice(2, 8).toUpperCase();
+        if (c.length === 6 && !(await get(ref(db, "challenges/" + c))).exists()) {
+          code = c;
+          break;
+        }
+      }
+      if (!code) throw Error("Could not generate room code");
+
+      const creatorName = getMyDisplayName();
+      const creatorAvatarId = playerProfile?.avatarId || "";
+      const creatorAvatarUrl = playerProfile?.avatarUrl || "";
+      const creatorPhotoUrl = playerProfile?.photoUrl || "";
       const now = nowMs();
-      const myName = getMyDisplayName();
-      const myAvatarId = playerProfile?.avatarId || "";
-      const myAvatarUrl = playerProfile?.avatarUrl || "";
-      const myPhotoUrl = playerProfile?.photoUrl || "";
 
       const challengeData = {
         code,
@@ -5386,21 +5952,21 @@ import {
         goalMinutes,
         stake,
         deadlineMinutes,
-        deadlineHours: Math.max(1, Math.round((deadlineMinutes / 60) * 100) / 100),
+        deadlineHours,
         status: "open",
         createdBy: uid,
-        creatorName: myName,
-        creatorAvatarId: myAvatarId,
-        creatorAvatarUrl: myAvatarUrl,
-        creatorPhotoUrl: myPhotoUrl,
+        creatorName,
+        creatorAvatarId,
+        creatorAvatarUrl,
+        creatorPhotoUrl,
         createdAt: now,
         members: {
           [uid]: {
             uid,
-            name: myName,
-            avatarId: myAvatarId,
-            avatarUrl: myAvatarUrl,
-            photoUrl: myPhotoUrl,
+            name: creatorName,
+            avatarId: creatorAvatarId,
+            avatarUrl: creatorAvatarUrl,
+            photoUrl: creatorPhotoUrl,
             joinedAt: now,
             elapsedMs: 0,
             stage: "waiting",
@@ -5413,65 +5979,69 @@ import {
       };
 
       await set(ref(db, "challenges/" + code), challengeData);
+
       if (privPayload) {
         await set(ref(db, "challenges/" + code + "/privateSelections/" + uid), privPayload);
         myPrivateSelections[code] = privPayload;
       }
 
-      await set(ref(db, "publicChallenges/" + code), {
-        code,
-        mode,
-        title,
-        goalMinutes,
-        stake,
-        deadlineMinutes,
-        deadlineHours: challengeData.deadlineHours,
-        status: "open",
-        createdBy: uid,
-        creatorName: myName,
-        creatorAvatarId: myAvatarId,
-        creatorAvatarUrl: myAvatarUrl,
-        creatorPhotoUrl: myPhotoUrl,
-        createdAt: now,
-      });
+      try {
+        await set(ref(db, "publicChallenges/" + code), {
+          code,
+          mode,
+          title,
+          goalMinutes,
+          stake,
+          deadlineMinutes,
+          deadlineHours,
+          status: "open",
+          createdBy: uid,
+          creatorName,
+          creatorAvatarId,
+          creatorAvatarUrl,
+          creatorPhotoUrl,
+          createdAt: now,
+        });
+      } catch (e) {
+        console.warn("Public list update skipped:", permHint(e));
+      }
 
       await indexCode(code);
       watchCode(code);
       activeCode = code;
       currentView = "match";
       playTacticalSfx("engage");
-      notifyToast(`Battle created! Code: ${code}`, "success");
+      notifyToast(`Battle ${code} created!`, "success");
       render(true);
     } catch (e) {
       showError(permHint(e));
     } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = `<i class="fa-solid fa-fire"></i> Create Battle`;
-      }
+      if (btn) btn.disabled = false;
     }
   };
-  window.taskoraCreateChallenge = window.createTaskoraChallenge;
 
-  window.joinTaskoraChallenge = async (rawCode) => {
-    if (!uid) {
-      showError("Connecting to Arena…");
-      return;
-    }
-    const code = String(rawCode || joinInputCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-    if (code.length !== 6) {
-      showError("Enter a valid 6-character invite code.");
-      return;
-    }
-
+  window.joinTaskoraChallenge = async (manualCode) => {
+    const acceptBtn = $("tkaAcceptBattleBtn");
+    if (acceptBtn) acceptBtn.disabled = true;
     try {
-      const snap = await get(ref(db, "challenges/" + code));
-      if (!snap.exists()) {
-        showError("Battle not found.");
-        return;
+      setStatusMessage("");
+      const code = String(manualCode ?? $("challengeJoinCode")?.value ?? joinInputCode)
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 6);
+      if (code.length < 6) throw Error("Enter a 6-character code");
+      if (!uid || !db) throw Error("Not signed in yet");
+      if (!playerProfile?.name) {
+        render(true);
+        throw Error("Set your fighter profile first");
       }
+
+      const snap = await get(ref(db, "challenges/" + code));
+      if (!snap.exists()) throw Error("Battle not found");
       const ch = snap.val();
-      if (ch.members?.[uid]) {
+
+      if (ch.members?.[uid] || ch.createdBy === uid) {
         await indexCode(code);
         watchCode(code);
         activeCode = code;
@@ -5479,25 +6049,17 @@ import {
         render(true);
         return;
       }
-      if (ch.status !== "open" || Object.keys(ch.members || {}).length >= 2) {
-        showError("This battle is no longer open.");
-        return;
-      }
-      const stake = Number(ch.stake || 0);
-      if (points() < stake) {
-        window.taskoraShowPointsModal(points(), stake);
+
+      if (ch.status !== "open") throw Error("This battle is no longer open.");
+      if (points() < Number(ch.stake)) {
+        openPointsModal(ch.stake, "Not Enough Points", `You need ${ch.stake} PTS to join this battle.`);
         return;
       }
 
       const mode = getBattleMode(ch);
       let privPayload = null;
       if (mode === "minitasks") {
-        try {
-          privPayload = buildPrivateSelectionPayload(joinTaskForm);
-        } catch (e) {
-          showError(e.message, "Select Task");
-          return;
-        }
+        privPayload = buildPrivateSelectionPayload(joinTaskForm);
       }
 
       const myName = getMyDisplayName();
@@ -5506,8 +6068,13 @@ import {
       const myPhotoUrl = playerProfile?.photoUrl || "";
       const now = nowMs();
 
-      const tx = await runTransaction(ref(db, "challenges/" + code), (cur) => {
-        if (!cur || cur.status !== "open" || Object.keys(cur.members || {}).length >= 2) return;
+      watchCode(code);
+
+      const tx = await runSafeTransaction(ref(db, "challenges/" + code), (cur) => {
+        if (!cur || cur.status !== "open") return;
+        const existingMembers = Object.values(cur.members || {}).filter(Boolean);
+        if (existingMembers.length >= 2) return;
+        if (!cur.members) cur.members = {};
         cur.members[uid] = {
           uid,
           name: myName,
@@ -5526,7 +6093,7 @@ import {
         return cur;
       });
 
-      if (!tx.committed) {
+      if (!tx.committed || !tx.snapshot?.exists()) {
         showError("Could not join battle — another player may have joined first.");
         return;
       }
@@ -5536,43 +6103,107 @@ import {
         myPrivateSelections[code] = privPayload;
       }
 
-      await remove(ref(db, "publicChallenges/" + code)).catch(() => {});
+      remove(ref(db, "publicChallenges/" + code)).catch(() => {});
       await indexCode(code);
-      autoOpenTimerCode = code;
-      watchCode(code);
       activeCode = code;
+      autoOpenTimerCode = code;
       currentView = "match";
       playTacticalSfx("engage");
+      notifyToast("Joined battle!", "success");
+      render(true);
+    } catch (e) {
+      showError(permHint(e));
+    } finally {
+      if (acceptBtn) acceptBtn.disabled = false;
+    }
+  };
+
+  window.taskoraLeaveChallenge = async (code) => {
+    const c = code || activeCode;
+    const ch = allChallenges[c];
+    if (!ch || !uid || !db) return;
+
+    const isOpen = ch.status === "open" && ch.createdBy === uid;
+    const confirmed = await showConfirmModal(
+      isOpen ? "Cancel Battle?" : "Forfeit Battle?",
+      isOpen
+        ? "Remove this open battle? No points were deducted."
+        : "Forfeiting awards the prize pool to your opponent.",
+      isOpen ? "Cancel Battle" : "Forfeit"
+    );
+    if (!confirmed) return;
+
+    try {
+      if (isOpen) {
+        await update(ref(db, "challenges/" + c), { status: "cancelled", endedAt: nowMs() });
+        remove(ref(db, "publicChallenges/" + c)).catch(() => {});
+        notifyToast("Battle cancelled", "info");
+      } else if (ch.members && ch.members[uid]) {
+        const opp = Object.values(ch.members).find((m) => m.uid !== uid);
+        await update(ref(db, "challenges/" + c), {
+          status: opp ? "completed" : "cancelled",
+          winnerUid: opp ? opp.uid : null,
+          winnerName: opp ? opp.name || "Player" : null,
+          endedAt: nowMs(),
+          resultReason: "forfeit",
+        });
+        remove(ref(db, "publicChallenges/" + c)).catch(() => {});
+      }
+      if (activeCode === c) {
+        activeCode = "";
+        currentView = "lobby";
+      }
+      $("battleTimerScreen")?.classList.remove("active");
+      $("battleResultModal")?.classList.remove("active");
+      render(true);
+      syncBodyScrollLock();
+    } catch (e) {
+      showError(permHint(e));
+    }
+  };
+
+  window.taskoraLeaveBattleFromTimer = () => window.taskoraLeaveChallenge(activeCode);
+
+  window.taskoraDeleteEnded = async (code) => {
+    const c = code || activeCode;
+    const ch = allChallenges[c];
+    if (!ch || !uid || !db) return;
+    if (!["completed", "draw", "failed", "cancelled"].includes(ch.status)) return;
+    if (ch.status === "completed" && ch.winnerUid === uid && !ch.members?.[uid]?.payoutApplied) {
+      showError("Claim your prize first.");
+      return;
+    }
+    try {
+      const otherMembers = Object.keys(ch.members || {}).filter((m) => m !== uid);
+      if (ch.createdBy === uid && otherMembers.length === 0) {
+        await remove(ref(db, "challenges/" + c));
+      } else {
+        await update(ref(db, "challenges/" + c), { archived: true });
+      }
+      myCodes.delete(c);
+      try {
+        localStorage.setItem("taskora_challenge_codes", JSON.stringify([...myCodes]));
+      } catch (_) {}
+      remove(ref(db, "users/" + uid + "/challengeCodes/" + c)).catch(() => {});
+      unwatchCode(c);
+      if (activeCode === c) {
+        activeCode = "";
+        currentView = "lobby";
+      }
       render(true);
     } catch (e) {
       showError(permHint(e));
     }
   };
-  window.taskoraJoinChallenge = window.joinTaskoraChallenge;
 
   window.taskoraRefreshPublicChallenges = async () => {
+    if (!db) return;
     try {
       const snap = await get(ref(db, "publicChallenges"));
       publicChallenges = snap.val() || {};
       render(true);
-      notifyToast("Arena refreshed", "info");
     } catch (e) {
-      showError(permHint(e));
-    }
-  };
-
-  window.copyChallengeCode = () => {
-    if (!activeCode) return;
-    copyTextSafe(activeCode, "Invite code copied: " + activeCode);
-  };
-
-  window.shareTaskoraChallenge = () => {
-    if (!activeCode) return;
-    const shareText = `Join my Taskora Focus Battle! Code: ${activeCode}`;
-    if (navigator.share) {
-      navigator.share({ title: "Taskora Focus Battle", text: shareText }).catch(() => {});
-    } else {
-      copyTextSafe(shareText, "Invite copied to clipboard!");
+      showError("Could not refresh: " + permHint(e));
     }
   };
 
@@ -5581,210 +6212,56 @@ import {
     if (!out) return;
     out.classList.remove("hidden");
     out.textContent = "Checking Firebase…";
+    const lines = [
+      "Auth UID: " + (uid || "NOT SIGNED IN"),
+      "DB URL: " + (app?.options?.databaseURL || "MISSING"),
+    ];
+    if (!db) {
+      lines.push("DB Instance: NOT INITIALIZED");
+      out.textContent = lines.join("\n");
+      return;
+    }
     try {
-      const t0 = performance.now();
-      await get(ref(db, "publicChallenges"));
-      const ms = Math.round(performance.now() - t0);
-      out.textContent = `OK · UID: ${uid || "none"} · Offset: ${serverTimeOffsetMs}ms · RTT: ${ms}ms`;
+      const s = await get(ref(db, ".info/connected"));
+      lines.push("Connected: " + Boolean(s.val()));
     } catch (e) {
-      out.textContent = "ERR: " + permHint(e);
+      lines.push("Connected: ERROR (" + permHint(e) + ")");
     }
-  };
-
-  window.taskoraShowPointsModal = (currentPts, neededPts) => {
-    ensureArenaOverlays();
-    if ($("chPointsMessage")) {
-      $("chPointsMessage").textContent = "Complete tasks or focus sessions in Taskora to earn more points.";
+    try {
+      const s = await get(ref(db, "publicChallenges"));
+      lines.push("publicChallenges read: OK (" + Object.keys(s.val() || {}).length + ")");
+    } catch (e) {
+      lines.push("publicChallenges read: FAILED (" + permHint(e) + ")");
     }
-    if ($("chPointsCurrent")) $("chPointsCurrent").textContent = Number(currentPts || 0).toLocaleString();
-    if ($("chPointsNeeded")) $("chPointsNeeded").textContent = Number(neededPts || 0).toLocaleString();
-    const modal = $("chPointsModal");
-    if (modal) {
-      modal.classList.remove("hidden");
-      modal.classList.add("active");
-      syncBodyScrollLock();
-    }
+    out.textContent = lines.join("\n");
   };
 
-  window.taskoraClosePointsModal = () => {
-    const modal = $("chPointsModal");
-    if (modal) {
-      modal.classList.add("hidden");
-      modal.classList.remove("active");
-      syncBodyScrollLock();
-    }
-  };
-
-  /* ==========================================================================
-     FIGHTER IDENTITY & GAMER AVATAR PICKER
-     ========================================================================== */
-
-  function renderEditGamerAvatarGrid() {
-    const grid = $("tkaEditGamerGrid");
-    if (!grid) return;
-    grid.innerHTML = gamerAvatarRoster
-      .map(
-        (g) => `
-      <button
-        type="button"
-        class="tka-gamer-opt ${selectedEditAvatarId === g.id && !selectedEditPhotoUrl ? "selected" : ""}"
-        onclick="taskoraSelectEditGamerAvatar('${g.id}', '${escJsAttr(g.url)}')"
-      >
-        <span class="tka-gamer-badge" style="background:${g.grad};"><img src="${esc(g.url)}" alt="${esc(g.label)}" loading="lazy" /></span>
-        <span style="font-size:10px;font-weight:700;">${esc(g.label)}</span>
-      </button>
-    `
-      )
-      .join("");
-  }
-
-  window.taskoraRefreshEditAvatarPreview = () => {
-    const preview = $("tkaEditAvatarPreview");
-    const nameVal = $("taskoraNameEditInput")?.value || getMyDisplayName();
-    applyAvatarToElement(preview, nameVal, {
-      avatarId: selectedEditAvatarId,
-      avatarUrl: selectedEditAvatarUrl,
-      photoUrl: selectedEditPhotoUrl,
-    });
-  };
-
-  window.taskoraSelectEditGamerAvatar = (avatarId, explicitUrl = "") => {
-    selectedEditAvatarId = avatarId;
-    const preset = getGamerAvatarPreset(avatarId, explicitUrl);
-    selectedEditAvatarUrl = preset?.url || explicitUrl || "";
-    selectedEditPhotoUrl = "";
-    playTacticalSfx("click");
-    renderEditGamerAvatarGrid();
-    window.taskoraRefreshEditAvatarPreview();
-  };
-
-  window.taskoraSyncProfileNameAndPic = () => {
-    const host = getHostProfileInfo();
-    if ($("taskoraNameEditInput")) $("taskoraNameEditInput").value = host.name;
-    selectedEditPhotoUrl = host.photoUrl;
-    if (host.photoUrl) {
-      selectedEditAvatarId = "";
-      selectedEditAvatarUrl = "";
-    }
-    renderEditGamerAvatarGrid();
-    window.taskoraRefreshEditAvatarPreview();
-    notifyToast("Synced with Taskora profile", "info");
-  };
-
-  window.taskoraSelectRegAvatar = (avatarId, explicitUrl = "") => {
-    selectedRegAvatarId = avatarId;
-    const preset = getGamerAvatarPreset(avatarId, explicitUrl);
-    selectedRegAvatarUrl = preset?.url || explicitUrl || "";
-    playTacticalSfx("click");
+  window.taskoraOpenBet = (code) => {
+    isChallengeOpen = true;
+    activeCode = code;
+    currentView = "match";
+    watchCode(code);
     render(true);
   };
 
-  window.taskoraUseHostProfileForReg = () => {
-    const host = getHostProfileInfo();
-    const inp = $("tkaRegNameInput");
-    if (inp) inp.value = host.name;
-    if (host.photoUrl) {
-      selectedRegAvatarId = "";
-      selectedRegAvatarUrl = "";
-    }
-    notifyToast("Loaded Taskora profile name", "info");
+  window.taskoraBackToChallengeList = () => {
+    activeCode = "";
+    currentView = "lobby";
+    $("battleTimerScreen")?.classList.remove("active");
+    render(true);
+    syncBodyScrollLock();
   };
 
-  window.taskoraEditPlayerName = () => {
-    ensureArenaOverlays();
-    selectedEditAvatarId = playerProfile?.avatarId || gamerAvatarRoster[0]?.id || "cyber_unit";
-    selectedEditAvatarUrl =
-      playerProfile?.avatarUrl || getGamerAvatarPreset(selectedEditAvatarId)?.url || "";
-    selectedEditPhotoUrl = playerProfile?.photoUrl || "";
-    if ($("taskoraNameEditInput")) $("taskoraNameEditInput").value = getMyDisplayName();
-    if ($("taskoraNameEditError")) $("taskoraNameEditError").textContent = "";
-    renderEditGamerAvatarGrid();
-    window.taskoraRefreshEditAvatarPreview();
-    const modal = $("taskoraNameEditModal");
-    if (modal) {
-      modal.classList.remove("hidden");
-      modal.classList.add("active");
-      syncBodyScrollLock();
+  window.copyChallengeCode = () => {
+    if (activeCode) {
+      copyTextSafe(activeCode, "Code copied: " + activeCode);
     }
   };
 
-  window.taskoraCloseNameEdit = () => {
-    const modal = $("taskoraNameEditModal");
-    if (modal) {
-      modal.classList.add("hidden");
-      modal.classList.remove("active");
-      syncBodyScrollLock();
-    }
+  window.taskoraToggleFullHistory = () => {
+    window.taskoraFullHistory = !window.taskoraFullHistory;
+    render(true);
   };
-
-  window.taskoraSavePlayerName = async () => {
-    const raw = $("taskoraNameEditInput")?.value || "";
-    const clean = safe(raw);
-    if (!clean) {
-      if ($("taskoraNameEditError")) $("taskoraNameEditError").textContent = "Enter a valid callsign.";
-      return;
-    }
-    try {
-      const patch = {
-        name: clean,
-        avatarId: selectedEditPhotoUrl ? "" : selectedEditAvatarId || "cyber_unit",
-        avatarUrl: selectedEditPhotoUrl ? "" : selectedEditAvatarUrl || "",
-        photoUrl: selectedEditPhotoUrl || "",
-        updatedAt: nowMs(),
-      };
-      if (uid) {
-        await update(ref(db, "users/" + uid + "/playerProfile"), patch);
-      }
-      playerProfile = { ...(playerProfile || {}), ...patch };
-      playTacticalSfx("engage");
-      window.taskoraCloseNameEdit();
-      render(true);
-      notifyToast("Fighter identity updated!", "success");
-    } catch (e) {
-      if ($("taskoraNameEditError")) $("taskoraNameEditError").textContent = permHint(e);
-    }
-  };
-
-  window.taskoraRegisterPlayer = async () => {
-    const raw = $("tkaRegNameInput")?.value || getHostProfileInfo().name;
-    const clean = safe(raw);
-    if (!clean) {
-      if ($("chRegistrationMessage")) $("chRegistrationMessage").textContent = "Please enter a fighter name.";
-      return;
-    }
-    const btn = $("tkaRegSaveBtn");
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Entering Arena…";
-    }
-    try {
-      const host = getHostProfileInfo();
-      const usePhoto = !selectedRegAvatarId && host.photoUrl ? host.photoUrl : "";
-      const profileData = {
-        uid,
-        playerId: "TAS-" + uid.slice(0, 8).toUpperCase(),
-        name: clean,
-        avatarId: usePhoto ? "" : selectedRegAvatarId || "cyber_unit",
-        avatarUrl: usePhoto ? "" : selectedRegAvatarUrl || getGamerAvatarPreset(selectedRegAvatarId)?.url || "",
-        photoUrl: usePhoto,
-        createdAt: nowMs(),
-      };
-      await set(ref(db, "users/" + uid + "/playerProfile"), profileData);
-      playerProfile = profileData;
-      playTacticalSfx("victory");
-      render(true);
-    } catch (e) {
-      if ($("chRegistrationMessage")) $("chRegistrationMessage").textContent = permHint(e);
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "Enter Arena";
-      }
-    }
-  };
-
-  /* ==========================================================================
-     ARENA ENTRYPOINTS & AUTH BOOTSTRAP
-     ========================================================================== */
 
   window.taskoraOpenChallengeArena = (view = "lobby") => {
     isChallengeOpen = true;
@@ -5793,47 +6270,134 @@ import {
     render(true);
     syncBodyScrollLock();
   };
+
   window.openChallenges = () => window.taskoraOpenChallengeArena("lobby");
 
-  function startArenaTicker() {
-    if (ticker) return;
-    ticker = setInterval(() => {
-      if ($("battleTimerScreen")?.classList.contains("active")) {
-        updateBattleTimerUI();
-      }
-      if (activeCode && allChallenges[activeCode]?.status === "active") {
-        checkBattleCompletionOrDeadline(activeCode, allChallenges[activeCode]);
-      }
-    }, 1000);
-  }
-
-  installGitHubChallengeErrorInterceptor();
-  ensureArenaOverlays();
-  startArenaTicker();
-
-  auth.onAuthStateChanged(async (user) => {
-    if (!user) {
-      uid = null;
-      isBootstrapping = false;
-      bootStatusText = "Sign in to Taskora to enter Focus Arena.";
-      render(true);
+  window.taskoraRegisterPlayer = async () => {
+    const btn = $("tkaRegSaveBtn");
+    const msg = $("chRegistrationMessage");
+    const nameInput = $("tkaRegNameInput") || $("challengePlayerName");
+    const name = String(nameInput?.value || "").trim().slice(0, 24);
+    if (msg) msg.textContent = "";
+    if (!name) {
+      if (msg) msg.textContent = "Enter your fighter name.";
       return;
     }
-    uid = user.uid;
-    bootStatusText = "Loading Fighter Profile…";
-    render(true);
-
-    try {
-      const profSnap = await get(ref(db, "users/" + uid + "/playerProfile"));
-      if (profSnap.exists()) {
-        playerProfile = profSnap.val();
-      }
-    } catch (e) {
-      console.warn("[Taskora profile load]", permHint(e));
+    if (!uid || !db) {
+      if (msg) msg.textContent = "Waiting for sign-in…";
+      return;
     }
+    if (btn) btn.disabled = true;
+    try {
+      const playerId = "TAS-" + uid.slice(0, 8).toUpperCase();
+      const avatarId = selectedRegAvatarId || "cyber_unit";
+      const avatarUrl = selectedRegAvatarUrl || getGamerAvatarPreset(avatarId)?.url || "";
+      await update(ref(db, "users/" + uid), {
+        playerProfile: {
+          uid,
+          playerId,
+          name,
+          avatarId,
+          avatarUrl,
+          photoUrl: "",
+          registeredAt: nowMs(),
+        },
+      });
+      playerProfile = { uid, playerId, name, avatarId, avatarUrl, photoUrl: "" };
+      if ($("challengePlayerName")) $("challengePlayerName").value = name;
+      const s = state();
+      if (s && s.profile) {
+        s.profile.name = name;
+        save();
+      }
+      playTacticalSfx("engage");
+      notifyToast("Welcome to the Arena!", "success");
+      render(true);
+    } catch (e) {
+      if (msg) msg.textContent = permHint(e);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
 
-    isBootstrapping = false;
-    watchAll();
-    render(true);
-  });
+  /* ==========================================================================
+     INIT & DYNAMIC FIREBASE AUTH BOOTSTRAP
+     ========================================================================== */
+
+  ensureArenaOverlays();
+  installGitHubChallengeErrorInterceptor();
+  installHostChallengeVisibilityWatcher();
+  render(true);
+
+  (async function bootFirebaseArena() {
+    try {
+      const resolved = await resolveFirebaseModules();
+      app = resolved.app;
+      auth = resolved.auth;
+      db = resolved.db;
+      fbDbMod = resolved.dbMod;
+
+      onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
+        const val = snap.val();
+        if (typeof val === "number" && Number.isFinite(val)) {
+          serverTimeOffsetMs = val;
+        }
+      });
+
+      auth.onAuthStateChanged(async (u) => {
+        Object.keys(listeners).forEach(unwatchCode);
+        allChallenges = {};
+        publicChallenges = {};
+        myPrivateSelections = {};
+        prevChallengeStates = {};
+        activeCode = "";
+        uid = u ? u.uid : null;
+        playerProfile = null;
+
+        if (!uid) {
+          isBootstrapping = false;
+          bootStatusText = "Sign in to play";
+          render(true);
+          return;
+        }
+
+        isBootstrapping = true;
+        bootStatusText = "Loading Fighter Profile…";
+        render(true);
+
+        try {
+          const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
+          if (snap.exists() && snap.val()?.name) {
+            playerProfile = snap.val();
+            if (!playerProfile.avatarUrl && playerProfile.avatarId) {
+              playerProfile.avatarUrl = getGamerAvatarPreset(playerProfile.avatarId)?.url || "";
+            }
+            const nameInput = $("challengePlayerName");
+            if (nameInput) nameInput.value = playerProfile.name;
+          }
+        } catch (e) {
+          console.warn("Could not read playerProfile:", permHint(e));
+        }
+
+        isBootstrapping = false;
+        watchAll();
+        render(true);
+
+        clearInterval(ticker);
+        ticker = setInterval(() => {
+          const ch = activeCode ? allChallenges[activeCode] : null;
+          if (ch && ch.status === "active") {
+            updateBattleTimerUI();
+            checkBattleCompletionOrDeadline(activeCode, ch);
+          }
+          syncNotificationBadge();
+        }, 1000);
+      });
+    } catch (err) {
+      isBootstrapping = false;
+      bootStatusText = "Arena Offline";
+      setStatusMessage("Firebase connection error: " + permHint(err));
+      render(true);
+    }
+  })();
 })();
