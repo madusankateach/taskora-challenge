@@ -1,16 +1,16 @@
 /**
  * Taskora Focus Battles 3.0 — Arcade Esports UI Edition (challenge.js)
  * --------------------------------------------------------------------------
- * Inspired by the Taskora Focus Battles Mobile Concept:
- * - Royal Indigo-Violet Atmospheric Arena with ambient trophy silhouettes & rays
- * - Golden Crown + Crossed Swords Hero Emblem & Gold Pill CTAs
+ * Complete, self-contained Focus Battles module for Taskora:
+ * - Royal Indigo-Violet Atmospheric Arena with ambient rays & trophy emblems
+ * - Syncs Focus Timer settings (Work, Short Break, Long Break, Long Every) from Main Taskora
+ * - Automatically loads & syncs your Main Taskora Profile Picture (no separate avatar picker)
+ * - Unified Fighter Profile setup & edit window with "Choose Name as Profile" & "Edit Profile Picture"
  * - Cyan vs. Crimson Circular Player Duel Frames with Lightning VS Crest
- * - Interactive Create Battle Stepper (- / 100 / +), Mode Cards & Dropdown Pills
- * - Dashed Cyan Room Code Card with Silhouetted Duel Backdrop & Neon Spinner
- * - Emerald-Glowing Focus Timer Ring, Live Duel Header & Motivational Pill
- * - Golden Ribbon Victory/Defeat Screen with Winner Crown & Net Point Deltas
- * - Dedicated Filterable Battle History View (All / Wins / Losses)
- * - 100% Compatible with existing Firebase RTDB, Pomodoro & Mini-Task Sync
+ * - Interactive Create Battle Stepper, Mode Cards (Focus Timer / Timer + Mini Tasks) & Arena Layouts
+ * - Dashed Cyan Room Code Card with Neon Spinner & Break-Only Battle Chat
+ * - Emerald-Glowing Focus Timer Ring, Live Duel Header & Golden Ribbon Result Modal
+ * - 100% Compatible with Firebase RTDB, Pomodoro & Mini-Task Sync
  */
 
 (function () {
@@ -136,6 +136,1103 @@
   try {
     JSON.parse(localStorage.getItem("taskora_challenge_codes") || "[]").forEach((c) => myCodes.add(c));
   } catch (_) {}
+
+  /* ==========================================================================
+     ARCADE ESPORTS CSS STYLESHEET & SVG EMBLEMS
+     ========================================================================== */
+
+  function injectArenaStyles() {
+    if (document.getElementById("tkaArcadeStyles")) return;
+    const style = document.createElement("style");
+    style.id = "tkaArcadeStyles";
+    style.textContent = `
+      .tka-hidden { display: none !important; }
+      .tka-legacy-hidden { display: none !important; }
+      body.tka-no-scroll { overflow: hidden !important; touch-action: none; }
+      .tka-mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+      #tkaFullArena {
+        position: fixed;
+        inset: 0;
+        z-index: 9990;
+        display: none;
+        flex-direction: column;
+        background:
+          radial-gradient(circle at 50% 12%, rgba(139, 92, 246, 0.34) 0%, rgba(49, 27, 114, 0.25) 38%, transparent 72%),
+          linear-gradient(180deg, #1b1145 0%, #120b33 52%, #0c0724 100%);
+        color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        overflow: hidden;
+      }
+      #tkaFullArena.active { display: flex; }
+
+      .tka-topbar {
+        flex-shrink: 0;
+        padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 10px;
+        background: rgba(16, 11, 44, 0.78);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border-bottom: 1px solid rgba(167, 139, 250, 0.16);
+        z-index: 10;
+      }
+      .tka-topbar-inner {
+        max-width: 480px;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .tka-topbar-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .tka-topbar-right {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-shrink: 0;
+      }
+
+      .tka-arena-body {
+        flex: 1;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 14px 16px calc(env(safe-area-inset-bottom, 0px) + 86px);
+      }
+      .tka-root {
+        max-width: 480px;
+        margin: 0 auto;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .tka-bottom-dock {
+        flex-shrink: 0;
+        background: rgba(14, 9, 39, 0.94);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border-top: 1px solid rgba(167, 139, 250, 0.2);
+        padding: 8px 16px calc(env(safe-area-inset-bottom, 0px) + 8px);
+        z-index: 10;
+      }
+      .tka-bottom-dock-inner {
+        max-width: 480px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
+      .tka-dock-item {
+        background: transparent;
+        border: none;
+        border-radius: 14px;
+        padding: 7px 6px;
+        color: #94a3b8;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.18s ease;
+      }
+      .tka-dock-item i { font-size: 15px; }
+      .tka-dock-item.active {
+        color: #fbbf24;
+        background: rgba(251, 191, 36, 0.12);
+      }
+
+      .tka-panel {
+        background: linear-gradient(180deg, rgba(35, 25, 82, 0.86) 0%, rgba(22, 16, 56, 0.92) 100%);
+        border: 1px solid rgba(167, 139, 250, 0.22);
+        border-radius: 20px;
+        box-shadow: 0 12px 30px rgba(6, 4, 20, 0.42);
+      }
+      .tka-subcard {
+        background: rgba(13, 10, 38, 0.72);
+        border: 1px solid rgba(167, 139, 250, 0.18);
+        border-radius: 15px;
+      }
+
+      .tka-hero-stage {
+        position: relative;
+        overflow: hidden;
+        padding: 24px 18px 20px;
+        border-radius: 24px;
+        background: linear-gradient(180deg, rgba(59, 36, 138, 0.75) 0%, rgba(24, 16, 62, 0.94) 100%);
+        border: 1px solid rgba(251, 191, 36, 0.28);
+        box-shadow: 0 16px 38px rgba(7, 4, 24, 0.55);
+        text-align: center;
+      }
+      .tka-hero-rays {
+        position: absolute;
+        inset: -40%;
+        background: repeating-conic-gradient(
+          from 0deg,
+          rgba(251, 191, 36, 0.06) 0deg 12deg,
+          transparent 12deg 24deg
+        );
+        pointer-events: none;
+        animation: tkaSpinSlow 42s linear infinite;
+      }
+      @keyframes tkaSpinSlow {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+      }
+      .tka-hero-title {
+        position: relative;
+        z-index: 1;
+        font-size: 26px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        margin: 8px 0 4px;
+        background: linear-gradient(180deg, #ffffff 10%, #fde68a 95%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      .tka-btn {
+        min-height: 48px;
+        padding: 11px 18px;
+        border-radius: 999px;
+        border: none;
+        font-size: 14px;
+        font-weight: 800;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        cursor: pointer;
+        transition: transform 0.14s ease, filter 0.14s ease, opacity 0.14s ease;
+      }
+      .tka-btn:active { transform: scale(0.97); }
+      .tka-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+      .tka-btn-gold {
+        background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
+        color: #1c1305;
+        box-shadow: 0 6px 20px rgba(245, 158, 11, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+      }
+      .tka-btn-purple {
+        background: linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%);
+        color: #ffffff;
+        box-shadow: 0 6px 18px rgba(109, 40, 217, 0.38);
+      }
+      .tka-btn-purple-outline {
+        background: rgba(34, 24, 82, 0.85);
+        color: #ffffff;
+        border: 1.5px solid rgba(167, 139, 250, 0.45);
+      }
+      .tka-btn-coral {
+        background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%);
+        color: #ffffff;
+      }
+      .tka-btn-ghost {
+        background: rgba(255, 255, 255, 0.08);
+        color: #e2e8f0;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+      .tka-icon-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .tka-icon-btn:active { transform: scale(0.95); }
+
+      .tka-duel-ring {
+        position: relative;
+        border-radius: 50%;
+        padding: 3px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .tka-duel-ring.cyan {
+        background: linear-gradient(135deg, #38bdf8, #0284c7);
+        box-shadow: 0 0 18px rgba(56, 189, 248, 0.45);
+      }
+      .tka-duel-ring.crimson {
+        background: linear-gradient(135deg, #fb7185, #e11d48);
+        box-shadow: 0 0 18px rgba(244, 63, 94, 0.45);
+      }
+      .tka-duel-inner {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        background: #17113b;
+        color: #ffffff;
+        font-weight: 900;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .tka-duel-inner img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .tka-winner-crown {
+        position: absolute;
+        top: -16px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2;
+        filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+      }
+      .tka-vs-bolt {
+        font-weight: 900;
+        font-style: italic;
+        background: linear-gradient(180deg, #fde047 0%, #f97316 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        filter: drop-shadow(0 2px 8px rgba(249, 115, 22, 0.45));
+        user-select: none;
+      }
+
+      .tka-active-match-card {
+        width: 100%;
+        padding: 14px 16px;
+        border-radius: 20px;
+        background: linear-gradient(135deg, rgba(44, 30, 102, 0.92), rgba(22, 16, 58, 0.96));
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        box-shadow: 0 10px 26px rgba(6, 4, 20, 0.4);
+        cursor: pointer;
+        text-align: left;
+      }
+
+      .tka-mode-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+      .tka-mode-card {
+        padding: 16px 12px;
+        border-radius: 20px;
+        background: rgba(24, 17, 62, 0.85);
+        border: 1.5px solid rgba(167, 139, 250, 0.22);
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.16s ease;
+      }
+      .tka-mode-card.active {
+        background: linear-gradient(180deg, rgba(88, 52, 196, 0.55), rgba(32, 22, 82, 0.95));
+        border-color: #fbbf24;
+        box-shadow: 0 0 22px rgba(251, 191, 36, 0.22);
+      }
+
+      .tka-setting-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .tka-stepper {
+        display: inline-flex;
+        align-items: center;
+        background: rgba(13, 10, 38, 0.88);
+        border: 1px solid rgba(167, 139, 250, 0.3);
+        border-radius: 999px;
+        padding: 3px 6px;
+      }
+      .tka-stepper-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: none;
+        background: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+        font-size: 16px;
+        font-weight: 800;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .tka-pill-select {
+        background: rgba(13, 10, 38, 0.88);
+        border: 1px solid rgba(167, 139, 250, 0.3);
+        color: #ffffff;
+        font-size: 12.5px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+
+      .tka-label {
+        display: block;
+        font-size: 11.5px;
+        font-weight: 800;
+        color: #c4b5fd;
+        margin-bottom: 6px;
+      }
+      .tka-input {
+        width: 100%;
+        padding: 11px 14px;
+        border-radius: 14px;
+        background: rgba(13, 10, 38, 0.88);
+        border: 1.5px solid rgba(167, 139, 250, 0.3);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 700;
+        outline: none;
+        box-sizing: border-box;
+      }
+      .tka-input:focus {
+        border-color: #fbbf24;
+      }
+
+      .tka-room-stage {
+        padding: 28px 18px 24px;
+        border-radius: 24px;
+        background: linear-gradient(180deg, rgba(38, 26, 92, 0.92), rgba(18, 12, 48, 0.96));
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        text-align: center;
+      }
+      .tka-code-dashed-box {
+        width: 100%;
+        margin: 18px 0 22px;
+        padding: 16px 20px;
+        border-radius: 18px;
+        background: rgba(11, 8, 34, 0.85);
+        border: 2px dashed rgba(56, 189, 248, 0.65);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        cursor: pointer;
+      }
+      .tka-neon-spinner {
+        width: 44px;
+        height: 44px;
+        margin: 10px auto 16px;
+        border-radius: 50%;
+        border: 3.5px solid rgba(56, 189, 248, 0.18);
+        border-top-color: #38bdf8;
+        border-right-color: #a855f7;
+        animation: tkaSpin 0.9s linear infinite;
+      }
+      @keyframes tkaSpin {
+        to { transform: rotate(360deg); }
+      }
+
+      /* ACTIVE BATTLE TIMER OVERLAY */
+      #battleTimerScreen {
+        position: fixed;
+        inset: 0;
+        z-index: 9995;
+        display: none;
+        flex-direction: column;
+        background:
+          radial-gradient(circle at 50% 34%, rgba(16, 185, 129, 0.18) 0%, rgba(49, 27, 114, 0.32) 45%, transparent 78%),
+          linear-gradient(180deg, #191042 0%, #10092e 55%, #0a061f 100%);
+        color: #ffffff;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      #battleTimerScreen.active { display: flex; }
+      #battleTimerScreen.tka-layout-cyber_neon {
+        background:
+          radial-gradient(circle at 50% 30%, rgba(56, 189, 248, 0.22), transparent 65%),
+          linear-gradient(180deg, #091936 0%, #070d24 100%);
+      }
+      #battleTimerScreen.tka-layout-crimson_colosseum {
+        background:
+          radial-gradient(circle at 50% 30%, rgba(244, 63, 94, 0.22), transparent 65%),
+          linear-gradient(180deg, #2b0d24 0%, #140717 100%);
+      }
+      #battleTimerScreen.tka-layout-emerald_dojo {
+        background:
+          radial-gradient(circle at 50% 30%, rgba(16, 185, 129, 0.24), transparent 65%),
+          linear-gradient(180deg, #092622 0%, #061414 100%);
+      }
+
+      .tka-timer-shell {
+        max-width: 460px;
+        width: 100%;
+        margin: 0 auto;
+        padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px calc(env(safe-area-inset-bottom, 0px) + 20px);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 100%;
+      }
+
+      .tka-emerald-ring-wrap {
+        position: relative;
+        width: 224px;
+        height: 224px;
+        margin: 6px auto 12px;
+        border-radius: 50%;
+        filter: drop-shadow(0 0 22px rgba(16, 185, 129, 0.26));
+        transition: filter 0.3s ease;
+      }
+      .tka-emerald-ring-wrap.engaged {
+        filter: drop-shadow(0 0 32px rgba(52, 211, 153, 0.48));
+      }
+      .tka-ring-center-btn {
+        margin-top: 10px;
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        border: none;
+        background: linear-gradient(180deg, #34d399 0%, #059669 100%);
+        color: #042f2e;
+        font-size: 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        box-shadow: 0 6px 18px rgba(16, 185, 129, 0.45);
+      }
+      .tka-ring-center-btn.paused {
+        background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
+        color: #1c1305;
+        box-shadow: 0 6px 18px rgba(245, 158, 11, 0.45);
+      }
+
+      .tka-stay-focused-pill {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 10px 16px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(167, 139, 250, 0.24);
+        font-size: 13px;
+        font-weight: 800;
+        color: #ffffff;
+      }
+
+      .tka-chat-card {
+        padding: 10px 12px;
+        border-radius: 16px;
+        background: rgba(15, 11, 42, 0.8);
+        border: 1px solid rgba(167, 139, 250, 0.2);
+        margin-bottom: 10px;
+      }
+      .tka-chat-card.unlocked {
+        border-color: rgba(52, 211, 153, 0.45);
+        background: rgba(12, 34, 38, 0.85);
+      }
+      .tka-chat-feed {
+        max-height: 96px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 8px;
+        padding-right: 4px;
+      }
+      .tka-chat-msg {
+        padding: 6px 10px;
+        border-radius: 12px;
+        font-size: 11.5px;
+        max-width: 84%;
+        word-break: break-word;
+      }
+      .tka-chat-msg.mine {
+        align-self: flex-end;
+        background: rgba(56, 189, 248, 0.22);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        color: #ffffff;
+      }
+      .tka-chat-msg.theirs {
+        align-self: flex-start;
+        background: rgba(244, 63, 94, 0.2);
+        border: 1px solid rgba(244, 63, 94, 0.35);
+        color: #ffffff;
+      }
+
+      /* FILTER PILLS */
+      .tka-filter-row {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .tka-filter-pill {
+        padding: 8px 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(167, 139, 250, 0.2);
+        color: #cbd5e1;
+        font-size: 12.5px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .tka-filter-pill.active {
+        background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
+        color: #1c1305;
+        border-color: transparent;
+      }
+
+      /* CUSTOM DROPDOWNS & MINI-TASK OPTIONS */
+      .tka-dropdown {
+        position: relative;
+      }
+      .tka-dropdown-trigger {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: rgba(13, 10, 38, 0.88);
+        border: 1px solid rgba(167, 139, 250, 0.3);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        cursor: pointer;
+        text-align: left;
+      }
+      .tka-dropdown-menu {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 6px);
+        z-index: 50;
+        background: #17113b;
+        border: 1px solid rgba(251, 191, 36, 0.45);
+        border-radius: 14px;
+        box-shadow: 0 14px 30px rgba(0, 0, 0, 0.65);
+        max-height: 210px;
+        overflow-y: auto;
+        padding: 4px;
+      }
+      .tka-dropdown-item {
+        width: 100%;
+        padding: 9px 11px;
+        border-radius: 10px;
+        background: transparent;
+        border: none;
+        color: #e2e8f0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        cursor: pointer;
+        text-align: left;
+      }
+      .tka-dropdown-item:hover,
+      .tka-dropdown-item.selected {
+        background: rgba(124, 58, 237, 0.35);
+        color: #ffffff;
+      }
+
+      .tka-mini-opt {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 9px 11px;
+        border-radius: 12px;
+        background: rgba(13, 10, 38, 0.78);
+        border: 1px solid rgba(167, 139, 250, 0.2);
+        cursor: pointer;
+      }
+      .tka-mini-opt.checked {
+        border-color: rgba(52, 211, 153, 0.5);
+        background: rgba(16, 185, 129, 0.14);
+      }
+      .tka-mini-opt input[type="checkbox"] {
+        accent-color: #34d399;
+        width: 16px;
+        height: 16px;
+        flex-shrink: 0;
+      }
+
+      /* RESULT, CONFIRM & ERROR MODALS */
+      #battleResultModal,
+      #tkaConfirmCancelModal,
+      #tkaErrorPopupModal,
+      #chPointsModal {
+        position: fixed;
+        inset: 0;
+        z-index: 9998;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: rgba(8, 5, 24, 0.88);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+      }
+      #battleResultModal.active,
+      #tkaConfirmCancelModal.active,
+      #tkaErrorPopupModal.active,
+      #chPointsModal.active {
+        display: flex !important;
+      }
+
+      .tka-status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 12px;
+        border-radius: 12px;
+        background: rgba(244, 63, 94, 0.2);
+        border: 1px solid rgba(244, 63, 94, 0.45);
+        color: #fecdd3;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .tka-status-close {
+        background: transparent;
+        border: none;
+        color: #fecdd3;
+        cursor: pointer;
+        padding: 2px 6px;
+      }
+
+      .tka-toast-stack {
+        position: fixed;
+        top: calc(env(safe-area-inset-top, 0px) + 14px);
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 10000;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: calc(100% - 32px);
+        max-width: 380px;
+        pointer-events: none;
+      }
+      .tka-toast {
+        padding: 10px 14px;
+        border-radius: 14px;
+        font-size: 12.5px;
+        font-weight: 800;
+        color: #ffffff;
+        background: rgba(24, 17, 62, 0.96);
+        border: 1px solid rgba(167, 139, 250, 0.4);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+        transition: opacity 0.25s ease;
+      }
+      .tka-toast.ok { border-color: rgba(52, 211, 153, 0.65); color: #a7f3d0; }
+      .tka-toast.err { border-color: rgba(244, 63, 94, 0.65); color: #fecdd3; }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function syncTaskoraThemeTokens() {
+    try {
+      const root = document.documentElement;
+      const arena = document.getElementById("tkaFullArena");
+      if (!root || !arena) return;
+      const cs = getComputedStyle(root);
+      const accent = cs.getPropertyValue("--accent")?.trim();
+      if (accent) arena.style.setProperty("--tka-host-accent", accent);
+    } catch (_) {}
+  }
+
+  function syncBodyScrollLock() {
+    const anyModalOpen =
+      isChallengeOpen ||
+      document.getElementById("tkaFullArena")?.classList.contains("active") ||
+      document.getElementById("battleTimerScreen")?.classList.contains("active") ||
+      document.getElementById("battleResultModal")?.classList.contains("active") ||
+      document.getElementById("tkaConfirmCancelModal")?.classList.contains("active") ||
+      document.getElementById("tkaErrorPopupModal")?.classList.contains("active") ||
+      document.getElementById("chPointsModal")?.classList.contains("active");
+    document.body.classList.toggle("tka-no-scroll", !!anyModalOpen);
+  }
+
+  function syncNotificationBadge() {
+    try {
+      const s = state();
+      const unread = Array.isArray(s?.notifications)
+        ? s.notifications.filter((n) => !n.read).length
+        : 0;
+      const badge = document.getElementById("notifBadge") || document.querySelector(".notif-badge");
+      if (badge) {
+        badge.textContent = unread > 0 ? String(unread) : "";
+        badge.classList.toggle("hidden", unread === 0);
+      }
+    } catch (_) {}
+  }
+
+  function miniCrownBadgeSVG() {
+    return `
+      <svg width="26" height="20" viewBox="0 0 28 22" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3 18L1 5L8.5 11L14 2L19.5 11L27 5L25 18H3Z" fill="url(#tkaMiniCrownGrad)" stroke="#FEF08A" stroke-width="1.4" stroke-linejoin="round"/>
+        <rect x="3" y="18.5" width="22" height="2.8" rx="1.4" fill="#F59e0B"/>
+        <defs>
+          <linearGradient id="tkaMiniCrownGrad" x1="14" y1="2" x2="14" y2="19" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#FDE047"/>
+            <stop offset="1" stop-color="#F59E0B"/>
+          </linearGradient>
+        </defs>
+      </svg>
+    `;
+  }
+
+  function heroCrownSwordsSVG() {
+    return `
+      <div style="position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:74px;height:66px;margin:0 auto;">
+        <svg width="72" height="64" viewBox="0 0 72 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M14 54L56 14M56 14H47M56 14V23" stroke="#CBD5E1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M58 54L16 14M16 14H25M16 14V23" stroke="#CBD5E1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M17 42L12 21L26 30L36 14L46 30L60 21L55 42H17Z" fill="url(#tkaHeroCrown)" stroke="#FEF08A" stroke-width="2" stroke-linejoin="round"/>
+          <rect x="17" y="43" width="38" height="5" rx="2.5" fill="#D97706"/>
+          <circle cx="36" cy="12" r="3" fill="#FEF08A"/>
+          <defs>
+            <linearGradient id="tkaHeroCrown" x1="36" y1="14" x2="36" y2="44" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FEF08A"/>
+              <stop offset="0.55" stop-color="#FBBF24"/>
+              <stop offset="1" stop-color="#D97706"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+    `;
+  }
+
+  function crossedSwordsBadgeSVG(size = 20) {
+    return `
+      <svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M14.5 17.5L3 6V3H6L17.5 14.5" stroke="#FBBF24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M13 19L19 13" stroke="#FBBF24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M16 16L20 20" stroke="#FBBF24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M9.5 17.5L21 6V3H18L6.5 14.5" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M11 19L5 13" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M8 16L4 20" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    `;
+  }
+
+  function victoryTrophyRibbonSVG(headline = "You Won!", isPositive = true) {
+    const gradStart = isPositive ? "#FDE047" : "#94A3B8";
+    const gradEnd = isPositive ? "#D97706" : "#475569";
+    const textFill = isPositive ? "#1C1305" : "#FFFFFF";
+    return `
+      <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:6px;">
+        <svg width="260" height="106" viewBox="0 0 260 106" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M108 16H152V36C152 48.1503 142.15 58 130 58C117.85 58 108 48.1503 108 36V16Z" fill="url(#tkaTrophyCup)" stroke="#FEF08A" stroke-width="2"/>
+          <path d="M108 22H97C97 32 102 39 109 41" stroke="#FBBF24" stroke-width="3" stroke-linecap="round"/>
+          <path d="M152 22H163C163 32 158 39 151 41" stroke="#FBBF24" stroke-width="3" stroke-linecap="round"/>
+          <rect x="125" y="57" width="10" height="11" fill="#F59E0B"/>
+          <path d="M14 66L32 79L14 92H48V66H14Z" fill="${gradEnd}"/>
+          <path d="M246 66L228 79L246 92H212V66H246Z" fill="${gradEnd}"/>
+          <rect x="36" y="61" width="188" height="34" rx="10" fill="url(#tkaRibbonGrad)" stroke="#FEF08A" stroke-width="1.8"/>
+          <text x="130" y="83" text-anchor="middle" fill="${textFill}" font-size="17" font-weight="900" font-family="-apple-system, BlinkMacSystemFont, sans-serif">${esc(headline)}</text>
+          <defs>
+            <linearGradient id="tkaTrophyCup" x1="130" y1="16" x2="130" y2="58" gradientUnits="userSpaceOnUse">
+              <stop stop-color="${gradStart}"/>
+              <stop offset="1" stop-color="${gradEnd}"/>
+            </linearGradient>
+            <linearGradient id="tkaRibbonGrad" x1="130" y1="61" x2="130" y2="95" gradientUnits="userSpaceOnUse">
+              <stop stop-color="${gradStart}"/>
+              <stop offset="1" stop-color="${gradEnd}"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+    `;
+  }
+
+  /* ==========================================================================
+     CUSTOM DROPDOWN & TASKORA PROJECT / TASK / MINI-TASK SELECTORS
+     ========================================================================== */
+
+  document.addEventListener("click", (ev) => {
+    if (!openCustomDropdown) return;
+    if (ev.target && ev.target.closest?.(".tka-dropdown")) return;
+    openCustomDropdown = null;
+    render(true);
+  });
+
+  function renderCustomDropdown({ id, icon, selectedTitle, badgeText, items, onSelectFn }) {
+    const isOpen = openCustomDropdown === id;
+    return `
+      <div class="tka-dropdown">
+        <button type="button" class="tka-dropdown-trigger" onclick="taskoraToggleCustomDropdown('${escJsAttr(id)}', event)">
+          <span style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <i class="fa-solid ${esc(icon || "fa-chevron-down")}" style="color:#fbbf24;font-size:12px;"></i>
+            <span style="font-size:13px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+              selectedTitle || "Select…"
+            )}</span>
+          </span>
+          <span style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
+            ${
+              badgeText
+                ? `<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(251,191,36,0.16);color:#fbbf24;">${esc(
+                    badgeText
+                  )}</span>`
+                : ""
+            }
+            <i class="fa-solid fa-chevron-${isOpen ? "up" : "down"}" style="font-size:11px;color:#c4b5fd;"></i>
+          </span>
+        </button>
+
+        ${
+          isOpen
+            ? `
+          <div class="tka-dropdown-menu">
+            ${
+              items && items.length
+                ? items
+                    .map(
+                      (it) => `
+                  <button
+                    type="button"
+                    class="tka-dropdown-item ${it.selected ? "selected" : ""}"
+                    onclick="${esc(onSelectFn)}('${escJsAttr(it.value)}')"
+                  >
+                    <span style="min-width:0;">
+                      <span style="display:block;font-size:12.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+                        it.title
+                      )}</span>
+                      ${
+                        it.subtitle
+                          ? `<span style="display:block;font-size:10.5px;color:#a5b4fc;">${esc(it.subtitle)}</span>`
+                          : ""
+                      }
+                    </span>
+                    ${it.selected ? '<i class="fa-solid fa-check" style="color:#fbbf24;font-size:12px;"></i>' : ""}
+                  </button>
+                `
+                    )
+                    .join("")
+                : `<div style="padding:10px;font-size:12px;color:#a5b4fc;text-align:center;">No options available</div>`
+            }
+          </div>
+        `
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  function extractMiniTasksFromTask(task) {
+    if (!task) return [];
+    const rawList =
+      (Array.isArray(task.miniTasks) && task.miniTasks) ||
+      (Array.isArray(task.subtasks) && task.subtasks) ||
+      (Array.isArray(task.checklist) && task.checklist) ||
+      (Array.isArray(task.items) && task.items) ||
+      [];
+    return rawList
+      .map((item, idx) => {
+        if (!item) return null;
+        if (typeof item === "string") {
+          return { id: `${task.id}_mt_${idx}`, title: item, completed: false };
+        }
+        return {
+          id: String(item.id ?? `${task.id}_mt_${idx}`),
+          title: String(item.title || item.text || item.name || `Mini-task ${idx + 1}`),
+          completed: !!(item.completed || item.done || item.checked),
+        };
+      })
+      .filter(Boolean);
+  }
+
+  function getTaskoraHierarchy() {
+    const s = state() || {};
+    const rawProjects = Array.isArray(s.projects) ? s.projects : [];
+    const rawTasks = Array.isArray(s.tasks)
+      ? s.tasks.filter((t) => t && !String(t.id || "").startsWith("__taskora_battle__"))
+      : [];
+
+    const projects = rawProjects.map((p) => ({
+      id: String(p.id),
+      name: String(p.name || p.title || "Project"),
+    }));
+
+    const hasUnassigned = rawTasks.some((t) => !t.projectId);
+    if (hasUnassigned || projects.length === 0) {
+      projects.unshift({ id: "__all__", name: "All Tasks" });
+    }
+
+    return { projects, rawTasks };
+  }
+
+  function syncTaskSelectionForm(formObj) {
+    const { projects, rawTasks } = getTaskoraHierarchy();
+    if (!projects.some((p) => p.id === formObj.projectId)) {
+      formObj.projectId = projects[0]?.id || "__all__";
+    }
+
+    const availableTasks = rawTasks.filter((t) =>
+      formObj.projectId === "__all__" ? true : String(t.projectId || "") === formObj.projectId
+    );
+
+    if (!availableTasks.some((t) => String(t.id) === String(formObj.mainTaskId))) {
+      formObj.mainTaskId = availableTasks[0] ? String(availableTasks[0].id) : "";
+      formObj.selectedMiniTaskIds = [];
+    }
+
+    const selectedTask = availableTasks.find((t) => String(t.id) === String(formObj.mainTaskId));
+    const availableMiniTasks = extractMiniTasksFromTask(selectedTask);
+    const validIds = new Set(availableMiniTasks.map((m) => m.id));
+    formObj.selectedMiniTaskIds = (formObj.selectedMiniTaskIds || []).filter((id) => validIds.has(id));
+
+    return { projects, availableTasks, selectedTask, availableMiniTasks };
+  }
+
+  function renderTaskSelectorUI(formObj, prefix) {
+    const { projects, availableTasks, selectedTask, availableMiniTasks } = syncTaskSelectionForm(formObj);
+    const selectedProj = projects.find((p) => p.id === formObj.projectId) || projects[0];
+    const selectedIdsSet = new Set(formObj.selectedMiniTaskIds || []);
+
+    return `
+      <div class="tka-panel" style="padding:14px 16px;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <span style="font-size:13px;font-weight:800;color:#ffffff;">Select Your Private Mini-Tasks</span>
+          <span style="font-size:10.5px;font-weight:700;color:#34d399;">Hidden from rival</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+          <div>
+            <label class="tka-label">Project</label>
+            ${renderCustomDropdown({
+              id: `${prefix}-project`,
+              icon: "fa-folder",
+              selectedTitle: selectedProj?.name || "All Tasks",
+              items: projects.map((p) => ({
+                value: p.id,
+                title: p.name,
+                selected: p.id === formObj.projectId,
+              })),
+              onSelectFn: `taskoraSelectBattleProject_${prefix}`,
+            })}
+          </div>
+
+          <div>
+            <label class="tka-label">Main Task</label>
+            ${renderCustomDropdown({
+              id: `${prefix}-maintask`,
+              icon: "fa-list-check",
+              selectedTitle: selectedTask?.title || "No tasks",
+              items: availableTasks.map((t) => ({
+                value: String(t.id),
+                title: String(t.title || "Task"),
+                subtitle: `${extractMiniTasksFromTask(t).length} mini-tasks`,
+                selected: String(t.id) === String(formObj.mainTaskId),
+              })),
+              onSelectFn: `taskoraSelectBattleMainTask_${prefix}`,
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <span class="tka-label" style="margin:0;">Mini-Tasks (+${POINTS_PER_MINI_TASK} pts each)</span>
+            ${
+              availableMiniTasks.length
+                ? `<button type="button" onclick="taskoraSelectAllMiniTasks('${escJsAttr(
+                    prefix
+                  )}')" style="background:transparent;border:none;color:#fbbf24;font-size:11px;font-weight:800;cursor:pointer;">
+                    ${selectedIdsSet.size === availableMiniTasks.length ? "Clear All" : "Select All"}
+                  </button>`
+                : ""
+            }
+          </div>
+
+          ${
+            availableMiniTasks.length
+              ? `<div style="display:flex;flex-direction:column;gap:6px;max-height:145px;overflow-y:auto;">
+                  ${availableMiniTasks
+                    .map((mt) => {
+                      const checked = selectedIdsSet.has(mt.id);
+                      return `
+                        <label class="tka-mini-opt ${checked ? "checked" : ""}">
+                          <input
+                            type="checkbox"
+                            ${checked ? "checked" : ""}
+                            onchange="taskoraToggleBattleMiniTask('${escJsAttr(prefix)}', '${escJsAttr(mt.id)}')"
+                          />
+                          <span style="flex:1;min-width:0;font-size:12px;font-weight:700;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+                            mt.title
+                          )}</span>
+                        </label>
+                      `;
+                    })
+                    .join("")}
+                </div>`
+              : `<div class="tka-subcard" style="padding:12px;text-align:center;font-size:11.5px;color:#a5b4fc;">
+                  This task has no mini-tasks yet. Add mini-tasks in Taskora first, or switch to Focus Timer mode.
+                </div>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  function buildPrivateSelectionPayload(formObj) {
+    const { projects, selectedTask, availableMiniTasks } = syncTaskSelectionForm(formObj);
+    const chosenSet = new Set(formObj.selectedMiniTaskIds || []);
+    const chosen = availableMiniTasks.filter((m) => chosenSet.has(m.id));
+    if (!chosen.length) {
+      throw Error("Select at least 1 mini-task for Focus Timer + Mini Tasks mode.");
+    }
+    const proj = projects.find((p) => p.id === formObj.projectId);
+    return {
+      projectId: formObj.projectId || "",
+      projectName: proj?.name || "All Tasks",
+      mainTaskId: selectedTask ? String(selectedTask.id) : "",
+      mainTaskTitle: selectedTask?.title || "Task",
+      selectedCount: chosen.length,
+      completedCount: 0,
+      miniTaskScore: 0,
+      miniTasks: chosen.map((m) => ({
+        id: m.id,
+        title: m.title,
+        completed: false,
+        completedAt: null,
+      })),
+      updatedAt: nowMs(),
+    };
+  }
+
+  function syncMiniTaskCompletionToMainTaskora(mainTaskId, miniTaskId, completed) {
+    try {
+      const s = state();
+      if (!s || !Array.isArray(s.tasks) || !mainTaskId) return;
+      const task = s.tasks.find((t) => String(t.id) === String(mainTaskId));
+      if (!task) return;
+      const list =
+        (Array.isArray(task.miniTasks) && task.miniTasks) ||
+        (Array.isArray(task.subtasks) && task.subtasks) ||
+        (Array.isArray(task.checklist) && task.checklist) ||
+        null;
+      if (!list) return;
+      let changed = false;
+      list.forEach((item, idx) => {
+        if (!item || typeof item !== "object") return;
+        const itemId = String(item.id ?? `${task.id}_mt_${idx}`);
+        if (itemId === String(miniTaskId)) {
+          if ("completed" in item) item.completed = completed;
+          if ("done" in item) item.done = completed;
+          if ("checked" in item) item.checked = completed;
+          changed = true;
+        }
+      });
+      if (changed) {
+        save();
+        if (typeof window.renderTasks === "function") window.renderTasks();
+      }
+    } catch (_) {}
+  }
 
   /* ==========================================================================
      DYNAMIC FIREBASE SDK AUTO-DETECTION BRIDGE
@@ -415,7 +1512,7 @@
   };
 
   /* ==========================================================================
-     SERVER TIME, SCORING & UTILITIES
+     SERVER TIME, SCORING, MAIN TIMER & PROFILE SYNC UTILITIES
      ========================================================================== */
 
   function nowMs() {
@@ -632,14 +1729,6 @@
     );
   }
 
-  function fmtClockHMS(ms) {
-    const sec = Math.max(0, Math.floor(ms / 1000));
-    const h = Math.floor(sec / 3600);
-    const m = Math.floor((sec % 3600) / 60);
-    const s = sec % 60;
-    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  }
-
   function fmtHistoryDate(ts) {
     if (!ts) return "Recent Match";
     try {
@@ -650,11 +1739,6 @@
     } catch (_) {
       return "Completed";
     }
-  }
-
-  function fmtFocusedMinutes(ms) {
-    const mins = Math.round((Math.max(0, Number(ms) || 0) / 60000) * 10) / 10;
-    return mins % 1 === 0 ? `${mins}m` : `${mins.toFixed(1)}m`;
   }
 
   function fmtScoreNum(val) {
@@ -876,7 +1960,7 @@
   }
 
   /* ==========================================================================
-     ARENA SHELL & HEADERLESS FOCUS BATTLE DOM BOOTSTRAP
+     ARENA SHELL & FOCUS BATTLE DOM BOOTSTRAP
      ========================================================================== */
 
   function ensureArenaOverlays() {
@@ -938,7 +2022,7 @@
       timerScreen.classList.add("tka-upgraded");
       timerScreen.innerHTML = `
         <div class="tka-timer-shell">
-          <!-- TOP MATCH HEADER BAR (Matches Screenshot 4: Back + Trophy Focus Battle + Expand/SFX) -->
+          <!-- TOP MATCH HEADER BAR -->
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
             <button type="button" class="tka-icon-btn" style="width:36px;height:36px;" onclick="taskoraCloseBattleTimer()" aria-label="Back">
               <i class="fa-solid fa-chevron-left" style="font-size:13px;"></i>
@@ -959,7 +2043,7 @@
             </div>
           </div>
 
-          <!-- PLAYER DUEL HEADER (Cyan Left Avatar vs Lightning VS vs Crimson Right Avatar) -->
+          <!-- PLAYER DUEL HEADER -->
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px 8px;">
             <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
               <div id="battleMyName" style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">You</div>
@@ -983,7 +2067,7 @@
             </div>
           </div>
 
-          <!-- EMERALD-GLOWING CIRCULAR TIMER RING WITH INTEGRATED PLAY/PAUSE -->
+          <!-- EMERALD-GLOWING CIRCULAR TIMER RING -->
           <div id="battleRingBox" class="tka-emerald-ring-wrap">
             <svg viewBox="0 0 120 120" style="width:100%;height:100%;transform:rotate(-90deg);">
               <defs>
@@ -1019,7 +2103,7 @@
             </div>
           </div>
 
-          <!-- SECONDARY POMODORO CONTROLS & PRIVATE MINI-TASKS -->
+          <!-- POMODORO CONTROLS, MAIN TIMER SETTINGS PILL & BREAK CHAT -->
           <div>
             <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:8px;">
               <button id="battleSkipBtn" type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 14px;font-size:11.5px;" onclick="taskoraBattleSkip()">
@@ -1041,7 +2125,7 @@
 
             <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
 
-            <!-- BREAK-ONLY BATTLE CHAT (Unlocked during Short & Long Breaks) -->
+            <!-- BREAK-ONLY BATTLE CHAT -->
             <div id="battleChatBox" class="tka-chat-card">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                 <span style="font-size:11px;font-weight:800;color:#e2e8f0;display:inline-flex;align-items:center;gap:6px;">
@@ -1076,7 +2160,7 @@
               </form>
             </div>
 
-            <!-- STAY FOCUSED MOTIVATIONAL PILL (Matches Screenshot 4) -->
+            <!-- STAY FOCUSED MOTIVATIONAL PILL -->
             <div class="tka-stay-focused-pill" style="margin-bottom:8px;">
               <span style="font-size:16px;">💡</span>
               <span id="battleTelemetryText">Stay focused! 💪</span>
@@ -1793,7 +2877,7 @@
   }
 
   /* ==========================================================================
-     ARCADE ESPORTS VIEWS (MATCHING ALL 6 SCREENS FROM MOCKUP)
+     ARCADE ESPORTS VIEWS
      ========================================================================== */
 
   function renderLoadingView() {
@@ -1850,7 +2934,7 @@
 
         <!-- FIGHTER NAME INPUT + CHOOSE NAME AS PROFILE BUTTON -->
         <div style="margin-bottom:14px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
             <label class="tka-label" for="tkaRegNameInput" style="margin:0;">Fighter Name</label>
             ${
               canUseMainName
@@ -1878,7 +2962,7 @@
     `;
   }
 
-  /* SCREEN 1: HOME / LOBBY ("Focus Battles" Hero + Create/Find Pills + Your Battles Duel Card) */
+  /* SCREEN 1: HOME / LOBBY */
   function renderLobbyView(mine, history) {
     const unclaimedWins = history.filter(
       ([, h]) => h.status === "completed" && h.winnerUid === uid && !h.members?.[uid]?.payoutApplied
@@ -1993,7 +3077,7 @@
     `;
   }
 
-  /* SCREEN 2: CREATE BATTLE (Mode Cards + Custom 1min–24hr Settings + Create & Share Gold Pill) */
+  /* SCREEN 2: CREATE BATTLE */
   function renderCreateView() {
     const isMini = createForm.mode === "minitasks";
     const goalMax = createForm.goalUnit === "hr" ? 24 : 1440;
@@ -2030,7 +3114,7 @@
 
         ${isMini ? renderTaskSelectorUI(createForm, "create") : ""}
 
-        <!-- BATTLE SETTINGS CARD (Editable Details: Title, Stake, Focus Goal 1m-24h, Deadline 1m-24h) -->
+        <!-- BATTLE SETTINGS CARD -->
         <div style="font-size:14.5px;font-weight:800;color:#ffffff;margin-bottom:8px;">Battle Settings</div>
         <div class="tka-panel" style="padding:12px 16px;margin-bottom:18px;">
           <!-- Battle Title Input -->
@@ -2048,7 +3132,7 @@
             />
           </div>
 
-          <!-- Row 1: Stake Points (- 100 + & Direct Input) -->
+          <!-- Row 1: Stake Points -->
           <div class="tka-setting-row">
             <div style="display:flex;align-items:center;gap:10px;">
               <span style="width:30px;height:30px;border-radius:10px;background:rgba(251,191,36,0.16);color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">
@@ -2073,7 +3157,7 @@
             </div>
           </div>
 
-          <!-- Row 2: Focus Goal (1 min to 24 hr with min/hr selector) -->
+          <!-- Row 2: Focus Goal -->
           <div class="tka-setting-row">
             <div style="display:flex;align-items:center;gap:10px;">
               <span style="width:30px;height:30px;border-radius:10px;background:rgba(244,63,94,0.16);color:#fb7185;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">
@@ -2108,7 +3192,7 @@
             </div>
           </div>
 
-          <!-- Row 3: Deadline (1 min to 24 hr with min/hr selector) -->
+          <!-- Row 3: Deadline -->
           <div class="tka-setting-row">
             <div style="display:flex;align-items:center;gap:10px;">
               <span style="width:30px;height:30px;border-radius:10px;background:rgba(167,139,250,0.18);color:#c4b5fd;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">
@@ -2143,7 +3227,7 @@
             </div>
           </div>
 
-          <!-- Row 4: Battle Layout Dropdown -->
+          <!-- Row 4: Arena Layout Dropdown -->
           <div style="padding-top:12px;">
             <label class="tka-label">Arena Layout</label>
             ${renderCustomDropdown({
@@ -2180,7 +3264,6 @@
     const stakeValue = Number(ch.stake ?? 0);
     const layoutClass = `tka-layout-${getBattleLayoutMeta(ch.layout || createForm.layout).id}`;
 
-    // Waiting for opponent (Matches Screenshot 3: Dashed Cyan Room Code + Neon Ring Spinner + Cancel Battle)
     if (ch.status === "open") {
       return `
         <div class="tka-room-stage ${layoutClass}">
@@ -2271,7 +3354,7 @@
     `;
   }
 
-  /* FIND BATTLE VIEW (Invite Code + Open Public Battles) */
+  /* FIND BATTLE VIEW */
   function renderFindView() {
     const rows = Object.entries(publicChallenges)
       .filter(([, ch]) => ch && ch.status === "open" && ch.createdBy !== uid)
@@ -2317,7 +3400,7 @@
                   return `
                     <div class="tka-panel" style="padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
                       <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-                        ${duelAvatarHTML(ch.creatorName || "Host", "crimson", 48, { avatarId: ch.creatorAvatarId, avatarUrl: ch.creatorAvatarUrl, photoUrl: ch.creatorPhotoUrl })}
+                        ${duelAvatarHTML(ch.creatorName || "Host", "crimson", 48, { photoUrl: ch.creatorPhotoUrl || ch.creatorAvatarUrl })}
                         <div style="min-width:0;">
                           <div style="font-size:14px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(ch.title || "Focus Battle")}</div>
                           <div style="font-size:11.5px;color:#c4b5fd;margin-top:2px;">
@@ -2421,7 +3504,7 @@
           </div>
           <div class="tka-vs-bolt" style="font-size:26px;">VS</div>
           <div style="display:flex;flex-direction:column;align-items:center;gap:6px;max-width:110px;">
-            ${duelAvatarHTML(p ? rivalName : "?", "crimson", 64, { avatarId: p?.rivalAvatarId, avatarUrl: p?.rivalAvatarUrl, photoUrl: p?.rivalPhotoUrl })}
+            ${duelAvatarHTML(p ? rivalName : "?", "crimson", 64, { photoUrl: p?.rivalPhotoUrl || p?.rivalAvatarUrl })}
             <span style="font-size:12.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${esc(rivalName)}</span>
           </div>
         </div>
@@ -2439,7 +3522,7 @@
     `;
   }
 
-  /* SCREEN 6: BATTLE HISTORY (All / Wins / Losses Pills + Crossed Swords Cards + Show Full History) */
+  /* SCREEN 6: BATTLE HISTORY */
   function renderHistoryView(history) {
     const filtered = history.filter(([, h]) => {
       const isWin = h.status === "completed" && h.winnerUid === uid;
@@ -2453,7 +3536,6 @@
 
     return `
       <div>
-        <!-- FILTER PILLS (All / Wins / Losses) -->
         <div class="tka-filter-row">
           <button type="button" class="tka-filter-pill ${historyFilter === "all" ? "active" : ""}" onclick="taskoraSetHistoryFilter('all')">All</button>
           <button type="button" class="tka-filter-pill ${historyFilter === "wins" ? "active" : ""}" onclick="taskoraSetHistoryFilter('wins')">Wins</button>
@@ -2536,7 +3618,7 @@
     `;
   }
 
-  /* SCREEN 5: VICTORY / RESULT COMPARISON (Cyan vs Crimson Avatars, Crown on Winner, +100 / -100) */
+  /* SCREEN 5: VICTORY / RESULT COMPARISON */
   function buildResultComparisonHTML(ch) {
     if (!ch) return "";
     const me = ch.members?.[uid];
@@ -2571,7 +3653,6 @@
 
     return `
       <div style="display:flex;align-items:flex-start;justify-content:space-around;gap:14px;padding:14px 8px 6px;">
-        <!-- MY COLUMN -->
         <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
           ${duelAvatarHTML(myName, "cyan", 82, meRes || me || playerProfile, isWin)}
           <div style="font-size:14.5px;font-weight:800;color:#ffffff;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">
@@ -2585,7 +3666,6 @@
           </div>
         </div>
 
-        <!-- RIVAL COLUMN -->
         <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
           ${duelAvatarHTML(oppName, "crimson", 82, oppRes || opp, oppWon)}
           <div style="font-size:14.5px;font-weight:800;color:#ffffff;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">
@@ -2709,7 +3789,6 @@
       }
     }
 
-    // Highlight active bottom dock tab (Home / History / Battles)
     document.querySelectorAll(".tka-dock-item").forEach((btn) => {
       const tab = btn.getAttribute("data-dock");
       const isActive =
@@ -2892,13 +3971,13 @@
   }
 
   /* ==========================================================================
-     CREATE BATTLE STEPPERS & INPUT HANDLERS (1 min to 24 hr)
+     CREATE BATTLE STEPPERS & INPUT HANDLERS
      ========================================================================== */
 
   function clampBattleDuration(val, unit) {
     const n = Math.max(1, Math.round(Number(val) || 1));
     if (unit === "hr") return Math.min(24, n);
-    return Math.min(1440, n); // 1440 min = 24 hr max
+    return Math.min(1440, n);
   }
 
   window.taskoraUpdateCreateTitle = (val) => {
@@ -3237,7 +4316,7 @@
   };
 
   /* ==========================================================================
-     MODALS, PROFILE SYNC & AVATAR PICKER
+     MODALS, PROFILE SYNC & UNIFIED PROFILE SETUP / EDIT
      ========================================================================== */
 
   function openPointsModal(needed, title = "Not Enough Points", message = "") {
@@ -3297,18 +4376,6 @@
       syncBodyScrollLock();
     });
   }
-
-  window.taskoraSelectRegAvatar = (id, url = "") => {
-    selectedRegAvatarId = id;
-    const preset = getGamerAvatarPreset(id, url);
-    selectedRegAvatarUrl = preset?.url || url || "";
-    const inp = $("tkaRegNameInput");
-    if (inp && $("challengePlayerName")) {
-      $("challengePlayerName").value = inp.value;
-    }
-    playTacticalSfx("click");
-    render(true);
-  };
 
   window.taskoraUseHostProfileForReg = () => {
     const host = getHostProfileInfo();
@@ -3413,7 +4480,7 @@
   };
 
   /* ==========================================================================
-     ACTIVE POMODORO FOCUS TIMER ENGINE (Break Time Excluded from Focus Score)
+     ACTIVE POMODORO FOCUS TIMER ENGINE
      ========================================================================== */
 
   const battleEphemeralTasks = {};
@@ -3447,7 +4514,6 @@
     if (!appState) return null;
     const taskId = "__taskora_battle__" + code;
 
-    // Purge any legacy battle tasks from appState.tasks so they never appear on the home screen
     if (Array.isArray(appState.tasks) && appState.tasks.some((t) => String(t?.id || "").startsWith("__taskora_battle__"))) {
       appState.tasks = appState.tasks.filter((t) => !String(t?.id || "").startsWith("__taskora_battle__"));
       save();
@@ -3605,7 +4671,6 @@
         const expiredAt = timer.phaseEndAt;
         advanceBattlePomodoroPhase(task, timer, ch, expiredAt);
         if (!wasWork && f.phase === "work") {
-          // Pause automatically when a break ends so AFK break end never adds unstarted focus time
           endedBreakToWork = true;
           timer.running = false;
           timer.phaseEndAt = null;
@@ -3617,7 +4682,6 @@
         f.remainingSec = Math.max(0, Math.ceil((timer.phaseEndAt - now) / 1000));
       }
       if (workExpiredAt && me?.runningSince) {
-        // Freeze focus elapsedMs at the exact moment the break started
         commitWorkToBreakInDb(code, ch, workExpiredAt, f.phase);
       } else if (endedBreakToWork && db && uid) {
         update(ref(db, "challenges/" + code + "/members/" + uid), {
@@ -3751,7 +4815,6 @@
     const phase = task.focus.phase || "work";
     const isBreakPhase = phase === "short" || phase === "long";
 
-    // Break timer runs locally only — never sets runningSince or adds to focus elapsedMs
     if (isBreakPhase) {
       const defaults = getPomoDefaults();
       const defaultBreakSec =
@@ -3856,7 +4919,6 @@
       await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
         if (!cur) return;
         let nextMs = Number(cur.elapsedMs || 0);
-        // Only credit elapsed time if we were actually in a Focus ("work") phase
         if (cur.runningSince && wasWorkPhase && (!cur.phase || cur.phase === "work")) {
           const added = Math.max(0, now - Number(cur.runningSince));
           nextMs = Math.min(goalMs, nextMs + added);
@@ -4147,7 +5209,6 @@
       if (skipSpan) skipSpan.textContent = !isBreakPhase ? "Break" : "Focus";
     }
 
-    // BREAK-ONLY CHAT STATE & MESSAGE FEED SYNC
     const chatCard = $("battleChatBox");
     const chatBadge = $("battleChatLockBadge");
     const chatFeed = $("battleChatMessages");
@@ -4278,9 +5339,7 @@
       if (!code) throw Error("Could not generate room code. Please try again.");
 
       const now = nowMs();
-      const myAvatarId = playerProfile?.avatarId || "";
-      const myAvatarUrl = playerProfile?.avatarUrl || "";
-      const myPhotoUrl = playerProfile?.photoUrl || "";
+      const myPhotoUrl = getHostProfileInfo().photoUrl || playerProfile?.photoUrl || "";
 
       const data = {
         code,
@@ -4294,16 +5353,16 @@
         status: "open",
         createdBy: uid,
         creatorName: me,
-        creatorAvatarId: myAvatarId,
-        creatorAvatarUrl: myAvatarUrl,
+        creatorAvatarId: "",
+        creatorAvatarUrl: "",
         creatorPhotoUrl: myPhotoUrl,
         createdAt: now,
         members: {
           [uid]: {
             uid,
             name: me,
-            avatarId: myAvatarId,
-            avatarUrl: myAvatarUrl,
+            avatarId: "",
+            avatarUrl: "",
             photoUrl: myPhotoUrl,
             joinedAt: now,
             elapsedMs: 0,
@@ -4335,8 +5394,8 @@
         status: "open",
         createdBy: uid,
         creatorName: me,
-        creatorAvatarId: myAvatarId,
-        creatorAvatarUrl: myAvatarUrl,
+        creatorAvatarId: "",
+        creatorAvatarUrl: "",
         creatorPhotoUrl: myPhotoUrl,
         createdAt: now,
       }).catch(() => {});
@@ -4407,9 +5466,7 @@
         privatePayload = buildPrivateSelectionPayload(joinTaskForm);
       }
 
-      const myAvatarId = playerProfile?.avatarId || "";
-      const myAvatarUrl = playerProfile?.avatarUrl || "";
-      const myPhotoUrl = playerProfile?.photoUrl || "";
+      const myPhotoUrl = getHostProfileInfo().photoUrl || playerProfile?.photoUrl || "";
 
       const res = await runSafeTransaction(ref(db, "challenges/" + code), (ch) => {
         if (!ch || ch.status !== "open") return;
@@ -4419,8 +5476,8 @@
         ch.members[uid] = {
           uid,
           name: me,
-          avatarId: myAvatarId,
-          avatarUrl: myAvatarUrl,
+          avatarId: "",
+          avatarUrl: "",
           photoUrl: myPhotoUrl,
           joinedAt: nowMs(),
           elapsedMs: 0,
@@ -4569,8 +5626,8 @@
           results[m.uid] = {
             uid: m.uid,
             name: m.name || "Player",
-            avatarId: m.avatarId || "",
-            avatarUrl: m.avatarUrl || "",
+            avatarId: "",
+            avatarUrl: "",
             photoUrl: m.photoUrl || "",
             validFocusMs: validMs,
             focusedMinutes: sc.focusMins,
@@ -4683,7 +5740,6 @@
         playTacticalSfx("victory");
         notifyToast(`+${wonPts} PTS added to your balance!`, "success");
       }
-      // Return cleanly to the Focus Battles lobby after claiming
       window.taskoraCloseResult();
     } catch (e) {
       showError(permHint(e));
@@ -4902,7 +5958,6 @@
       }
 
       try {
-        // Purge any leftover ephemeral battle tasks on boot so home screen stays clean
         cleanupEphemeralBattleTask(null);
         syncCreateFormWithMainTimerDefaults(false);
         const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
@@ -4911,7 +5966,6 @@
           syncMainProfilePhotoSilently();
           if ($("challengePlayerName")) $("challengePlayerName").value = playerProfile.name;
         } else {
-          // Show the first-time name & profile picture setup window on initial entry
           playerProfile = null;
         }
       } catch (e) {
@@ -4930,7 +5984,6 @@
           updateBattleTimerUI();
           checkBattleCompletionOrDeadline(activeCode, ch);
         } else if (isChallengeOpen && currentView === "lobby" && !activeCode) {
-          // Keep active battle countdown clocks ticking smoothly on the Home Duel Card
           const hasLive = Object.values(allChallenges).some(
             (c) => c && !c.archived && c.status === "active" && (c.createdBy === uid || c.members?.[uid])
           );
