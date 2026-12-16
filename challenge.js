@@ -41,33 +41,130 @@
 
   const BATTLE_LAYOUTS = [
     {
-      id: "royal_indigo",
-      title: "Royal Indigo Arena",
-      subtitle: "Classic Violet & Gold Stage",
-      badge: "Classic",
+      id: "cyber_neon",
+      title: "Cyber Arena",
+      subtitle: "Electric Blue Stadium",
+      badge: "Neon",
+      accent: "#38bdf8",
     },
     {
-      id: "cyber_neon",
-      title: "Cyber Neon Grid",
-      subtitle: "Electric Cyan & Magenta HUD",
-      badge: "Neon",
+      id: "royal_indigo",
+      title: "Royal Gold",
+      subtitle: "Violet & Gold Stage",
+      badge: "Classic",
+      accent: "#fbbf24",
     },
     {
       id: "crimson_colosseum",
-      title: "Crimson Colosseum",
-      subtitle: "Scarlet & Ember Duel Stage",
+      title: "Crimson",
+      subtitle: "Scarlet Duel Arena",
       badge: "Arena",
+      accent: "#fb7185",
     },
     {
       id: "emerald_dojo",
-      title: "Emerald Zen Dojo",
-      subtitle: "Jade & Forest Focus Sanctuary",
+      title: "Zen Dojo",
+      subtitle: "Jade Focus Sanctuary",
       badge: "Zen",
+      accent: "#34d399",
     },
   ];
 
   function getBattleLayoutMeta(layoutId) {
-    return BATTLE_LAYOUTS.find((l) => l.id === layoutId) || BATTLE_LAYOUTS[0];
+    return BATTLE_LAYOUTS.find((l) => l.id === layoutId) || BATTLE_LAYOUTS[1];
+  }
+
+  function renderLayoutThumbSVG(layoutId) {
+    if (layoutId === "cyber_neon") {
+      return `
+        <svg viewBox="0 0 80 54" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="tkaThumbCyber" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0ea5e9"/>
+              <stop offset="100%" stop-color="#0f172a"/>
+            </linearGradient>
+          </defs>
+          <rect width="80" height="54" fill="url(#tkaThumbCyber)"/>
+          <circle cx="40" cy="30" r="18" fill="none" stroke="#38bdf8" stroke-width="2" opacity="0.85"/>
+          <path d="M12 46 L26 24 L54 24 L68 46 Z" fill="#1e3a8a" opacity="0.8"/>
+          <path d="M22 46 L34 30 L46 30 L58 46 Z" fill="#7dd3fc" opacity="0.45"/>
+        </svg>
+      `;
+    }
+    if (layoutId === "crimson_colosseum") {
+      return `
+        <svg viewBox="0 0 80 54" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="tkaThumbCrim" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#e11d48"/>
+              <stop offset="100%" stop-color="#1f091d"/>
+            </linearGradient>
+          </defs>
+          <rect width="80" height="54" fill="url(#tkaThumbCrim)"/>
+          <path d="M16 44 V22 Q40 10 64 22 V44 Z" fill="#881337" stroke="#fda4af" stroke-width="1.5"/>
+          <rect x="26" y="26" width="6" height="16" rx="2" fill="#fecdd3" opacity="0.75"/>
+          <rect x="37" y="24" width="6" height="18" rx="2" fill="#fecdd3" opacity="0.85"/>
+          <rect x="48" y="26" width="6" height="16" rx="2" fill="#fecdd3" opacity="0.75"/>
+        </svg>
+      `;
+    }
+    if (layoutId === "emerald_dojo") {
+      return `
+        <svg viewBox="0 0 80 54" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="tkaThumbZen" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#10b981"/>
+              <stop offset="100%" stop-color="#06201e"/>
+            </linearGradient>
+          </defs>
+          <rect width="80" height="54" fill="url(#tkaThumbZen)"/>
+          <path d="M18 24 L40 12 L62 24 H18 Z" fill="#065f46" stroke="#6ee7b7" stroke-width="1.5"/>
+          <rect x="26" y="24" width="28" height="20" fill="#047857"/>
+          <circle cx="40" cy="34" r="5" fill="#fde047" opacity="0.85"/>
+        </svg>
+      `;
+    }
+    return `
+      <svg viewBox="0 0 80 54" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="tkaThumbRoyal" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#7c3aed"/>
+            <stop offset="100%" stop-color="#1e1042"/>
+          </linearGradient>
+        </defs>
+        <rect width="80" height="54" fill="url(#tkaThumbRoyal)"/>
+        <path d="M25 38 L22 22 L32 29 L40 18 L48 29 L58 22 L55 38 Z" fill="#fbbf24" stroke="#fef08a" stroke-width="1.4"/>
+        <ellipse cx="40" cy="43" rx="24" ry="5" fill="#f59e0b" opacity="0.45"/>
+      </svg>
+    `;
+  }
+
+  function renderLayoutThumbnailSelector(selectedId, onSelectFn) {
+    return `
+      <div class="tka-layout-grid">
+        ${BATTLE_LAYOUTS.map((l) => {
+          const active = l.id === selectedId;
+          return `
+            <button
+              type="button"
+              class="tka-layout-thumb ${active ? "active" : ""}"
+              onclick="${onSelectFn}('${escJsAttr(l.id)}')"
+              title="${esc(l.title)} — ${esc(l.subtitle)}"
+            >
+              <div class="tka-layout-thumb-art">
+                ${renderLayoutThumbSVG(l.id)}
+                ${
+                  active
+                    ? `<span class="tka-layout-thumb-check"><i class="fa-solid fa-check"></i></span>`
+                    : ""
+                }
+              </div>
+              <div class="tka-layout-thumb-label">${esc(l.title)}</div>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
   }
 
   let uid = null;
@@ -322,10 +419,15 @@
         color: #1c1305;
         box-shadow: 0 6px 20px rgba(245, 158, 11, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.6);
       }
-      .tka-btn-purple {
-        background: linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%);
+      .tka-btn-blue {
+        background: linear-gradient(180deg, #38bdf8 0%, #1d4ed8 100%);
         color: #ffffff;
-        box-shadow: 0 6px 18px rgba(109, 40, 217, 0.38);
+        box-shadow: 0 6px 20px rgba(29, 78, 216, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      }
+      .tka-btn-purple {
+        background: linear-gradient(180deg, #8b5cf6 0%, #5b21b6 100%);
+        color: #ffffff;
+        box-shadow: 0 6px 20px rgba(109, 40, 217, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.35);
       }
       .tka-btn-purple-outline {
         background: rgba(34, 24, 82, 0.85);
@@ -341,6 +443,113 @@
         color: #e2e8f0;
         border: 1px solid rgba(255, 255, 255, 0.14);
       }
+
+      /* 4-CARD VISUAL LAYOUT SELECTOR (INSPIRED BY CREATE SCREEN) */
+      .tka-layout-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .tka-layout-thumb {
+        padding: 3px;
+        border-radius: 12px;
+        background: rgba(13, 10, 38, 0.9);
+        border: 2px solid rgba(167, 139, 250, 0.24);
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        transition: all 0.16s ease;
+      }
+      .tka-layout-thumb.active {
+        border-color: #fbbf24;
+        box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+        transform: translateY(-1px);
+      }
+      .tka-layout-thumb-art {
+        position: relative;
+        width: 100%;
+        height: 44px;
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .tka-layout-thumb-check {
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: #fbbf24;
+        color: #1c1305;
+        font-size: 9px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 900;
+      }
+      .tka-layout-thumb-label {
+        font-size: 9.5px;
+        font-weight: 800;
+        color: #e2e8f0;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        padding-bottom: 2px;
+      }
+      .tka-layout-thumb.active .tka-layout-thumb-label {
+        color: #fde047;
+      }
+
+      /* CYAN VS CRIMSON ARENA DUEL BANNER */
+      .tka-duel-banner {
+        position: relative;
+        overflow: hidden;
+        border-radius: 22px;
+        padding: 18px 14px;
+        background:
+          radial-gradient(circle at 22% 50%, rgba(56, 189, 248, 0.34) 0%, transparent 55%),
+          radial-gradient(circle at 78% 50%, rgba(244, 63, 94, 0.34) 0%, transparent 55%),
+          linear-gradient(180deg, rgba(28, 19, 72, 0.94) 0%, rgba(15, 10, 42, 0.98) 100%);
+        border: 1px solid rgba(167, 139, 250, 0.32);
+        box-shadow: 0 14px 30px rgba(6, 4, 20, 0.5);
+      }
+      .tka-duel-banner::before {
+        content: "";
+        position: absolute;
+        top: -20%;
+        bottom: -20%;
+        left: 50%;
+        width: 2px;
+        background: linear-gradient(180deg, transparent, #fde047, #f97316, transparent);
+        transform: rotate(14deg);
+        opacity: 0.55;
+        pointer-events: none;
+      }
+
+      /* 2-COLUMN LIVE PROGRESS SPLIT CARDS (TIMER SCREEN) */
+      .tka-progress-split {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .tka-progress-card {
+        padding: 9px 10px;
+        border-radius: 15px;
+        background: rgba(15, 11, 44, 0.84);
+        border: 1px solid rgba(167, 139, 250, 0.24);
+        text-align: center;
+      }
+      .tka-progress-card.mine {
+        border-color: rgba(56, 189, 248, 0.38);
+      }
+      .tka-progress-card.opp {
+        border-color: rgba(244, 63, 94, 0.35);
+      }
+
       .tka-icon-btn {
         width: 36px;
         height: 36px;
@@ -890,18 +1099,65 @@
 
   function heroCrownSwordsSVG() {
     return `
-      <div style="position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:74px;height:66px;margin:0 auto;">
-        <svg width="72" height="64" viewBox="0 0 72 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M14 54L56 14M56 14H47M56 14V23" stroke="#CBD5E1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M58 54L16 14M16 14H25M16 14V23" stroke="#CBD5E1" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M17 42L12 21L26 30L36 14L46 30L60 21L55 42H17Z" fill="url(#tkaHeroCrown)" stroke="#FEF08A" stroke-width="2" stroke-linejoin="round"/>
-          <rect x="17" y="43" width="38" height="5" rx="2.5" fill="#D97706"/>
-          <circle cx="36" cy="12" r="3" fill="#FEF08A"/>
+      <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;margin:0 auto;">
+        <svg width="78" height="58" viewBox="0 0 78 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M16 50L58 10M58 10H49M58 10V19" stroke="#93C5FD" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M62 50L20 10M20 10H29M20 10V19" stroke="#93C5FD" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M19 38L14 18L28 27L39 11L50 27L64 18L59 38H19Z" fill="url(#tkaHeroCrown)" stroke="#FEF08A" stroke-width="2" stroke-linejoin="round"/>
+          <rect x="19" y="39" width="40" height="5" rx="2.5" fill="#D97706"/>
+          <circle cx="39" cy="9" r="3" fill="#FEF08A"/>
           <defs>
-            <linearGradient id="tkaHeroCrown" x1="36" y1="14" x2="36" y2="44" gradientUnits="userSpaceOnUse">
+            <linearGradient id="tkaHeroCrown" x1="39" y1="11" x2="39" y2="40" gradientUnits="userSpaceOnUse">
               <stop stop-color="#FEF08A"/>
               <stop offset="0.55" stop-color="#FBBF24"/>
               <stop offset="1" stop-color="#D97706"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div style="font-size:32px;font-weight:900;font-style:italic;letter-spacing:-0.03em;line-height:0.95;background:linear-gradient(180deg,#FEF08A 0%,#F59E0B 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 3px 0 #78350F);">
+          Focus
+        </div>
+        <div style="font-size:30px;font-weight:900;font-style:italic;letter-spacing:-0.03em;line-height:1.02;background:linear-gradient(180deg,#FFFFFF 15%,#BAE6FD 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 3px 0 #1E1B4B);">
+          Battles
+        </div>
+      </div>
+    `;
+  }
+
+  function defeatWingedBannerSVG() {
+    return `
+      <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:6px;">
+        <svg width="268" height="106" viewBox="0 0 268 106" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M116 26L112 14L123 20L134 10L145 20L156 14L152 26H116Z" fill="#CBD5E1" stroke="#F8FAFC" stroke-width="1.5"/>
+          <path d="M52 38L16 30L32 48L18 58L48 64Z" fill="#991B1B" stroke="#F87171" stroke-width="1.4"/>
+          <path d="M216 38L252 30L236 48L250 58L220 64Z" fill="#991B1B" stroke="#F87171" stroke-width="1.4"/>
+          <rect x="44" y="34" width="180" height="42" rx="12" fill="url(#tkaDefeatGrad)" stroke="#FCA5A5" stroke-width="2"/>
+          <text x="134" y="61" text-anchor="middle" fill="#FFFFFF" font-size="22" font-weight="900" letter-spacing="1.5" font-family="-apple-system, BlinkMacSystemFont, sans-serif">DEFEAT</text>
+          <defs>
+            <linearGradient id="tkaDefeatGrad" x1="134" y1="34" x2="134" y2="76" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#E11D48"/>
+              <stop offset="1" stop-color="#7F1D1D"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+    `;
+  }
+
+  function battleFailedHourglassSVG() {
+    return `
+      <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:6px;">
+        <svg width="268" height="106" viewBox="0 0 268 106" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="114" y="10" width="40" height="4" rx="2" fill="#FBBF24"/>
+          <rect x="114" y="42" width="40" height="4" rx="2" fill="#FBBF24"/>
+          <path d="M118 14L134 28L150 14H118Z" fill="#FDE047" opacity="0.55"/>
+          <path d="M118 42L134 28L150 42H118Z" fill="#F59E0B"/>
+          <rect x="30" y="52" width="208" height="38" rx="11" fill="url(#tkaFailGrad)" stroke="#FBBF24" stroke-width="1.8"/>
+          <text x="134" y="77" text-anchor="middle" fill="#FEF08A" font-size="18" font-weight="900" letter-spacing="1" font-family="-apple-system, BlinkMacSystemFont, sans-serif">BATTLE FAILED</text>
+          <defs>
+            <linearGradient id="tkaFailGrad" x1="134" y1="52" x2="134" y2="90" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#78350F"/>
+              <stop offset="1" stop-color="#451A03"/>
             </linearGradient>
           </defs>
         </svg>
@@ -2196,6 +2452,20 @@
             </div>
           </div>
 
+          <!-- 2-COLUMN YOUR PROGRESS VS OPPONENT CARDS (INSPIRED BY SCREEN 5) -->
+          <div class="tka-progress-split">
+            <div class="tka-progress-card mine">
+              <div style="font-size:10.5px;font-weight:700;color:#93c5fd;">Your Progress</div>
+              <div id="battleMyProgressMin" class="tka-mono" style="font-size:15px;font-weight:900;color:#ffffff;margin-top:2px;">0 min</div>
+              <div id="battleMyProgressPts" class="tka-mono" style="font-size:11.5px;font-weight:800;color:#34d399;margin-top:1px;">+0 pts</div>
+            </div>
+            <div class="tka-progress-card opp">
+              <div style="font-size:10.5px;font-weight:700;color:#fda4af;">Opponent</div>
+              <div id="battleOppProgressMin" class="tka-mono" style="font-size:15px;font-weight:900;color:#ffffff;margin-top:2px;">0 min</div>
+              <div id="battleOppProgressPts" class="tka-mono" style="font-size:11.5px;font-weight:800;color:#fbbf24;margin-top:1px;">+0 pts</div>
+            </div>
+          </div>
+
           <!-- POMODORO CONTROLS, MAIN TIMER SETTINGS PILL & BREAK CHAT -->
           <div>
             <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:8px;">
@@ -3068,21 +3338,20 @@
         <div class="tka-hero-stage">
           <div class="tka-hero-rays"></div>
           ${heroCrownSwordsSVG()}
-          <h2 class="tka-hero-title">Focus Battles</h2>
-          <p style="position:relative;z-index:1;font-size:13.5px;font-weight:600;color:#e2e8f0;margin:0 0 18px;">
+          <p style="position:relative;z-index:1;font-size:13.5px;font-weight:700;color:#e2e8f0;margin:8px 0 18px;">
             Challenge your friends, win together!
           </p>
 
           <div style="position:relative;z-index:1;display:flex;flex-direction:column;gap:11px;">
             <button type="button" class="tka-btn tka-btn-gold" style="width:100%;font-size:15.5px;" onclick="taskoraSetArenaView('create')">
-              <span style="width:22px;height:22px;border-radius:50%;background:#1c1305;color:#fbbf24;display:inline-flex;align-items:center;justify-content:center;font-size:12px;">
-                <i class="fa-solid fa-plus"></i>
+              <span style="width:24px;height:24px;border-radius:50%;background:rgba(28,19,5,0.16);color:#1c1305;display:inline-flex;align-items:center;justify-content:center;font-size:13px;">
+                <i class="fa-solid fa-swords fa-khanda"></i>
               </span>
               <span>Create Battle</span>
             </button>
 
-            <button type="button" class="tka-btn tka-btn-purple-outline" style="width:100%;font-size:15px;" onclick="taskoraSetArenaView('find')">
-              <i class="fa-solid fa-magnifying-glass" style="font-size:14px;"></i>
+            <button type="button" class="tka-btn tka-btn-blue" style="width:100%;font-size:15.5px;" onclick="taskoraSetArenaView('find')">
+              <i class="fa-solid fa-gamepad" style="font-size:16px;"></i>
               <span>Find Battle</span>
             </button>
           </div>
@@ -3107,11 +3376,14 @@
             : ""
         }
 
-        <!-- YOUR BATTLES SECTION -->
+        <!-- ACTIVE BATTLES SECTION -->
         <div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <span style="font-size:15px;font-weight:800;color:#ffffff;">Your Battles</span>
-            <span class="tka-mono" style="font-size:11px;font-weight:700;color:#c4b5fd;">${mine.length} active</span>
+            <span style="font-size:15px;font-weight:800;color:#ffffff;">Active Battles</span>
+            <button type="button" onclick="taskoraSetArenaView('find')" style="background:transparent;border:none;color:#93c5fd;font-size:12px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+              <span>See All</span>
+              <i class="fa-solid fa-chevron-right" style="font-size:10px;"></i>
+            </button>
           </div>
 
           ${
@@ -3124,37 +3396,36 @@
                       const isLive = ch.status === "active";
                       const goalMs = Number(ch.goalMinutes || 25) * 60000;
                       const remMs = ch.endsAt ? Math.max(0, Number(ch.endsAt) - nowMs()) : goalMs;
+                      const memberCount = Object.keys(ch.members || {}).length;
                       return `
-                        <button type="button" class="tka-active-match-card" onclick="taskoraOpenBet('${escJsAttr(code)}')">
-                          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-                            <span style="font-size:13px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
-                              ch.title || "Focus Battle"
-                            )}</span>
-                            <span class="tka-mono" style="font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:999px;background:${
-                              isLive ? "rgba(52,211,153,0.22)" : "rgba(251,191,36,0.22)"
-                            };color:${isLive ? "#6ee7b7" : "#fde047"};flex-shrink:0;">
-                              ${isLive ? fmt(remMs) : ch.status === "open" ? "WAITING" : "READY"}
-                            </span>
-                          </div>
-
+                        <div class="tka-active-match-card" onclick="taskoraOpenBet('${escJsAttr(code)}')">
                           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-                            <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
-                              ${duelAvatarHTML(me?.name || getMyDisplayName(), "cyan", 42, me || playerProfile)}
-                              <span style="font-size:12.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
-                                me?.name || getMyDisplayName()
-                              )}</span>
+                            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+                              <div style="width:40px;height:40px;border-radius:12px;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0;">
+                                <i class="fa-solid ${getBattleMode(ch) === "minitasks" ? "fa-list-check" : "fa-stopwatch"}"></i>
+                              </div>
+                              <div style="min-width:0;">
+                                <div style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+                                  ch.title || "Focus Timer"
+                                )}</div>
+                                <div style="font-size:11px;color:#a5b4fc;margin-top:2px;">
+                                  <i class="fa-solid fa-users" style="font-size:9.5px;margin-right:3px;"></i>${memberCount}/2 players · ${
+                                    isLive ? fmt(remMs) : fmtMinutesLabel(ch.goalMinutes || 25)
+                                  }
+                                </div>
+                              </div>
                             </div>
 
-                            <div class="tka-vs-bolt" style="font-size:18px;">VS</div>
-
-                            <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;flex:1;">
-                              <span style="font-size:12.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
-                                opp?.name || "Waiting…"
-                              )}</span>
-                              ${duelAvatarHTML(opp?.name || "?", "crimson", 42, opp)}
+                            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                              ${duelAvatarHTML(me?.name || getMyDisplayName(), "cyan", 30, me || playerProfile)}
+                              <span class="tka-vs-bolt" style="font-size:11px;">VS</span>
+                              ${duelAvatarHTML(opp?.name || "?", "crimson", 30, opp)}
+                              <span style="margin-left:4px;padding:6px 13px;border-radius:999px;background:linear-gradient(180deg,#60a5fa,#2563eb);color:#ffffff;font-size:11.5px;font-weight:800;">
+                                ${isLive ? "Enter" : "Room"}
+                              </span>
                             </div>
                           </div>
-                        </button>
+                        </div>
                       `;
                     })
                     .join("")}
@@ -3281,68 +3552,19 @@
                 aria-label="Focus Goal Unit"
               >
                 <option value="min" ${createForm.goalUnit === "min" ? "selected" : ""} style="background:#141038;color:#fff;">min</option>
-                <option value="hr" ${createForm.goalUnit === "hr" ? "selected" : ""} style="background:#141038;color:#fff;">hr</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- Row 3: Deadline -->
-          <div class="tka-setting-row">
-            <div style="display:flex;align-items:center;gap:10px;">
-              <span style="width:30px;height:30px;border-radius:10px;background:rgba(167,139,250,0.18);color:#c4b5fd;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">
-                <i class="fa-solid fa-calendar-day"></i>
-              </span>
-              <div>
-                <div style="font-size:13.5px;font-weight:700;color:#ffffff;">Deadline</div>
-                <div style="font-size:10px;color:#a5b4fc;">1 min – 24 hr</div>
-              </div>
-            </div>
-
-            <div style="display:inline-flex;align-items:center;gap:6px;">
-              <input
-                type="number"
-                min="1"
-                max="${deadlineMax}"
-                value="${createForm.deadlineValue}"
-                onchange="taskoraSetCreateDeadlineValue(this.value)"
-                class="tka-mono"
-                style="width:58px;padding:7px 8px;border-radius:12px;background:rgba(13,10,38,0.88);border:1px solid rgba(167,139,250,0.3);color:#ffffff;font-size:13px;font-weight:800;text-align:center;outline:none;"
-                aria-label="Deadline Duration"
-              />
-              <select
-                onchange="taskoraSetCreateDeadlineUnit(this.value)"
-                class="tka-pill-select"
-                style="padding:7px 10px;border-radius:12px;outline:none;"
-                aria-label="Deadline Unit"
-              >
-                <option value="min" ${createForm.deadlineUnit === "min" ? "selected" : ""} style="background:#141038;color:#fff;">min</option>
-                <option value="hr" ${createForm.deadlineUnit === "hr" ? "selected" : ""} style="background:#141038;color:#fff;">hr</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- Row 4: Arena Layout Dropdown -->
+          <!-- Row 4: Visual 4-Card Layout Selector (Inspired by Reference Design) -->
           <div style="padding-top:12px;">
-            <label class="tka-label">Arena Layout</label>
-            ${renderCustomDropdown({
-              id: "create-layout",
-              icon: "fa-layer-group",
-              selectedTitle: getBattleLayoutMeta(createForm.layout).title,
-              badgeText: getBattleLayoutMeta(createForm.layout).badge,
-              items: BATTLE_LAYOUTS.map((l) => ({
-                value: l.id,
-                title: l.title,
-                subtitle: l.subtitle,
-                selected: l.id === createForm.layout,
-              })),
-              onSelectFn: "taskoraSelectBattleLayout_create",
-            })}
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+              <label class="tka-label" style="margin:0;">Select Layout</label>
+              <span style="font-size:11px;font-weight:800;color:#fbbf24;">${esc(getBattleLayoutMeta(createForm.layout).title)}</span>
+            </div>
+            ${renderLayoutThumbnailSelector(createForm.layout, "taskoraSelectBattleLayout_create")}
           </div>
         </div>
 
         <button id="tkaGenerateBattleBtn" type="button" class="tka-btn tka-btn-gold" style="width:100%;font-size:15px;" onclick="createTaskoraChallenge()">
-          <i class="fa-solid fa-share-nodes"></i>
-          <span>Create &amp; Share</span>
+          <i class="fa-solid fa-khanda"></i>
+          <span>Create Battle</span>
         </button>
       </div>
     `;
@@ -3357,60 +3579,74 @@
     const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
     const stakeValue = Number(ch.stake ?? 0);
     const layoutClass = `tka-layout-${getBattleLayoutMeta(ch.layout || createForm.layout).id}`;
+    const isMiniMode = getBattleMode(ch) === "minitasks";
 
-    if (ch.status === "open") {
+    if (ch.status === "open" || ch.status === "ready") {
+      const oppJoined = !!opp;
       return `
         <div class="tka-room-stage ${layoutClass}">
-          <div style="font-size:18px;font-weight:800;color:#ffffff;">Waiting for opponent…</div>
-          <div style="font-size:12.5px;color:#c4b5fd;margin-top:4px;">Share this code with your friend</div>
+          <!-- CYAN VS CRIMSON PLAYER DUEL STAGE (SCREEN 4) -->
+          <div style="display:flex;align-items:center;justify-content:space-around;gap:10px;margin:4px 0 18px;">
+            <div style="display:flex;flex-direction:column;align-items:center;gap:7px;flex:1;min-width:0;">
+              ${duelAvatarHTML(me?.name || getMyDisplayName(), "cyan", 82, me || playerProfile)}
+              <div style="font-size:14px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">
+                ${esc(me?.name || getMyDisplayName())}
+              </div>
+              <div style="font-size:12px;font-weight:800;color:#34d399;display:inline-flex;align-items:center;gap:4px;">
+                <span>Ready</span>
+                <i class="fa-solid fa-circle-check"></i>
+              </div>
+            </div>
 
-          <button type="button" class="tka-code-dashed-box" onclick="copyChallengeCode()" title="Tap to copy code">
-            <span class="tka-mono" style="font-size:28px;font-weight:900;letter-spacing:0.14em;color:#ffffff;">${esc(code)}</span>
-            <i class="fa-regular fa-copy" style="font-size:18px;color:#93c5fd;"></i>
-          </button>
+            <div class="tka-vs-bolt" style="font-size:34px;flex-shrink:0;">VS</div>
 
-          <div class="tka-neon-spinner"></div>
-
-          <div style="font-size:13.5px;font-weight:700;color:#f8fafc;line-height:1.45;max-width:220px;margin:0 auto 22px;">
-            Waiting for your friend<br/>to join the battle…
+            <div style="display:flex;flex-direction:column;align-items:center;gap:7px;flex:1;min-width:0;">
+              ${duelAvatarHTML(opp?.name || "?", "crimson", 82, opp)}
+              <div style="font-size:14px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">
+                ${esc(opp?.name || "Waiting…")}
+              </div>
+              <div style="font-size:12px;font-weight:800;color:${oppJoined ? "#34d399" : "#fbbf24"};display:inline-flex;align-items:center;gap:4px;">
+                <span>${oppJoined ? "Ready" : "Waiting"}</span>
+                <i class="fa-solid ${oppJoined ? "fa-circle-check" : "fa-hourglass-half"}"></i>
+              </div>
+            </div>
           </div>
 
           ${
-            ch.createdBy === uid
-              ? `<button type="button" class="tka-btn tka-btn-purple" style="width:100%;" onclick="taskoraLeaveChallenge('${escJsAttr(code)}')">
-                  <i class="fa-solid fa-xmark"></i>
-                  <span>Cancel Battle</span>
-                </button>`
-              : `<button type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
-                  Join Battle (${stakeValue} pts)
-                </button>`
+            ch.status === "open"
+              ? `
+                <div style="font-size:12px;color:#c4b5fd;margin-bottom:6px;">Share room code with your friend</div>
+                <button type="button" class="tka-code-dashed-box" style="margin:0 0 14px;padding:12px 16px;" onclick="copyChallengeCode()" title="Tap to copy code">
+                  <span class="tka-mono" style="font-size:26px;font-weight:900;letter-spacing:0.16em;color:#ffffff;">${esc(code)}</span>
+                  <i class="fa-regular fa-copy" style="font-size:17px;color:#93c5fd;"></i>
+                </button>
+              `
+              : `<div style="font-size:13.5px;font-weight:800;color:#34d399;margin-bottom:14px;">Both fighters ready! Starting battle…</div>`
           }
-        </div>
-      `;
-    }
 
-    if (ch.status === "ready") {
-      return `
-        <div class="tka-panel" style="padding:22px 16px;text-align:center;">
-          <div style="font-size:18px;font-weight:800;color:#ffffff;">${esc(ch.title || "Focus Battle")}</div>
-          <div class="tka-mono" style="font-size:12px;color:#fbbf24;margin-top:4px;">${fmt(goalMs)} · ${stakeValue * 2} pts</div>
-
-          <div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:22px 0;">
-            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
-              ${duelAvatarHTML(me?.name || "You", "cyan", 64, me || playerProfile)}
-              <span style="font-size:12.5px;font-weight:800;color:#ffffff;">${esc(me?.name || "You")}</span>
+          <!-- BATTLE DETAILS CARD -->
+          <div class="tka-subcard" style="padding:12px 14px;margin-bottom:16px;display:flex;align-items:center;gap:12px;text-align:left;">
+            <div style="width:40px;height:40px;border-radius:12px;background:rgba(139,92,246,0.22);border:1px solid rgba(167,139,250,0.35);color:#c4b5fd;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">
+              <i class="fa-solid ${isMiniMode ? "fa-list-check" : "fa-stopwatch"}"></i>
             </div>
-            <div class="tka-vs-bolt" style="font-size:26px;">VS</div>
-            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
-              ${duelAvatarHTML(opp?.name || "Rival", "crimson", 64, opp)}
-              <span style="font-size:12.5px;font-weight:800;color:#ffffff;">${esc(opp?.name || "Rival")}</span>
+            <div style="min-width:0;flex:1;font-size:12px;line-height:1.45;">
+              <div style="font-weight:800;color:#ffffff;">Battle Mode : ${isMiniMode ? "Focus Timer + Tasks" : "Focus Timer"}</div>
+              <div class="tka-mono" style="color:#cbd5e1;">Stake : <strong style="color:#fbbf24;">${stakeValue} pts</strong> &nbsp;|&nbsp; Goal : <strong>${fmtMinutesLabel(ch.goalMinutes || 25)}</strong></div>
+              <div style="color:#a5b4fc;">Deadline : ${fmtChallengeDeadline(ch)}</div>
             </div>
           </div>
 
-          <div style="font-size:13.5px;font-weight:800;color:#34d399;margin-bottom:14px;">Starting Focus Battle…</div>
-
           ${
-            me
+            ch.status === "open"
+              ? ch.createdBy === uid
+                ? `<button type="button" class="tka-btn tka-btn-purple" style="width:100%;" onclick="taskoraLeaveChallenge('${escJsAttr(code)}')">
+                    <i class="fa-solid fa-xmark"></i>
+                    <span>Cancel Battle</span>
+                  </button>`
+                : `<button type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraOpenJoinCode('${escJsAttr(code)}')">
+                    Join Battle (${stakeValue} pts)
+                  </button>`
+              : me
               ? `<button type="button" class="tka-btn tka-btn-ghost" style="width:100%;" onclick="taskoraLeaveChallenge('${escJsAttr(code)}')">
                   Leave
                 </button>`
@@ -3422,12 +3658,21 @@
 
     const isWin = ch.status === "completed" && ch.winnerUid === uid;
     const isDraw = ch.status === "draw";
+    const isFailedDeadline = isDraw && ch.resultReason === "deadline";
     const claimed = !!me?.payoutApplied;
     const amount = stakeValue * 2;
 
     return `
       <div style="text-align:center;">
-        ${victoryTrophyRibbonSVG(isWin ? "You Won!" : isDraw ? "Draw!" : "Battle Ended", isWin || isDraw)}
+        ${
+          isWin
+            ? victoryTrophyRibbonSVG("VICTORY!", true)
+            : isFailedDeadline
+            ? battleFailedHourglassSVG()
+            : isDraw
+            ? victoryTrophyRibbonSVG("DRAW!", true)
+            : defeatWingedBannerSVG()
+        }
         ${buildResultComparisonHTML(ch)}
         <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px;">
           ${
@@ -3441,7 +3686,7 @@
             <i class="fa-solid fa-chart-simple"></i> View History
           </button>
           <button type="button" class="tka-btn tka-btn-purple-outline" style="width:100%;" onclick="taskoraBackToChallengeList()">
-            <i class="fa-solid fa-house"></i> Back to Home
+            <i class="fa-solid fa-house"></i> Back to Battles
           </button>
         </div>
       </div>
@@ -3456,15 +3701,30 @@
 
     return `
       <div style="display:flex;flex-direction:column;gap:14px;">
-        <div class="tka-panel" style="padding:16px;">
+        <!-- CYAN VS CRIMSON VS DUEL HEADER BANNER (INSPIRED BY SCREEN 3) -->
+        <div class="tka-duel-banner">
+          <div style="position:relative;z-index:1;display:flex;align-items:center;justify-content:space-around;gap:10px;">
+            <div style="display:flex;flex-direction:column;align-items:center;gap:5px;">
+              ${duelAvatarHTML(getMyDisplayName(), "cyan", 62, playerProfile)}
+              <span style="font-size:11.5px;font-weight:800;color:#bae6fd;">${esc(getMyDisplayName())}</span>
+            </div>
+            <div class="tka-vs-bolt" style="font-size:36px;">VS</div>
+            <div style="display:flex;flex-direction:column;align-items:center;gap:5px;">
+              ${duelAvatarHTML("?", "crimson", 62, null)}
+              <span style="font-size:11.5px;font-weight:800;color:#fecdd3;">Challenger</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tka-panel" style="padding:16px;text-align:center;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-            <span style="font-size:13.5px;font-weight:800;color:#ffffff;">Enter Friend's Battle Code</span>
+            <span style="font-size:13.5px;font-weight:800;color:#ffffff;">Enter Battle Code</span>
             <button type="button" onclick="taskoraRefreshPublicChallenges()" class="tka-icon-btn" style="width:32px;height:32px;" aria-label="Refresh">
               <i class="fa-solid fa-rotate" style="font-size:11px;"></i>
             </button>
           </div>
 
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
             <input
               id="tkaQuickCodeInput"
               type="text"
@@ -3473,11 +3733,22 @@
               oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6)"
               placeholder="e.g. 7F3K9"
               class="tka-input tka-mono"
-              style="letter-spacing:0.16em;text-transform:uppercase;"
+              style="font-size:20px;font-weight:900;text-align:center;letter-spacing:0.2em;text-transform:uppercase;"
             />
-            <button type="button" onclick="taskoraOpenJoinCode(document.getElementById('tkaQuickCodeInput').value)" class="tka-btn tka-btn-gold" style="min-height:44px;padding:10px 20px;flex-shrink:0;">
-              Join
-            </button>
+          </div>
+
+          <button type="button" onclick="taskoraOpenJoinCode(document.getElementById('tkaQuickCodeInput').value)" class="tka-btn tka-btn-purple" style="width:100%;font-size:15px;">
+            <i class="fa-solid fa-user-group"></i>
+            <span>Join Battle</span>
+          </button>
+        </div>
+
+        <!-- BATTLE RULES CARD (SCREEN 3) -->
+        <div class="tka-subcard" style="padding:12px 16px;text-align:center;">
+          <div style="font-size:13px;font-weight:800;color:#ffffff;margin-bottom:6px;">Battle Rules</div>
+          <div style="font-size:11.5px;color:#cbd5e1;line-height:1.55;">
+            <div>✦ Complete the focus goal first</div>
+            <div>✦ Higher points win the prize pool!</div>
           </div>
         </div>
 
@@ -3513,7 +3784,7 @@
                 })
                 .join("")
             : `
-              <div class="tka-panel" style="padding:26px 16px;text-align:center;">
+              <div class="tka-panel" style="padding:22px 16px;text-align:center;">
                 <div style="font-size:13.5px;font-weight:800;color:#e2e8f0;">No public battles waiting</div>
                 <p style="font-size:12px;color:#a5b4fc;margin:6px 0 14px;">Create a room and share your 6-character code!</p>
                 <button type="button" class="tka-btn tka-btn-gold" style="min-height:44px;" onclick="taskoraSetArenaView('create')">
@@ -3575,20 +3846,11 @@
         ${isMini ? renderTaskSelectorUI(joinTaskForm, "join") : ""}
 
         <div style="margin-bottom:14px;">
-          <label class="tka-label">Arena Layout</label>
-          ${renderCustomDropdown({
-            id: "join-layout",
-            icon: "fa-layer-group",
-            selectedTitle: getBattleLayoutMeta(joinTaskForm.layout).title,
-            badgeText: getBattleLayoutMeta(joinTaskForm.layout).badge,
-            items: BATTLE_LAYOUTS.map((l) => ({
-              value: l.id,
-              title: l.title,
-              subtitle: l.subtitle,
-              selected: l.id === joinTaskForm.layout,
-            })),
-            onSelectFn: "taskoraSelectBattleLayout_join",
-          })}
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+            <label class="tka-label" style="margin:0;">Select Layout</label>
+            <span style="font-size:11px;font-weight:800;color:#fbbf24;">${esc(getBattleLayoutMeta(joinTaskForm.layout).title)}</span>
+          </div>
+          ${renderLayoutThumbnailSelector(joinTaskForm.layout, "taskoraSelectBattleLayout_join")}
         </div>
 
         <div style="display:flex;align-items:center;justify-content:center;gap:20px;margin:16px 0 18px;">
@@ -3644,46 +3906,71 @@
                     const isWin = h.status === "completed" && h.winnerUid === uid;
                     const isLoss = h.status === "completed" && h.winnerUid && h.winnerUid !== uid;
                     const isMini = getBattleMode(h) === "minitasks";
-                    const pillLabel = isWin ? "Won" : isLoss ? "Lost" : h.status === "draw" ? "Draw" : "Ended";
-                    const pillBg = isWin ? "#22c55e" : isLoss ? "#ef4444" : "#64748b";
-                    const pillColor = isWin ? "#052e16" : "#ffffff";
                     const isOpen = expandedHistoryCode === code;
                     const opp = Object.values(h.members || {}).find((m) => m.uid !== uid);
                     const myRes = h.results?.[uid];
                     const oppRes = opp ? h.results?.[opp.uid] : null;
+                    const stakeVal = Number(h.stake || 0);
+                    const deltaLabel = isWin
+                      ? `+${stakeVal * 2} pts`
+                      : isLoss
+                      ? `-${stakeVal} pts`
+                      : h.status === "draw"
+                      ? "0 pts"
+                      : "Ended";
+                    const deltaColor = isWin ? "#34d399" : isLoss ? "#fb7185" : "#94a3b8";
 
                     return `
                       <div class="tka-panel" style="overflow:hidden;">
-                        <button type="button" onclick="taskoraToggleHistoryRow('${escJsAttr(code)}')" style="width:100%;padding:14px 16px;background:transparent;border:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;text-align:left;">
+                        <button type="button" onclick="taskoraToggleHistoryRow('${escJsAttr(code)}')" style="width:100%;padding:13px 15px;background:transparent;border:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;text-align:left;">
                           <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-                            <div style="width:40px;height:40px;border-radius:12px;background:rgba(139,92,246,0.22);border:1px solid rgba(167,139,250,0.3);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
-                              ${crossedSwordsBadgeSVG(20)}
+                            <div style="width:40px;height:40px;border-radius:12px;background:${
+                              isWin
+                                ? "rgba(251,191,36,0.16)"
+                                : isLoss
+                                ? "rgba(244,63,94,0.16)"
+                                : "rgba(139,92,246,0.2)"
+                            };border:1px solid ${
+                              isWin
+                                ? "rgba(251,191,36,0.4)"
+                                : isLoss
+                                ? "rgba(244,63,94,0.4)"
+                                : "rgba(167,139,250,0.3)"
+                            };display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;font-size:17px;color:${
+                              isWin ? "#fbbf24" : isLoss ? "#fb7185" : "#c4b5fd"
+                            };">
+                              <i class="fa-solid ${isWin ? "fa-trophy" : isLoss ? "fa-xmark" : "fa-scale-balanced"}"></i>
                             </div>
                             <div style="min-width:0;">
                               <div style="font-size:14px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                                ${isMini ? "Focus Timer + Tasks" : esc(h.title || "Focus Timer")}
+                                VS ${esc(opp?.name || "Rival")}
                               </div>
                               <div style="font-size:11px;color:#a5b4fc;margin-top:2px;">
-                                ${fmtHistoryDate(h.endedAt || h.createdAt)}
+                                ${isMini ? "Timer + Tasks" : "Focus Timer"} • ${fmtMinutesLabel(h.goalMinutes || 25)}
                               </div>
                             </div>
                           </div>
 
-                          <span style="padding:4px 12px;border-radius:999px;font-size:11.5px;font-weight:800;background:${pillBg};color:${pillColor};flex-shrink:0;">
-                            ${pillLabel}
-                          </span>
+                          <div style="text-align:right;flex-shrink:0;">
+                            <div class="tka-mono" style="font-size:13px;font-weight:900;color:${deltaColor};">
+                              ${deltaLabel}
+                            </div>
+                            <div style="font-size:10px;color:#94a3b8;margin-top:2px;">
+                              ${fmtHistoryDate(h.endedAt || h.createdAt)}
+                            </div>
+                          </div>
                         </button>
 
                         ${
                           isOpen
                             ? `
                           <div style="padding:10px 16px 14px;border-top:1px solid rgba(255,255,255,0.08);font-size:11.5px;color:#cbd5e1;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                            <span>vs <strong style="color:#ffffff;">${esc(opp?.name || "Rival")}</strong> · ${
+                            <span>${esc(h.title || "Focus Battle")} · ${
                                 myRes && oppRes
                                   ? `${fmtScoreNum(myRes.totalBattleScore)} vs ${fmtScoreNum(oppRes.totalBattleScore)} pts`
                                   : fmtMinutesLabel(h.goalMinutes || 25)
                               }</span>
-                            <span class="tka-mono" style="color:#fbbf24;">Stake: ${Number(h.stake || 0)} pts</span>
+                            <span class="tka-mono" style="color:#fbbf24;">Stake: ${stakeVal} pts</span>
                           </div>
                         `
                             : ""
@@ -3853,8 +4140,10 @@
           <button type="button" class="tka-icon-btn" style="width:32px;height:32px;border-radius:10px;" onclick="taskoraExitChallengeToMain()" aria-label="Exit to Home">
             <i class="fa-solid fa-arrow-left" style="font-size:12px;"></i>
           </button>
-          <div style="display:inline-flex;align-items:center;gap:7px;">
-            <i class="fa-solid fa-crown" style="color:#fbbf24;font-size:17px;"></i>
+          <div style="display:inline-flex;align-items:center;gap:8px;">
+            <span style="width:28px;height:28px;border-radius:9px;background:linear-gradient(180deg,rgba(251,191,36,0.28),rgba(217,119,6,0.2));border:1px solid rgba(251,191,36,0.45);display:inline-flex;align-items:center;justify-content:center;">
+              <i class="fa-solid fa-crown" style="color:#fbbf24;font-size:14px;"></i>
+            </span>
             <span style="font-size:18px;font-weight:900;color:#ffffff;letter-spacing:-0.02em;">Challenge</span>
           </div>
         `;
@@ -3862,13 +4151,13 @@
         const pageTitle = isEditingProfile
           ? "Fighter Profile"
           : activeCh
-          ? activeCh.status === "open"
+          ? activeCh.status === "open" || activeCh.status === "ready"
             ? "Battle Room"
             : activeCh.title || "Focus Battle"
           : currentView === "create"
           ? "Create Battle"
           : currentView === "find"
-          ? "Find Battle"
+          ? "Join Battle"
           : currentView === "join"
           ? "Join Battle"
           : currentView === "history"
@@ -5277,6 +5566,12 @@
     if ($("battleMyScorePill")) {
       $("battleMyScorePill").textContent = `${fmtScoreNum(myScoreObj.totalPoints)} pts`;
     }
+    if ($("battleMyProgressMin")) {
+      $("battleMyProgressMin").textContent = `${Math.floor(myElapsed / 60000)} min`;
+    }
+    if ($("battleMyProgressPts")) {
+      $("battleMyProgressPts").textContent = `+${fmtScoreNum(myScoreObj.totalPoints)} pts`;
+    }
 
     const oppNameStr = opp?.name || "Rival";
     if ($("battleOppName")) $("battleOppName").textContent = oppNameStr;
@@ -5284,6 +5579,12 @@
 
     if ($("battleOppScorePill")) {
       $("battleOppScorePill").textContent = `${fmtScoreNum(oppScoreObj.totalPoints)} pts`;
+    }
+    if ($("battleOppProgressMin")) {
+      $("battleOppProgressMin").textContent = `${Math.floor(oppElapsed / 60000)} min`;
+    }
+    if ($("battleOppProgressPts")) {
+      $("battleOppProgressPts").textContent = `+${fmtScoreNum(oppScoreObj.totalPoints)} pts`;
     }
 
     const diffPts = Math.round((myScoreObj.totalPoints - oppScoreObj.totalPoints) * 10) / 10;
@@ -5891,26 +6192,32 @@
 
     const isWin = ch.status === "completed" && ch.winnerUid === uid;
     const isDraw = ch.status === "draw";
+    const isFailedDeadline = isDraw && ch.resultReason === "deadline";
     const stake = Number(ch.stake || 0);
     const amount = stake * 2;
     const claimed = !!ch.members?.[uid]?.payoutApplied;
 
     if ($("battleResultBanner")) {
-      $("battleResultBanner").innerHTML = victoryTrophyRibbonSVG(
-        isWin ? "You Won!" : isDraw ? "Draw!" : "You Lost",
-        isWin || isDraw
-      );
+      $("battleResultBanner").innerHTML = isWin
+        ? victoryTrophyRibbonSVG("VICTORY!", true)
+        : isFailedDeadline
+        ? battleFailedHourglassSVG()
+        : isDraw
+        ? victoryTrophyRibbonSVG("DRAW!", true)
+        : defeatWingedBannerSVG();
     }
     if ($("battleResultText")) {
-      $("battleResultText").textContent = isDraw
+      $("battleResultText").textContent = isFailedDeadline
+        ? `Time's up! Neither player completed the goal. Your ${stake} PTS stake was refunded.`
+        : isDraw
         ? `Equal battle score! Your ${stake} PTS stake was refunded.`
         : isWin
         ? ch.forfeitedBy && ch.forfeitedBy !== uid
           ? `Opponent forfeited! You won +${amount} PTS.`
-          : `Victory! Claim your +${amount} PTS prize pool.`
+          : `You won the battle! Claim your +${amount} PTS prize pool.`
         : ch.forfeitedBy === uid
         ? `You forfeited and lost ${stake} PTS.`
-        : `Outscored by ${ch.winnerName || "your opponent"}.`;
+        : `Better luck next time! Outscored by ${ch.winnerName || "your opponent"}.`;
     }
     if ($("battleResultComparison")) {
       $("battleResultComparison").innerHTML = buildResultComparisonHTML(ch);
