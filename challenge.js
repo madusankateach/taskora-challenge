@@ -37,61 +37,6 @@
   const POINTS_PER_MINI_TASK = 10;
   const FIRST_FINISH_BONUS_PTS = 15;
 
-  // Curated Anime / Arcade Fighter Avatars matching the mockup's crisp illustrated style
-  const BASE_GAMER_AVATARS = [
-    {
-      id: "azure_hero",
-      label: "Azure",
-      url: "https://api.dicebear.com/9.x/adventurer/svg?seed=MadusankaHero&backgroundColor=2563eb,38bdf8&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #2563eb, #38bdf8)",
-    },
-    {
-      id: "crimson_rival",
-      label: "Crimson",
-      url: "https://api.dicebear.com/9.x/adventurer/svg?seed=NimeshRival&backgroundColor=dc2626,f43f5e&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #dc2626, #f43f5e)",
-    },
-    {
-      id: "cyber_unit",
-      label: "Unit-01",
-      url: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=CyberUnit01&backgroundColor=4f46e5,6366f1&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #6366f1, #22d3ee)",
-    },
-    {
-      id: "shadow_ronin",
-      label: "Ronin",
-      url: "https://api.dicebear.com/9.x/adventurer/svg?seed=ShadowRonin&backgroundColor=7c3aed,8b5cf6&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #8b5cf6, #ec4899)",
-    },
-    {
-      id: "apex_titan",
-      label: "Titan",
-      url: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=ApexTitan99&backgroundColor=d97706,f59e0b&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #eab308, #f59e0b)",
-    },
-    {
-      id: "nova_valkyrie",
-      label: "Nova",
-      url: "https://api.dicebear.com/9.x/adventurer/svg?seed=NovaValkyrie&backgroundColor=db2777,ec4899&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #ec4899, #8b5cf6)",
-    },
-    {
-      id: "pixel_striker",
-      label: "Striker",
-      url: "https://api.dicebear.com/9.x/pixel-art/svg?seed=PixelStriker&backgroundColor=059669,10b981&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #10b981, #059669)",
-    },
-    {
-      id: "neon_viper",
-      label: "Viper",
-      url: "https://api.dicebear.com/9.x/bottts-neutral/svg?seed=NeonViperX&backgroundColor=0891b2,06b6d4&backgroundType=gradientLinear",
-      grad: "linear-gradient(135deg, #06b6d4, #10b981)",
-    },
-  ];
-
-  let gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
-  let avatarShuffleBatch = 0;
-
   const BATTLE_LAYOUTS = [
     {
       id: "royal_indigo",
@@ -153,11 +98,8 @@
   let autoOpenTimerCode = "";
   let openCustomDropdown = null;
   let lastRenderSignature = "";
-  let selectedEditAvatarId = "";
-  let selectedEditAvatarUrl = "";
-  let selectedEditPhotoUrl = "";
-  let selectedRegAvatarId = "azure_hero";
-  let selectedRegAvatarUrl = BASE_GAMER_AVATARS[0].url;
+  let isEditingProfile = false;
+  let createFormGoalTouched = false;
   let battleSoundEnabled = localStorage.getItem("taskora_battle_sfx") !== "off";
   let lastLeadState = null;
 
@@ -543,43 +485,123 @@
     const s = state();
     const u = auth?.currentUser;
     const domName =
+      document.querySelector(".pf-name")?.value ||
       document.getElementById("headerProfileName")?.textContent ||
       document.getElementById("profileNameDisplay")?.textContent ||
       document.getElementById("settingsNameInput")?.value ||
       "";
     const domImg =
-      document.querySelector("#headerAvatarImg, #profileAvatarImg, .profile-avatar img")?.getAttribute("src") || "";
+      document.querySelector("#tdAvatarBtn .av-clip img, .pf-avatar img, #headerAvatarImg, #profileAvatarImg, .profile-avatar img")?.getAttribute("src") || "";
 
-    const hostName = safe(s?.profile?.name || u?.displayName || domName || "Player");
-    const hostPhoto =
+    const rawProfilePic =
       s?.profile?.avatarUrl ||
       s?.profile?.photoURL ||
       s?.profile?.picture ||
-      s?.profile?.avatar ||
-      u?.photoURL ||
-      domImg ||
+      (typeof s?.profile?.avatar === "string" && (/^(https?:|data:|blob:|\/)/i.test(s.profile.avatar) ? s.profile.avatar : "")) ||
       "";
+
+    const hostName = safe(s?.profile?.name || u?.displayName || domName || "Player");
+    const hostPhoto = rawProfilePic || domImg || u?.photoURL || "";
     return { name: hostName, photoUrl: String(hostPhoto || "") };
   }
 
   function getPomoDefaults() {
+    const clamp = (v, min, max, fb) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : fb;
+    };
+
     if (typeof window.taskoraGetPomoDefaults === "function") {
       const d = window.taskoraGetPomoDefaults();
       if (d) {
         return {
-          work: Number(d.work) || 25,
-          short: Number(d.short) || 5,
-          long: Number(d.long) || 15,
-          every: Number(d.every) || 4,
+          work: clamp(d.work, 1, 180, 25),
+          short: clamp(d.short, 1, 60, 5),
+          long: clamp(d.long, 1, 120, 15),
+          every: clamp(d.every, 2, 10, 4),
+          rate: Number(d.rate) > 0 ? Number(d.rate) : 0.02,
         };
       }
     }
-    return { work: 25, short: 5, long: 15, every: 4 };
+
+    const s = state()?.settings || {};
+    const domWork = $("cfgPomoWork")?.value;
+    const domShort = $("cfgPomoShort")?.value;
+    const domLong = $("cfgPomoLong")?.value;
+    const domEvery = $("cfgPomoEvery")?.value;
+    const domRate = $("cfgPomoRate")?.value;
+
+    const work = clamp(
+      s.pomoWork ?? s.workMin ?? s.focusWorkMin ?? s.pomodoroWork ?? domWork,
+      1,
+      180,
+      25
+    );
+    const short = clamp(
+      s.pomoShort ?? s.shortMin ?? s.focusShortMin ?? s.pomodoroShort ?? domShort,
+      1,
+      60,
+      5
+    );
+    const long = clamp(
+      s.pomoLong ?? s.longMin ?? s.focusLongMin ?? s.pomodoroLong ?? domLong,
+      1,
+      120,
+      15
+    );
+    const every = clamp(
+      s.pomoEvery ?? s.longEvery ?? s.focusLongEvery ?? s.pomodoroEvery ?? domEvery,
+      2,
+      10,
+      4
+    );
+    const rateRaw = Number(s.pomoRate ?? s.focusRate ?? s.pointsPerSecond ?? domRate);
+
+    return {
+      work,
+      short,
+      long,
+      every,
+      rate: Number.isFinite(rateRaw) && rateRaw > 0 ? rateRaw : 0.02,
+    };
+  }
+
+  function syncCreateFormWithMainTimerDefaults(force = false) {
+    if (createFormGoalTouched && !force) return;
+    const defaults = getPomoDefaults();
+    createForm.goalUnit = "min";
+    createForm.goalValue = defaults.work;
+  }
+
+  function syncMainProfilePhotoSilently() {
+    const host = getHostProfileInfo();
+    if (!playerProfile || !uid || !db) return;
+    const nextPhoto = host.photoUrl || "";
+    if ((playerProfile.photoUrl || "") !== nextPhoto) {
+      playerProfile.photoUrl = nextPhoto;
+      playerProfile.avatarId = "";
+      playerProfile.avatarUrl = "";
+      update(ref(db, "users/" + uid + "/playerProfile"), {
+        photoUrl: nextPhoto,
+        avatarId: "",
+        avatarUrl: "",
+        updatedAt: nowMs(),
+      }).catch(() => {});
+      Object.entries(allChallenges).forEach(([code, ch]) => {
+        if (ch && ch.members?.[uid] && !["completed", "draw", "failed", "cancelled"].includes(ch.status)) {
+          update(ref(db, "challenges/" + code + "/members/" + uid), {
+            photoUrl: nextPhoto,
+            avatarId: "",
+            avatarUrl: "",
+          }).catch(() => {});
+        }
+      });
+    }
   }
 
   function getEffectiveWorkMinutes(ch, task) {
     const defaults = getPomoDefaults();
-    const defaultWork = Math.max(1, Number(task?.focus?.workMin) || Number(defaults.work) || 25);
+    const defaultWork = Math.max(1, Number(defaults.work) || Number(task?.focus?.workMin) || 25);
     const goalMin = Math.max(1, Number(ch?.goalMinutes ?? ch?.goal ?? defaultWork));
     return Math.min(defaultWork, goalMin);
   }
@@ -819,1492 +841,14 @@
   }
 
   /* ==========================================================================
-     TASKORA DUE TASKS ADAPTER & TWO-WAY MINI-TASK SYNC
+     AVATAR HELPERS (MAIN PROFILE PICTURE + CYAN VS CRIMSON DUEL FRAMES)
      ========================================================================== */
-
-  function isTaskCompletedOrArchived(t) {
-    if (!t) return true;
-    if (t.completed === true || t.done === true || t.isCompleted === true || t.archived === true) return true;
-    const st = String(t.status || "").toLowerCase();
-    return st === "completed" || st === "done" || st === "archived" || st === "cancelled";
-  }
-
-  function formatDueBadge(t) {
-    const rawDue = t?.dueDate || t?.deadline || t?.due || t?.dueAt;
-    if (!rawDue) return "Active";
-    const parsed = typeof rawDue === "number" ? new Date(rawDue) : new Date(String(rawDue));
-    if (Number.isNaN(parsed.getTime())) return String(rawDue);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const dueDay = new Date(parsed);
-    dueDay.setHours(0, 0, 0, 0);
-    const diffDays = Math.round((dueDay.getTime() - today.getTime()) / 86400000);
-    if (diffDays < 0) return `${Math.abs(diffDays)}d late`;
-    if (diffDays === 0) return "Today";
-    if (diffDays === 1) return "Tomorrow";
-    return parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  }
-
-  function getAvailableDueProjectsAndTasks() {
-    const s = state() || {};
-    const rawProjects = Array.isArray(s.projects) ? s.projects : [];
-    const rawTasks = Array.isArray(s.tasks) ? s.tasks : [];
-    const rawCats = Array.isArray(s.categories) ? s.categories : [];
-
-    const availableDueTasks = rawTasks.filter(
-      (t) => t && !String(t.id || "").startsWith("__taskora_battle__") && !isTaskCompletedOrArchived(t)
-    );
-
-    const projectMap = new Map();
-    rawProjects.forEach((p) => {
-      if (!p || !p.id || p.archived || p.completed) return;
-      projectMap.set(String(p.id), {
-        id: String(p.id),
-        name: String(p.name || p.title || "Project"),
-        tasks: [],
-      });
-    });
-
-    rawCats.forEach((c) => {
-      if (!c || !c.id) return;
-      const key = "cat_" + String(c.id);
-      if (!projectMap.has(key)) {
-        projectMap.set(key, {
-          id: key,
-          name: String(c.name || "Category"),
-          tasks: [],
-        });
-      }
-    });
-
-    if (!projectMap.has("__general__")) {
-      projectMap.set("__general__", {
-        id: "__general__",
-        name: "All Tasks",
-        tasks: [],
-      });
-    }
-
-    availableDueTasks.forEach((t) => {
-      let pid = "__general__";
-      if (t.projectId && projectMap.has(String(t.projectId))) {
-        pid = String(t.projectId);
-      } else if (t.category && projectMap.has("cat_" + String(t.category))) {
-        pid = "cat_" + String(t.category);
-      }
-
-      const rawSubs = Array.isArray(t.subtasks)
-        ? t.subtasks
-        : Array.isArray(t.miniTasks)
-        ? t.miniTasks
-        : Array.isArray(t.checklist)
-        ? t.checklist
-        : [];
-
-      const availableMiniTasks = rawSubs
-        .filter((st) => st && !st.completed && !st.done && !st.isCompleted)
-        .map((st, idx) => ({
-          id: String(st.id || `${t.id}_sub_${idx}`),
-          title: String(st.title || st.text || st.name || `Mini-task ${idx + 1}`),
-        }));
-
-      projectMap.get(pid).tasks.push({
-        id: String(t.id),
-        title: String(t.title || t.name || "Untitled Task"),
-        dueLabel: formatDueBadge(t),
-        miniTasks: availableMiniTasks,
-      });
-    });
-
-    return Array.from(projectMap.values()).filter((p) => p.tasks.length > 0);
-  }
-
-  function syncMiniTaskCompletionToMainTaskora(mainTaskId, miniTaskId, isCompleted) {
-    try {
-      const s = state();
-      if (!s || !Array.isArray(s.tasks)) return;
-      const task = s.tasks.find((t) => t && String(t.id) === String(mainTaskId));
-      if (!task) return;
-      const lists = [task.subtasks, task.miniTasks, task.checklist].filter(Array.isArray);
-      let updated = false;
-      lists.forEach((arr) => {
-        arr.forEach((st, idx) => {
-          const sid = String(st?.id || `${task.id}_sub_${idx}`);
-          if (sid === String(miniTaskId)) {
-            if ("completed" in st) st.completed = !!isCompleted;
-            if ("done" in st) st.done = !!isCompleted;
-            if ("isCompleted" in st) st.isCompleted = !!isCompleted;
-            if (!("completed" in st) && !("done" in st)) st.completed = !!isCompleted;
-            updated = true;
-          }
-        });
-      });
-      if (updated) {
-        save();
-        if (typeof window.renderTasks === "function") window.renderTasks();
-        if (typeof window.renderAll === "function") window.renderAll();
-      }
-    } catch (_) {}
-  }
-
-  function syncTaskSelectionForm(formObj) {
-    const projects = getAvailableDueProjectsAndTasks();
-    if (projects.length === 0) {
-      formObj.projectId = "";
-      formObj.mainTaskId = "";
-      formObj.selectedMiniTaskIds = [];
-      return { projects: [], proj: null, mainTask: null, availableMiniTasks: [] };
-    }
-
-    if (!projects.some((p) => p.id === formObj.projectId)) {
-      formObj.projectId = projects[0].id;
-    }
-    const proj = projects.find((p) => p.id === formObj.projectId) || projects[0];
-
-    if (!proj.tasks.some((t) => t.id === formObj.mainTaskId)) {
-      const withMinis = proj.tasks.find((t) => t.miniTasks.length > 0);
-      formObj.mainTaskId = (withMinis || proj.tasks[0]).id;
-    }
-    const mainTask = proj.tasks.find((t) => t.id === formObj.mainTaskId) || proj.tasks[0];
-    const availableMiniTasks = mainTask.miniTasks || [];
-    const validIds = new Set(availableMiniTasks.map((m) => m.id));
-    formObj.selectedMiniTaskIds = (formObj.selectedMiniTaskIds || []).filter((id) => validIds.has(id));
-
-    return { projects, proj, mainTask, availableMiniTasks };
-  }
-
-  function renderCustomDropdown({ id, icon, selectedTitle, badgeText, items, onSelectFn }) {
-    const isOpen = openCustomDropdown === id;
-    return `
-      <div class="tka-dd" data-dd-id="${esc(id)}">
-        <button
-          type="button"
-          class="tka-dd-trigger ${isOpen ? "open" : ""}"
-          aria-expanded="${isOpen ? "true" : "false"}"
-          onclick="taskoraToggleCustomDropdown('${escJsAttr(id)}', event)"
-        >
-          <span class="tka-dd-icon"><i class="fa-solid ${esc(icon)}"></i></span>
-          <span class="tka-dd-val">${esc(selectedTitle)}</span>
-          ${badgeText ? `<span class="tka-dd-pill">${esc(badgeText)}</span>` : ""}
-          <span class="tka-dd-chev"><i class="fa-solid fa-chevron-down"></i></span>
-        </button>
-        ${
-          isOpen
-            ? `
-          <div class="tka-dd-menu" role="listbox">
-            ${items
-              .map(
-                (it) => `
-              <button
-                type="button"
-                role="option"
-                aria-selected="${it.selected ? "true" : "false"}"
-                class="tka-dd-item ${it.selected ? "selected" : ""}"
-                onclick="${onSelectFn}('${escJsAttr(it.value)}')"
-              >
-                <div style="min-width:0;flex:1;">
-                  <div class="tka-dd-item-title">${esc(it.title)}</div>
-                  ${it.subtitle ? `<div class="tka-dd-item-sub">${esc(it.subtitle)}</div>` : ""}
-                </div>
-                <span class="tka-dd-radio">${it.selected ? '<i class="fa-solid fa-check"></i>' : ""}</span>
-              </button>
-            `
-              )
-              .join("")}
-          </div>
-        `
-            : ""
-        }
-      </div>
-    `;
-  }
-
-  function buildPrivateSelectionPayload(formObj) {
-    const { proj, mainTask, availableMiniTasks } = syncTaskSelectionForm(formObj);
-    if (!proj || !mainTask) {
-      throw Error("Add an active task with mini-tasks in Taskora first.");
-    }
-    const chosen = availableMiniTasks
-      .filter((m) => formObj.selectedMiniTaskIds.includes(m.id))
-      .map((m) => ({
-        id: m.id,
-        title: m.title,
-        completed: false,
-        completedAt: null,
-      }));
-    return {
-      uid,
-      projectId: proj.id,
-      projectName: proj.name,
-      mainTaskId: mainTask.id,
-      mainTaskTitle: mainTask.title,
-      miniTasks: chosen,
-      selectedCount: chosen.length,
-      completedCount: 0,
-      miniTaskScore: 0,
-      lockedAt: nowMs(),
-    };
-  }
-
-  function renderTaskSelectorUI(formObj, prefix) {
-    const { projects, proj, mainTask, availableMiniTasks } = syncTaskSelectionForm(formObj);
-    const selectedSet = new Set(formObj.selectedMiniTaskIds || []);
-
-    if (projects.length === 0 || !proj || !mainTask) {
-      return `
-        <div class="tka-panel" style="padding:14px;margin-bottom:14px;border-color:rgba(251,191,36,0.4);">
-          <div style="font-size:13px;font-weight:800;color:#fbbf24;">No Active Tasks Found</div>
-          <p style="font-size:11.5px;color:#cbd5e1;margin:4px 0 10px;">Add a task with mini-tasks in Taskora first.</p>
-          <button type="button" class="tka-btn tka-btn-purple" style="width:100%;min-height:40px;" onclick="taskoraExitChallengeToMain()">
-            <i class="fa-solid fa-plus"></i> Add Tasks in Taskora
-          </button>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="tka-panel" style="padding:14px;margin-bottom:14px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <span style="font-size:11px;font-weight:800;color:#e2e8f0;display:inline-flex;align-items:center;gap:6px;">
-            <i class="fa-solid fa-lock" style="color:#a78bfa;font-size:10px;"></i> Private Task Loadout
-          </span>
-          <span class="tka-mono" style="font-size:10px;font-weight:800;color:#fbbf24;">+${POINTS_PER_FOCUS_MIN}/min · +${POINTS_PER_MINI_TASK}/task</span>
-        </div>
-
-        <div style="margin-bottom:9px;">
-          ${renderCustomDropdown({
-            id: `${prefix}-project`,
-            icon: "fa-folder",
-            selectedTitle: proj.name,
-            badgeText: `${proj.tasks.length}`,
-            items: projects.map((p) => ({
-              value: p.id,
-              title: p.name,
-              subtitle: `${p.tasks.length} task${p.tasks.length === 1 ? "" : "s"}`,
-              selected: p.id === proj.id,
-            })),
-            onSelectFn: `taskoraSelectBattleProject_${prefix}`,
-          })}
-        </div>
-
-        <div style="margin-bottom:11px;">
-          ${renderCustomDropdown({
-            id: `${prefix}-task`,
-            icon: "fa-bullseye",
-            selectedTitle: mainTask.title,
-            badgeText: mainTask.dueLabel,
-            items: proj.tasks.map((t) => ({
-              value: t.id,
-              title: t.title,
-              subtitle: `${t.dueLabel} · ${t.miniTasks.length} mini-task${t.miniTasks.length === 1 ? "" : "s"}`,
-              selected: t.id === mainTask.id,
-            })),
-            onSelectFn: `taskoraSelectBattleMainTask_${prefix}`,
-          })}
-        </div>
-
-        <div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;">
-            <span style="font-size:11px;font-weight:700;color:#cbd5e1;">Mini-Tasks (${selectedSet.size}/${availableMiniTasks.length})</span>
-            ${
-              availableMiniTasks.length > 1
-                ? `<button type="button" onclick="taskoraSelectAllMiniTasks('${escJsAttr(prefix)}')" style="background:transparent;border:none;color:#fbbf24;font-size:11px;font-weight:800;cursor:pointer;padding:0;">
-                    ${selectedSet.size === availableMiniTasks.length ? "Clear" : "Select all"}
-                  </button>`
-                : ""
-            }
-          </div>
-
-          <div style="display:flex;flex-direction:column;gap:6px;max-height:155px;overflow-y:auto;">
-            ${
-              availableMiniTasks.length
-                ? availableMiniTasks
-                    .map((mt) => {
-                      const checked = selectedSet.has(mt.id);
-                      return `
-                        <label class="tka-mini-opt ${checked ? "checked" : ""}">
-                          <input
-                            type="checkbox"
-                            ${checked ? "checked" : ""}
-                            onchange="taskoraToggleBattleMiniTask('${escJsAttr(prefix)}', '${escJsAttr(mt.id)}')"
-                          />
-                          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;">${esc(
-                            mt.title
-                          )}</span>
-                          <span class="tka-mono" style="font-size:10px;font-weight:800;color:#fbbf24;flex-shrink:0;">+${POINTS_PER_MINI_TASK}</span>
-                        </label>
-                      `;
-                    })
-                    .join("")
-                : `<div style="font-size:11px;color:#94a3b8;padding:10px;text-align:center;background:rgba(15,12,41,0.5);border:1px dashed rgba(255,255,255,0.14);border-radius:14px;">
-                    No incomplete mini-tasks on this task.
-                  </div>`
-            }
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  /* ==========================================================================
-     ARCADE ROYAL INDIGO-VIOLET + GOLD + CYAN/CRIMSON THEME STYLES
-     ========================================================================== */
-
-  function getUnreadNotificationCount() {
-    const s = state();
-    if (s && Array.isArray(s.notifications)) {
-      const unread = s.notifications.filter((n) => n && !n.read).length;
-      if (unread > 0) return unread;
-    }
-    const hostBadge = $("bellBadge");
-    if (hostBadge && !hostBadge.classList.contains("hidden")) {
-      const parsed = parseInt(hostBadge.textContent || "0", 10);
-      if (Number.isFinite(parsed) && parsed > 0) return parsed;
-    }
-    return 0;
-  }
-
-  function syncNotificationBadge() {
-    const count = getUnreadNotificationCount();
-    document.querySelectorAll(".tka-bell-badge").forEach((el) => {
-      if (count > 0) {
-        el.textContent = count > 99 ? "99+" : String(count);
-        el.classList.remove("tka-hidden");
-      } else {
-        el.classList.add("tka-hidden");
-      }
-    });
-  }
-
-  function syncTaskoraThemeTokens() {
-    syncNotificationBadge();
-  }
-
-  function injectArenaStyles() {
-    if ($("tkaArenaStyles")) return;
-    const style = document.createElement("style");
-    style.id = "tkaArenaStyles";
-    style.textContent = `
-      :root {
-        --tka-bg-deep: #0b0924;
-        --tka-bg-mid: #16113a;
-        --tka-panel: rgba(29, 23, 68, 0.84);
-        --tka-panel-dark: rgba(16, 13, 44, 0.88);
-        --tka-gold: #fbbf24;
-        --tka-gold-deep: #f59e0b;
-        --tka-cyan: #38bdf8;
-        --tka-crimson: #f43f5e;
-        --tka-emerald: #34d399;
-        --tka-purple: #6d28d9;
-        --tka-border: rgba(167, 139, 250, 0.22);
-      }
-      body.tka-no-scroll {
-        overflow: hidden !important;
-      }
-      .tka-legacy-hidden {
-        display: none !important;
-      }
-
-      /* FULLSCREEN ATMOSPHERIC ROYAL INDIGO-VIOLET ARENA */
-      #tkaFullArena {
-        position: fixed !important;
-        inset: 0 !important;
-        width: 100vw;
-        width: 100dvw;
-        height: 100vh;
-        height: 100dvh;
-        z-index: 9980 !important;
-        background:
-          radial-gradient(75% 42% at 50% 8%, rgba(124, 58, 237, 0.42) 0%, transparent 70%),
-          radial-gradient(50% 35% at 12% 28%, rgba(56, 189, 248, 0.16) 0%, transparent 70%),
-          radial-gradient(50% 35% at 88% 28%, rgba(244, 63, 94, 0.16) 0%, transparent 70%),
-          linear-gradient(180deg, #16113a 0%, #0e0b2b 52%, #09071e 100%) !important;
-        color: #ffffff;
-        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-        display: none;
-        flex-direction: column;
-        overflow-y: auto;
-        overflow-x: hidden;
-        -webkit-overflow-scrolling: touch;
-      }
-      #tkaFullArena.active {
-        display: flex !important;
-      }
-
-      /* TOP HEADER BAR (Matches Screenshot 1, 2, 3, 6) */
-      .tka-topbar {
-        position: sticky !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        z-index: 40 !important;
-        width: 100% !important;
-        background: rgba(16, 13, 44, 0.78) !important;
-        backdrop-filter: blur(20px);
-        -webkit-backdrop-filter: blur(20px);
-        border-bottom: 1px solid rgba(167, 139, 250, 0.14);
-        padding-top: env(safe-area-inset-top, 0px);
-        flex-shrink: 0;
-      }
-      .tka-topbar-inner {
-        width: 100% !important;
-        max-width: 32rem !important;
-        margin: 0 auto !important;
-        padding: 0 16px !important;
-        height: 3.6rem !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: space-between !important;
-        gap: 10px !important;
-      }
-      .tka-topbar-left {
-        display: flex !important;
-        align-items: center !important;
-        gap: 10px !important;
-        min-width: 0 !important;
-        flex: 1 1 auto !important;
-      }
-      .tka-topbar-right {
-        display: flex !important;
-        align-items: center !important;
-        gap: 10px !important;
-        flex-shrink: 0 !important;
-      }
-      .tka-icon-btn {
-        position: relative;
-        width: 36px;
-        height: 36px;
-        border-radius: 12px;
-        background: rgba(255, 255, 255, 0.07);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        color: #f8fafc;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: transform 0.14s ease, background-color 0.18s ease;
-        flex-shrink: 0;
-      }
-      .tka-icon-btn:active { transform: scale(0.93); }
-
-      .tka-bell-badge {
-        position: absolute;
-        top: -4px;
-        right: -4px;
-        min-width: 17px;
-        height: 17px;
-        padding: 0 4px;
-        border-radius: 9999px;
-        background: #f43f5e;
-        color: #ffffff;
-        font-size: 9.5px;
-        font-weight: 800;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border: 2px solid #120e33;
-      }
-
-      .tka-arena-body {
-        position: relative;
-        z-index: 1;
-        width: 100%;
-        max-width: 32rem;
-        margin: 0 auto;
-        padding: 12px 16px calc(86px + env(safe-area-inset-bottom, 0px));
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-      }
-
-      /* BOTTOM ARCADE NAVIGATION BAR (Matches Screenshot 1: Home / Stats / Battles / Settings) */
-      .tka-bottom-dock {
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        z-index: 45;
-        background: rgba(14, 11, 41, 0.92);
-        backdrop-filter: blur(22px);
-        -webkit-backdrop-filter: blur(22px);
-        border-top: 1px solid rgba(167, 139, 250, 0.18);
-        padding: 8px 16px calc(10px + env(safe-area-inset-bottom, 0px));
-      }
-      .tka-bottom-dock-inner {
-        max-width: 32rem;
-        margin: 0 auto;
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 6px;
-      }
-      .tka-dock-item {
-        background: transparent;
-        border: none;
-        color: #8b85b1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-        font-size: 10.5px;
-        font-weight: 700;
-        cursor: pointer;
-        padding: 4px 2px;
-        transition: color 0.16s ease, transform 0.14s ease;
-      }
-      .tka-dock-item i { font-size: 16px; }
-      .tka-dock-item.active {
-        color: #fbbf24;
-      }
-      .tka-dock-item:active { transform: scale(0.94); }
-
-      .tka-root {
-        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-        color: #ffffff;
-        width: 100%;
-        box-sizing: border-box;
-      }
-      #tkaFullArena *, #tkaFullArena *::before, #tkaFullArena *::after,
-      #battleTimerScreen *, #battleResultModal *, #tkaConfirmCancelModal *,
-      #taskoraNameEditModal *, #tkaErrorPopupModal *, #chPointsModal * {
-        box-sizing: border-box;
-      }
-      .tka-hidden { display: none !important; }
-      .tka-mono {
-        font-family: 'JetBrains Mono', 'Plus Jakarta Sans', monospace;
-        font-variant-numeric: tabular-nums;
-      }
-
-      /* HERO BANNER & GOLD 3D-STYLED ARCADE TITLE */
-      .tka-hero-stage {
-        position: relative;
-        text-align: center;
-        padding: 6px 8px 16px;
-        overflow: hidden;
-      }
-      .tka-hero-rays {
-        position: absolute;
-        inset: -20px;
-        background: radial-gradient(circle at 50% 34%, rgba(251, 191, 36, 0.24) 0%, rgba(139, 92, 246, 0.18) 42%, transparent 72%);
-        pointer-events: none;
-        z-index: 0;
-      }
-      .tka-hero-title {
-        position: relative;
-        z-index: 1;
-        font-size: 31px;
-        font-weight: 900;
-        letter-spacing: -0.02em;
-        line-height: 1.08;
-        margin: 4px 0 6px;
-        background: linear-gradient(180deg, #fef08a 0%, #fbbf24 55%, #d97706 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        filter: drop-shadow(0 3px 0 #3b1d06) drop-shadow(0 8px 20px rgba(245, 158, 11, 0.35));
-      }
-
-      /* PANELS & CARDS */
-      .tka-panel {
-        background: var(--tka-panel);
-        backdrop-filter: blur(18px);
-        -webkit-backdrop-filter: blur(18px);
-        border: 1px solid var(--tka-border);
-        border-radius: 22px;
-        box-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-        animation: tkaCardIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
-      }
-      .tka-subcard {
-        background: rgba(20, 16, 52, 0.85);
-        border: 1px solid rgba(167, 139, 250, 0.2);
-        border-radius: 18px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-      }
-      @keyframes tkaCardIn {
-        from { opacity: 0; transform: translateY(10px) scale(0.985); }
-        to { opacity: 1; transform: none; }
-      }
-
-      /* BUTTONS (Pill Gold Primary & Purple Outline Secondary from Screenshot 1 & 2) */
-      .tka-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 9px;
-        min-height: 50px;
-        padding: 12px 18px;
-        border-radius: 999px;
-        border: none;
-        font-size: 14.5px;
-        font-weight: 800;
-        letter-spacing: 0.01em;
-        cursor: pointer;
-        transition: transform 0.14s ease, filter 0.18s ease, box-shadow 0.18s ease;
-      }
-      .tka-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-      .tka-btn:hover:not(:disabled) { filter: brightness(1.06); }
-      .tka-btn:active:not(:disabled) { transform: scale(0.97); }
-
-      .tka-btn-gold {
-        background: linear-gradient(180deg, #fcd34d 0%, #fbbf24 45%, #f59e0b 100%);
-        color: #1c1305;
-        box-shadow: 0 10px 24px -6px rgba(245, 158, 11, 0.55), inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
-      }
-      .tka-btn-purple-outline {
-        background: rgba(30, 24, 72, 0.85);
-        border: 1.5px solid rgba(167, 139, 250, 0.45);
-        color: #ffffff;
-        box-shadow: 0 8px 20px -8px rgba(109, 40, 217, 0.5);
-      }
-      .tka-btn-purple {
-        background: linear-gradient(180deg, #7c3aed 0%, #5b21b6 100%);
-        color: #ffffff;
-        box-shadow: 0 10px 24px -8px rgba(124, 58, 237, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-      }
-      .tka-btn-coral {
-        background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%);
-        color: #ffffff;
-        box-shadow: 0 10px 22px -8px rgba(225, 29, 72, 0.55);
-      }
-      .tka-btn-ghost {
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        color: #f1f5f9;
-      }
-
-      /* PLAYER DUEL RING FRAMES (Cyan Left vs Crimson Right from Screenshot 1, 4, 5) */
-      .tka-duel-ring {
-        position: relative;
-        border-radius: 50%;
-        padding: 3px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        overflow: visible;
-      }
-      .tka-duel-ring.cyan {
-        background: linear-gradient(135deg, #38bdf8, #0284c7);
-        box-shadow: 0 0 22px rgba(56, 189, 248, 0.55);
-      }
-      .tka-duel-ring.crimson {
-        background: linear-gradient(135deg, #fb7185, #e11d48);
-        box-shadow: 0 0 22px rgba(244, 63, 94, 0.55);
-      }
-      .tka-duel-ring.gold {
-        background: linear-gradient(135deg, #fef08a, #f59e0b);
-        box-shadow: 0 0 26px rgba(251, 191, 36, 0.65);
-      }
-      .tka-duel-inner {
-        width: 100%;
-        height: 100%;
-        border-radius: 50%;
-        background: #17133b;
-        overflow: hidden;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: 900;
-        color: #ffffff;
-      }
-      .tka-duel-inner img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-      }
-      .tka-winner-crown {
-        position: absolute;
-        top: -19px;
-        left: 50%;
-        transform: translateX(-50%);
-        filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.5));
-        z-index: 5;
-      }
-
-      /* LIGHTNING VS CREST */
-      .tka-vs-bolt {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 22px;
-        font-weight: 900;
-        font-style: italic;
-        letter-spacing: -0.04em;
-        background: linear-gradient(180deg, #fef08a 0%, #fbbf24 55%, #ea580c 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        filter: drop-shadow(0 2px 10px rgba(251, 191, 36, 0.65));
-        user-select: none;
-        flex-shrink: 0;
-      }
-
-      /* YOUR BATTLES ACTIVE CARD (Matches Screenshot 1 Gradient Card) */
-      .tka-active-match-card {
-        position: relative;
-        width: 100%;
-        padding: 14px 16px;
-        border-radius: 22px;
-        background: linear-gradient(115deg, rgba(30, 58, 138, 0.72) 0%, rgba(88, 28, 135, 0.75) 52%, rgba(159, 18, 57, 0.68) 100%);
-        border: 1px solid rgba(196, 181, 253, 0.28);
-        box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-        cursor: pointer;
-        text-align: left;
-        transition: transform 0.16s ease;
-      }
-      .tka-active-match-card:active { transform: scale(0.985); }
-
-      /* CREATE BATTLE MODE CARDS (Matches Screenshot 2) */
-      .tka-mode-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-        margin-bottom: 18px;
-      }
-      .tka-mode-card {
-        text-align: center;
-        padding: 16px 12px;
-        border-radius: 20px;
-        background: rgba(29, 23, 68, 0.78);
-        border: 2px solid rgba(139, 92, 246, 0.28);
-        color: #ffffff;
-        cursor: pointer;
-        transition: all 0.18s ease;
-      }
-      .tka-mode-card.active {
-        background: radial-gradient(120% 100% at 50% 0%, rgba(251, 191, 36, 0.18) 0%, rgba(35, 28, 82, 0.92) 75%);
-        border-color: #fbbf24;
-        box-shadow: 0 0 24px -4px rgba(251, 191, 36, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-      }
-
-      /* CREATE BATTLE SETTINGS ROWS (Matches Screenshot 2: Stake Points - 100 +, Focus Goal, Deadline) */
-      .tka-setting-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 12px 0;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      }
-      .tka-setting-row:last-child { border-bottom: none; }
-
-      .tka-stepper {
-        display: inline-flex;
-        align-items: center;
-        gap: 12px;
-        padding: 5px 8px;
-        border-radius: 999px;
-        background: rgba(13, 10, 38, 0.85);
-        border: 1px solid rgba(167, 139, 250, 0.25);
-      }
-      .tka-stepper-btn {
-        width: 28px;
-        height: 28px;
-        border-radius: 50%;
-        border: none;
-        background: rgba(124, 58, 237, 0.42);
-        color: #ffffff;
-        font-size: 14px;
-        font-weight: 800;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-      }
-      .tka-stepper-btn:active { transform: scale(0.9); }
-
-      .tka-pill-select {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 7px 14px;
-        border-radius: 999px;
-        background: rgba(13, 10, 38, 0.85);
-        border: 1px solid rgba(167, 139, 250, 0.28);
-        color: #ffffff;
-        font-size: 13px;
-        font-weight: 700;
-        cursor: pointer;
-      }
-
-      /* WAITING ROOM DASHED CODE BOX & SILHOUETTE DUEL STAGE (Matches Screenshot 3) */
-      .tka-room-stage {
-        position: relative;
-        border-radius: 26px;
-        padding: 22px 16px 24px;
-        text-align: center;
-        overflow: hidden;
-        background:
-          radial-gradient(60% 45% at 15% 45%, rgba(56, 189, 248, 0.22) 0%, transparent 70%),
-          radial-gradient(60% 45% at 85% 45%, rgba(244, 63, 94, 0.22) 0%, transparent 70%),
-          linear-gradient(180deg, rgba(24, 19, 62, 0.94) 0%, rgba(13, 10, 38, 0.98) 100%);
-        border: 1px solid rgba(167, 139, 250, 0.25);
-        box-shadow: 0 22px 44px -18px rgba(0, 0, 0, 0.85);
-      }
-      .tka-code-dashed-box {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 12px;
-        padding: 13px 24px;
-        margin: 14px auto;
-        border-radius: 18px;
-        background: rgba(14, 18, 48, 0.88);
-        border: 1.5px dashed rgba(56, 189, 248, 0.65);
-        box-shadow: 0 0 28px rgba(56, 189, 248, 0.22);
-        cursor: pointer;
-      }
-      .tka-neon-spinner {
-        width: 56px;
-        height: 56px;
-        margin: 18px auto 14px;
-        border-radius: 50%;
-        border: 3.5px solid rgba(139, 92, 246, 0.22);
-        border-top-color: #38bdf8;
-        border-right-color: #a855f7;
-        box-shadow: 0 0 22px rgba(56, 189, 248, 0.4);
-        animation: tkaSpin 1.1s linear infinite;
-      }
-      @keyframes tkaSpin {
-        from { transform: rotate(0deg); }
-        to { transform: rotate(360deg); }
-      }
-
-      /* ACTIVE FOCUS BATTLE HUD (Matches Screenshot 4: Emerald Glow Ring + Stay Focused Pill) */
-      #battleTimerScreen.tka-upgraded {
-        position: fixed !important;
-        inset: 0 !important;
-        width: 100vw;
-        width: 100dvw;
-        height: 100dvh;
-        z-index: 9990 !important;
-        background:
-          radial-gradient(60% 42% at 15% 24%, rgba(56, 189, 248, 0.18) 0%, transparent 70%),
-          radial-gradient(60% 42% at 85% 24%, rgba(244, 63, 94, 0.18) 0%, transparent 70%),
-          radial-gradient(65% 45% at 50% 62%, rgba(52, 211, 153, 0.12) 0%, transparent 72%),
-          linear-gradient(180deg, #16113a 0%, #0d0a29 58%, #08061a 100%) !important;
-        color: #ffffff;
-        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-        display: none;
-        flex-direction: column;
-        overflow-y: auto;
-        overflow-x: hidden;
-        -webkit-overflow-scrolling: touch;
-      }
-      #battleTimerScreen.tka-upgraded.active {
-        display: flex !important;
-      }
-      #battleTimerScreen.tka-upgraded.tka-layout-cyber_neon {
-        background:
-          radial-gradient(65% 45% at 20% 20%, rgba(6, 182, 212, 0.28) 0%, transparent 70%),
-          radial-gradient(65% 45% at 80% 75%, rgba(217, 70, 239, 0.22) 0%, transparent 70%),
-          linear-gradient(180deg, #06182c 0%, #070d24 58%, #040714 100%) !important;
-      }
-      #battleTimerScreen.tka-upgraded.tka-layout-crimson_colosseum {
-        background:
-          radial-gradient(65% 45% at 50% 18%, rgba(244, 63, 94, 0.28) 0%, transparent 70%),
-          radial-gradient(60% 45% at 80% 80%, rgba(245, 158, 11, 0.18) 0%, transparent 70%),
-          linear-gradient(180deg, #2a0a18 0%, #170818 58%, #0b040d 100%) !important;
-      }
-      #battleTimerScreen.tka-upgraded.tka-layout-emerald_dojo {
-        background:
-          radial-gradient(65% 45% at 50% 20%, rgba(16, 185, 129, 0.26) 0%, transparent 70%),
-          radial-gradient(60% 45% at 20% 80%, rgba(56, 189, 248, 0.15) 0%, transparent 70%),
-          linear-gradient(180deg, #06241e 0%, #07171a 58%, #040c0f 100%) !important;
-      }
-      .tka-room-stage.tka-layout-cyber_neon {
-        background:
-          radial-gradient(65% 45% at 20% 25%, rgba(6, 182, 212, 0.28) 0%, transparent 70%),
-          linear-gradient(180deg, rgba(8, 28, 52, 0.95) 0%, rgba(5, 12, 30, 0.98) 100%);
-        border-color: rgba(34, 211, 238, 0.4);
-      }
-      .tka-room-stage.tka-layout-crimson_colosseum {
-        background:
-          radial-gradient(65% 45% at 50% 25%, rgba(244, 63, 94, 0.28) 0%, transparent 70%),
-          linear-gradient(180deg, rgba(46, 12, 28, 0.95) 0%, rgba(20, 6, 18, 0.98) 100%);
-        border-color: rgba(251, 113, 133, 0.4);
-      }
-      .tka-room-stage.tka-layout-emerald_dojo {
-        background:
-          radial-gradient(65% 45% at 50% 25%, rgba(16, 185, 129, 0.26) 0%, transparent 70%),
-          linear-gradient(180deg, rgba(8, 38, 32, 0.95) 0%, rgba(5, 20, 22, 0.98) 100%);
-        border-color: rgba(52, 211, 153, 0.4);
-      }
-
-      /* BREAK-ONLY BATTLE CHAT */
-      .tka-chat-card {
-        background: rgba(16, 13, 44, 0.88);
-        border: 1px solid rgba(167, 139, 250, 0.26);
-        border-radius: 18px;
-        padding: 10px 12px;
-        margin-bottom: 8px;
-      }
-      .tka-chat-card.unlocked {
-        border-color: rgba(251, 191, 36, 0.5);
-        box-shadow: 0 0 20px -6px rgba(251, 191, 36, 0.35);
-      }
-      .tka-chat-feed {
-        max-height: 96px;
-        overflow-y: auto;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        margin: 8px 0;
-        padding-right: 2px;
-      }
-      .tka-chat-msg {
-        max-width: 82%;
-        padding: 6px 10px;
-        border-radius: 13px;
-        font-size: 11.5px;
-        line-height: 1.35;
-        word-break: break-word;
-      }
-      .tka-chat-msg.mine {
-        align-self: flex-end;
-        background: linear-gradient(135deg, rgba(37, 99, 235, 0.55), rgba(56, 189, 248, 0.35));
-        border: 1px solid rgba(56, 189, 248, 0.45);
-        color: #ffffff;
-      }
-      .tka-chat-msg.theirs {
-        align-self: flex-start;
-        background: rgba(136, 19, 55, 0.45);
-        border: 1px solid rgba(251, 113, 133, 0.4);
-        color: #ffe4e6;
-      }
-      .tka-timer-shell {
-        width: 100%;
-        max-width: 30rem;
-        margin: 0 auto;
-        padding: max(12px, env(safe-area-inset-top, 12px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-      }
-      .tka-emerald-ring-wrap {
-        position: relative;
-        width: clamp(228px, 60vw, 266px);
-        height: clamp(228px, 60vw, 266px);
-        margin: 4px auto;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .tka-emerald-ring-wrap.engaged {
-        filter: drop-shadow(0 0 26px rgba(52, 211, 153, 0.45));
-      }
-      .tka-ring-center-btn {
-        width: 44px;
-        height: 44px;
-        border-radius: 50%;
-        border: none;
-        background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
-        color: #ffffff;
-        font-size: 15px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 6px 18px rgba(37, 99, 235, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-        cursor: pointer;
-        margin-top: 10px;
-        transition: transform 0.14s ease;
-      }
-      .tka-ring-center-btn:active { transform: scale(0.92); }
-      .tka-ring-center-btn.paused {
-        background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%);
-        color: #1c1305;
-        box-shadow: 0 6px 18px rgba(245, 158, 11, 0.55);
-      }
-      .tka-stay-focused-pill {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        padding: 11px 18px;
-        border-radius: 16px;
-        background: rgba(24, 19, 62, 0.85);
-        border: 1px solid rgba(167, 139, 250, 0.24);
-        font-size: 13px;
-        font-weight: 700;
-        color: #f8fafc;
-      }
-
-      /* HISTORY FILTER PILLS (Matches Screenshot 6: All / Wins / Losses) */
-      .tka-filter-row {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 8px;
-        margin-bottom: 14px;
-      }
-      .tka-filter-pill {
-        padding: 9px 12px;
-        border-radius: 999px;
-        border: 1px solid rgba(167, 139, 250, 0.22);
-        background: rgba(29, 23, 68, 0.78);
-        color: #cbd5e1;
-        font-size: 12.5px;
-        font-weight: 800;
-        cursor: pointer;
-        transition: all 0.16s ease;
-      }
-      .tka-filter-pill.active {
-        background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 100%);
-        border-color: #fbbf24;
-        color: #1c1305;
-        box-shadow: 0 6px 16px -4px rgba(245, 158, 11, 0.5);
-      }
-
-      /* INPUTS & DROPDOWNS */
-      .tka-input {
-        width: 100%;
-        padding: 11px 14px;
-        border-radius: 14px;
-        background: rgba(13, 10, 38, 0.88);
-        border: 1px solid rgba(167, 139, 250, 0.25);
-        color: #ffffff;
-        font-size: 13.5px;
-        font-weight: 600;
-        outline: none;
-      }
-      .tka-input:focus {
-        border-color: #fbbf24;
-        box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.2);
-      }
-      .tka-label {
-        display: block;
-        font-size: 11px;
-        font-weight: 800;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: #c4b5fd;
-        margin-bottom: 6px;
-      }
-
-      .tka-dd { position: relative; width: 100%; }
-      .tka-dd-trigger {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 10px 13px;
-        border-radius: 14px;
-        background: rgba(13, 10, 38, 0.88);
-        border: 1px solid rgba(167, 139, 250, 0.25);
-        color: #ffffff;
-        font-size: 13px;
-        font-weight: 700;
-        text-align: left;
-        cursor: pointer;
-      }
-      .tka-dd-icon { color: #fbbf24; font-size: 12px; flex-shrink: 0; }
-      .tka-dd-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .tka-dd-pill {
-        font-size: 10px;
-        font-weight: 800;
-        color: #e9d5ff;
-        background: rgba(124, 58, 237, 0.35);
-        padding: 2px 8px;
-        border-radius: 999px;
-      }
-      .tka-dd-menu {
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: calc(100% + 6px);
-        z-index: 60;
-        max-height: 210px;
-        overflow-y: auto;
-        padding: 6px;
-        border-radius: 16px;
-        background: #141038;
-        border: 1px solid rgba(167, 139, 250, 0.35);
-        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.85);
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-      .tka-dd-item {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 8px 10px;
-        border-radius: 11px;
-        border: none;
-        background: transparent;
-        color: #ffffff;
-        text-align: left;
-        cursor: pointer;
-      }
-      .tka-dd-item.selected { background: rgba(251, 191, 36, 0.16); }
-      .tka-dd-item-title { font-size: 12.5px; font-weight: 700; }
-      .tka-dd-item-sub { font-size: 10.5px; color: #a5b4fc; }
-      .tka-dd-radio {
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        border: 1.5px solid rgba(255, 255, 255, 0.25);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 9px;
-      }
-      .tka-dd-item.selected .tka-dd-radio {
-        background: #fbbf24;
-        border-color: #fbbf24;
-        color: #1c1305;
-      }
-
-      .tka-mini-opt {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 9px 11px;
-        border-radius: 13px;
-        background: rgba(13, 10, 38, 0.85);
-        border: 1px solid rgba(167, 139, 250, 0.2);
-        cursor: pointer;
-        font-size: 12px;
-        color: #f8fafc;
-      }
-      .tka-mini-opt.checked {
-        background: rgba(52, 211, 153, 0.14);
-        border-color: rgba(52, 211, 153, 0.45);
-      }
-
-      .tka-gamer-grid {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 8px;
-        max-height: 220px;
-        overflow-y: auto;
-        padding-right: 2px;
-      }
-      .tka-gamer-opt {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 5px;
-        padding: 7px 4px;
-        border-radius: 14px;
-        background: rgba(13, 10, 38, 0.82);
-        border: 1.5px solid rgba(167, 139, 250, 0.22);
-        color: #e2e8f0;
-        cursor: pointer;
-      }
-      .tka-gamer-opt.selected {
-        border-color: #fbbf24;
-        background: rgba(251, 191, 36, 0.16);
-        color: #ffffff;
-      }
-      .tka-gamer-badge {
-        width: 40px;
-        height: 40px;
-        border-radius: 50%;
-        overflow: hidden;
-      }
-      .tka-gamer-badge img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
-      .tka-status-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 10px 14px;
-        margin-bottom: 12px;
-        border-radius: 14px;
-        background: rgba(124, 58, 237, 0.28);
-        border: 1px solid rgba(196, 181, 253, 0.4);
-        color: #ffffff;
-        font-size: 12px;
-        font-weight: 600;
-      }
-      .tka-status-close {
-        background: transparent;
-        border: none;
-        color: #e2e8f0;
-        cursor: pointer;
-      }
-
-      /* MODALS */
-      .tka-modal-backdrop,
-      #battleResultModal.tka-upgraded {
-        position: fixed !important;
-        inset: 0 !important;
-        z-index: 10010 !important;
-        background:
-          radial-gradient(60% 45% at 50% 25%, rgba(124, 58, 237, 0.45) 0%, transparent 72%),
-          rgba(9, 7, 30, 0.92) !important;
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-        overflow-y: auto;
-      }
-      #taskoraNameEditModal, #chPointsModal { z-index: 10025 !important; }
-      #tkaConfirmCancelModal {
-        position: fixed !important;
-        inset: 0 !important;
-        z-index: 10035 !important;
-        background: rgba(9, 7, 30, 0.88) !important;
-        backdrop-filter: blur(14px);
-        display: none !important;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-      }
-      #tkaErrorPopupModal {
-        position: fixed !important;
-        inset: 0 !important;
-        z-index: 10045 !important;
-        background: rgba(9, 7, 30, 0.9) !important;
-        backdrop-filter: blur(14px);
-        display: none !important;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-      }
-      #tkaConfirmCancelModal.active,
-      #tkaErrorPopupModal.active,
-      .tka-modal-backdrop.active,
-      #battleResultModal.tka-upgraded.active {
-        display: flex !important;
-        opacity: 1 !important;
-        visibility: visible !important;
-        pointer-events: auto !important;
-      }
-
-      .tka-toast-stack {
-        position: fixed;
-        top: 18px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: 100%;
-        max-width: 340px;
-        padding: 0 16px;
-        z-index: 10060;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        pointer-events: none;
-      }
-      .tka-toast {
-        padding: 10px 16px;
-        border-radius: 9999px;
-        font-size: 12px;
-        font-weight: 700;
-        text-align: center;
-        color: #ffffff;
-        background: rgba(22, 17, 58, 0.96);
-        border: 1px solid rgba(251, 191, 36, 0.45);
-        box-shadow: 0 14px 28px rgba(0, 0, 0, 0.7);
-        transition: opacity 0.25s ease;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .tka-toast.ok { border-color: #34d399; color: #a7f3d0; }
-      .tka-toast.err { border-color: #fb7185; color: #fecdd3; }
-    `;
-    document.head.appendChild(style);
-
-    document.addEventListener("click", (ev) => {
-      if (!openCustomDropdown) return;
-      if (!ev.target?.closest?.(".tka-dd")) {
-        openCustomDropdown = null;
-        render(true);
-      }
-    });
-  }
-
-  function syncBodyScrollLock() {
-    const overlayOpen =
-      $("tkaFullArena")?.classList.contains("active") ||
-      $("battleTimerScreen")?.classList.contains("active") ||
-      $("battleResultModal")?.classList.contains("active") ||
-      $("tkaConfirmCancelModal")?.classList.contains("active") ||
-      $("tkaErrorPopupModal")?.classList.contains("active") ||
-      $("taskoraNameEditModal")?.classList.contains("active") ||
-      $("chPointsModal")?.classList.contains("active");
-    document.body.classList.toggle("tka-no-scroll", !!overlayOpen);
-  }
-
-  /* ==========================================================================
-     CUSTOM ARCADE SVG GRAPHICS (Crown + Crossed Swords, Ribbon Banner, Silhouette)
-     ========================================================================== */
-
-  function heroCrownSwordsSVG() {
-    return `
-      <svg viewBox="0 0 160 118" width="128" height="94" style="display:block;margin:0 auto;position:relative;z-index:1;filter:drop-shadow(0 8px 22px rgba(251,191,36,0.45));" aria-hidden="true">
-        <defs>
-          <linearGradient id="tkaHeroGold" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stop-color="#fef08a" />
-            <stop offset="55%" stop-color="#fbbf24" />
-            <stop offset="100%" stop-color="#d97706" />
-          </linearGradient>
-          <linearGradient id="tkaSteel" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#ffffff" />
-            <stop offset="55%" stop-color="#cbd5e1" />
-            <stop offset="100%" stop-color="#64748b" />
-          </linearGradient>
-        </defs>
-        <!-- Left Sword -->
-        <g transform="rotate(-42 80 68)">
-          <path d="M74 14 L80 4 L86 14 L86 84 H74 Z" fill="url(#tkaSteel)" />
-          <rect x="62" y="82" width="36" height="8" rx="4" fill="url(#tkaHeroGold)" />
-          <rect x="75" y="90" width="10" height="18" rx="3" fill="#92400e" />
-          <circle cx="80" cy="111" r="6" fill="url(#tkaHeroGold)" />
-        </g>
-        <!-- Right Sword -->
-        <g transform="rotate(42 80 68)">
-          <path d="M74 14 L80 4 L86 14 L86 84 H74 Z" fill="url(#tkaSteel)" />
-          <rect x="62" y="82" width="36" height="8" rx="4" fill="url(#tkaHeroGold)" />
-          <rect x="75" y="90" width="10" height="18" rx="3" fill="#92400e" />
-          <circle cx="80" cy="111" r="6" fill="url(#tkaHeroGold)" />
-        </g>
-        <!-- Golden Crown Centerpiece -->
-        <path d="M46 66 L52 34 L68 50 L80 28 L92 50 L108 34 L114 66 Z" fill="url(#tkaHeroGold)" stroke="#78350f" stroke-width="2.5" stroke-linejoin="round" />
-        <rect x="46" y="64" width="68" height="10" rx="4" fill="url(#tkaHeroGold)" stroke="#78350f" stroke-width="2" />
-        <circle cx="52" cy="31" r="4" fill="#fef08a" />
-        <circle cx="80" cy="24" r="4.5" fill="#fef08a" />
-        <circle cx="108" cy="31" r="4" fill="#fef08a" />
-      </svg>
-    `;
-  }
-
-  function victoryTrophyRibbonSVG(headline = "You Won!", isWin = true) {
-    const ribbonColor = isWin ? "#fbbf24" : "#f43f5e";
-    const ribbonDark = isWin ? "#d97706" : "#be123c";
-    const textColor = isWin ? "#1c1305" : "#ffffff";
-    return `
-      <div style="position:relative;margin:0 auto 10px;max-width:290px;">
-        <svg viewBox="0 0 280 148" width="260" height="138" style="display:block;margin:0 auto;filter:drop-shadow(0 10px 26px rgba(251,191,36,0.45));" aria-hidden="true">
-          <defs>
-            <linearGradient id="vicCup" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#fef08a" />
-              <stop offset="50%" stop-color="#fbbf24" />
-              <stop offset="100%" stop-color="#b45309" />
-            </linearGradient>
-          </defs>
-          <!-- Confetti Sparkles -->
-          <circle cx="54" cy="32" r="4" fill="#38bdf8" />
-          <circle cx="226" cy="28" r="4.5" fill="#f43f5e" />
-          <circle cx="38" cy="64" r="3.5" fill="#34d399" />
-          <circle cx="242" cy="62" r="3.5" fill="#fbbf24" />
-          <polygon points="75,18 81,22 77,28 71,24" fill="#fbbf24" />
-          <polygon points="204,16 210,20 206,26 200,22" fill="#a855f7" />
-          <!-- Trophy -->
-          <path d="M108 30 C88 30, 88 60, 112 60" fill="none" stroke="url(#vicCup)" stroke-width="6.5" stroke-linecap="round" />
-          <path d="M172 30 C192 30, 192 60, 168 60" fill="none" stroke="url(#vicCup)" stroke-width="6.5" stroke-linecap="round" />
-          <path d="M106 20 H174 V48 C174 68, 158 78, 140 78 C122 78, 106 68, 106 48 Z" fill="url(#vicCup)" />
-          <rect x="133" y="77" width="14" height="16" rx="3" fill="url(#vicCup)" />
-          <rect x="116" y="91" width="48" height="8" rx="4" fill="url(#vicCup)" />
-          <!-- Ribbon Banner -->
-          <polygon points="24,104 54,104 54,136 24,136 36,120" fill="${ribbonDark}" />
-          <polygon points="256,104 226,104 226,136 256,136 244,120" fill="${ribbonDark}" />
-          <rect x="46" y="96" width="188" height="38" rx="12" fill="${ribbonColor}" stroke="#fef08a" stroke-width="1.5" />
-          <text x="140" y="121" text-anchor="middle" fill="${textColor}" font-family="Plus Jakarta Sans, sans-serif" font-size="20" font-weight="900">${esc(headline)}</text>
-        </svg>
-      </div>
-    `;
-  }
-
-  function miniCrownBadgeSVG() {
-    return `
-      <svg viewBox="0 0 44 30" width="34" height="24" aria-hidden="true">
-        <path d="M4 24 L8 8 L16 16 L22 4 L28 16 L36 8 L40 24 Z" fill="#fbbf24" stroke="#78350f" stroke-width="2" stroke-linejoin="round" />
-        <rect x="4" y="23" width="36" height="5" rx="2.5" fill="#f59e0b" />
-      </svg>
-    `;
-  }
-
-  function crossedSwordsBadgeSVG(size = 18) {
-    return `
-      <svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">
-        <path fill="#e2e8f0" d="M20.5 3.5L14 10l1.5 1.5L22 5V3.5h-1.5zM3.5 3.5H2V5l11.5 11.5-2 2 1.5 1.5 2-2 2.5 2.5 1.5-1.5-2.5-2.5 2-2-1.5-1.5-2 2L3.5 3.5zm5 12.5L6 18.5 4.5 17 7 14.5 8.5 16z"/>
-      </svg>
-    `;
-  }
-
-  /* ==========================================================================
-     AVATAR HELPERS (CYAN VS CRIMSON CIRCULAR DUEL FRAMES)
-     ========================================================================== */
-
-  const CARTOON_AVATAR_STYLES = [
-    { style: "adventurer", prefix: "Hero", bg: "2563eb,38bdf8", grad: "linear-gradient(135deg, #2563eb, #38bdf8)" },
-    { style: "adventurer-neutral", prefix: "Ace", bg: "dc2626,f43f5e", grad: "linear-gradient(135deg, #dc2626, #f43f5e)" },
-    { style: "fun-emoji", prefix: "Toon", bg: "f59e0b,fbbf24", grad: "linear-gradient(135deg, #f59e0b, #fbbf24)" },
-    { style: "bottts-neutral", prefix: "Bot", bg: "7c3aed,a855f7", grad: "linear-gradient(135deg, #7c3aed, #a855f7)" },
-    { style: "big-smile", prefix: "Joy", bg: "059669,10b981", grad: "linear-gradient(135deg, #059669, #10b981)" },
-    { style: "lorelei", prefix: "Star", bg: "db2777,ec4899", grad: "linear-gradient(135deg, #db2777, #ec4899)" },
-    { style: "pixel-art", prefix: "Pixel", bg: "0284c7,22d3ee", grad: "linear-gradient(135deg, #0284c7, #22d3ee)" },
-    { style: "avataaars", prefix: "Champ", bg: "4f46e5,818cf8", grad: "linear-gradient(135deg, #4f46e5, #818cf8)" },
-  ];
-
-  function generateDynamicGamerBatch(batchIdx) {
-    return CARTOON_AVATAR_STYLES.map((cfg, i) => {
-      const seed = `TaskoraCartoon_${batchIdx}_${i}_${Math.floor(Math.random() * 9000 + 1000)}`;
-      const url = `https://api.dicebear.com/9.x/${cfg.style}/svg?seed=${seed}&backgroundColor=${cfg.bg}&backgroundType=gradientLinear`;
-      return {
-        id: `cartoon_${batchIdx}_${i}`,
-        label: `${cfg.prefix}-${batchIdx * 8 + i + 1}`,
-        url,
-        grad: cfg.grad,
-      };
-    });
-  }
-
-  window.taskoraShuffleGamerAvatars = (context = "edit") => {
-    avatarShuffleBatch += 1;
-    gamerAvatarRoster = generateDynamicGamerBatch(avatarShuffleBatch);
-    playTacticalSfx("click");
-
-    if (context === "reg") {
-      const first = gamerAvatarRoster[0];
-      if (first) {
-        selectedRegAvatarId = first.id;
-        selectedRegAvatarUrl = first.url;
-      }
-      render(true);
-    } else {
-      const first = gamerAvatarRoster[0];
-      if (first) {
-        selectedEditAvatarId = first.id;
-        selectedEditAvatarUrl = first.url;
-        selectedEditPhotoUrl = "";
-      }
-      renderEditGamerAvatarGrid();
-      window.taskoraRefreshEditAvatarPreview();
-    }
-    notifyToast("Loaded new free cartoon icons!", "success");
-  };
-
-  function getGamerAvatarPreset(avatarId, explicitUrl = "") {
-    if (!avatarId && !explicitUrl) return null;
-    const found =
-      gamerAvatarRoster.find((g) => g.id === avatarId) ||
-      BASE_GAMER_AVATARS.find((g) => g.id === avatarId);
-    if (found) return found;
-    if (explicitUrl) {
-      return {
-        id: avatarId || "custom_gamer",
-        label: "Fighter",
-        url: explicitUrl,
-        grad: "linear-gradient(135deg, #2563eb, #38bdf8)",
-      };
-    }
-    return null;
-  }
 
   function duelAvatarHTML(name, ringColor = "cyan", sizePx = 56, avatarOpt = null, showCrown = false) {
     const initials = (String(name || "P").trim().slice(0, 2) || "P").toUpperCase();
-    const photoUrl = avatarOpt?.photoUrl || "";
-    const gamerPreset = getGamerAvatarPreset(avatarOpt?.avatarId, avatarOpt?.avatarUrl);
-    const imgSrc = photoUrl || gamerPreset?.url || "";
+    const isMe = avatarOpt === playerProfile || (avatarOpt?.uid && avatarOpt.uid === uid);
+    const liveHostPhoto = isMe ? getHostProfileInfo().photoUrl : "";
+    const imgSrc = liveHostPhoto || avatarOpt?.photoUrl || avatarOpt?.avatarUrl || "";
 
     return `
       <div class="tka-duel-ring ${ringColor}" style="width:${sizePx}px;height:${sizePx}px;">
@@ -2323,9 +867,9 @@
   function applyDuelAvatarToElement(el, name, avatarOpt = null) {
     if (!el) return;
     const initials = (String(name || "P").trim().slice(0, 2) || "P").toUpperCase();
-    const photoUrl = avatarOpt?.photoUrl || "";
-    const gamerPreset = getGamerAvatarPreset(avatarOpt?.avatarId, avatarOpt?.avatarUrl);
-    const imgSrc = photoUrl || gamerPreset?.url || "";
+    const isMe = avatarOpt === playerProfile || (avatarOpt?.uid && avatarOpt.uid === uid);
+    const liveHostPhoto = isMe ? getHostProfileInfo().photoUrl : "";
+    const imgSrc = liveHostPhoto || avatarOpt?.photoUrl || avatarOpt?.avatarUrl || "";
     el.innerHTML = imgSrc
       ? `<img src="${esc(imgSrc)}" alt="${esc(name || "Player")}" onerror="this.style.display='none';this.parentNode.textContent='${escJsAttr(initials)}'" />`
       : esc(initials);
@@ -2355,7 +899,7 @@
                 <i class="fa-solid fa-coins" style="font-size:11px;"></i>
                 <span id="tkaHeaderBalance" class="tka-mono">0</span>
               </div>
-              <button type="button" id="tkaTopProfileBtn" onclick="taskoraEditPlayerName()" style="background:transparent;border:none;padding:0;cursor:pointer;display:inline-flex;" title="Edit Profile & Cartoon Icon">
+              <button type="button" id="tkaTopProfileBtn" onclick="taskoraEditPlayerName()" style="background:transparent;border:none;padding:0;cursor:pointer;display:inline-flex;" title="Edit Fighter Name &amp; Profile Picture">
                 <div id="tkaTopProfileAvatar"></div>
               </button>
             </div>
@@ -2477,13 +1021,21 @@
 
           <!-- SECONDARY POMODORO CONTROLS & PRIVATE MINI-TASKS -->
           <div>
-            <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:8px;">
               <button id="battleSkipBtn" type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 14px;font-size:11.5px;" onclick="taskoraBattleSkip()">
                 <i class="fa-solid fa-forward-step"></i><span>Break</span>
               </button>
               <span id="battlePomodoroSession" class="tka-mono" style="font-size:11.5px;font-weight:800;color:#c4b5fd;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,0.06);">1 / 4</span>
               <button id="battleRestartBtn" type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 14px;font-size:11.5px;" onclick="taskoraBattleRestart()" title="Reset Section">
                 <i class="fa-solid fa-rotate-left"></i><span>Reset</span>
+              </button>
+            </div>
+
+            <!-- MAIN FOCUS TIMER SETTINGS SYNC PILL -->
+            <div style="display:flex;align-items:center;justify-content:center;margin-bottom:10px;">
+              <button type="button" onclick="taskoraOpenMainTimerSettingsFromArena()" style="display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(167,139,250,0.25);color:#cbd5e1;font-size:10.5px;font-weight:700;cursor:pointer;" title="Loaded from Main Focus Timer Settings">
+                <i class="fa-solid fa-sliders" style="color:#38bdf8;font-size:10px;"></i>
+                <span id="battleMainPomoBadge" class="tka-mono">25m Focus · 5m Short · 15m Long / 4</span>
               </button>
             </div>
 
@@ -2630,56 +1182,6 @@
         </div>
       `;
       document.body.appendChild(pm);
-    }
-
-    if (!$("taskoraNameEditModal")) {
-      const nm = document.createElement("div");
-      nm.id = "taskoraNameEditModal";
-      nm.className = "tka-modal-backdrop hidden";
-      nm.innerHTML = `
-        <div class="tka-panel" style="width:100%;max-width:380px;padding:20px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
-            <div style="font-size:16px;font-weight:800;color:#ffffff;">Fighter Profile</div>
-            <button type="button" onclick="taskoraCloseNameEdit()" class="tka-icon-btn" style="width:32px;height:32px;">
-              <i class="fa-solid fa-xmark" style="font-size:12px;"></i>
-            </button>
-          </div>
-
-          <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-            <div class="tka-duel-ring cyan" style="width:58px;height:58px;">
-              <div id="tkaEditAvatarPreview" class="tka-duel-inner" style="font-size:18px;">PL</div>
-            </div>
-            <div style="flex:1;min-width:0;">
-              <label class="tka-label" for="taskoraNameEditInput">Fighter Name</label>
-              <input id="taskoraNameEditInput" type="text" maxlength="24" class="tka-input" placeholder="Fighter name" oninput="taskoraRefreshEditAvatarPreview()" />
-            </div>
-          </div>
-
-          <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;min-height:40px;margin-bottom:12px;font-size:12px;" onclick="taskoraSyncProfileNameAndPic()">
-            <i class="fa-solid fa-user-check" style="color:#fbbf24;"></i> Sync with Taskora Profile
-          </button>
-
-          <div style="margin-bottom:10px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-              <span class="tka-label" style="margin:0;">Select Avatar</span>
-              <button type="button" onclick="taskoraShuffleGamerAvatars('edit')" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);border-radius:999px;color:#fbbf24;font-size:10.5px;font-weight:800;padding:3px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
-                <i class="fa-solid fa-dice"></i> Shuffle
-              </button>
-            </div>
-            <div id="tkaEditGamerGrid" class="tka-gamer-grid"></div>
-          </div>
-
-          <div id="taskoraNameEditError" style="font-size:11px;color:#fb7185;min-height:18px;margin-top:4px;"></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
-            <button type="button" class="tka-btn tka-btn-ghost" style="min-height:42px;" onclick="taskoraCloseNameEdit()">Cancel</button>
-            <button type="button" class="tka-btn tka-btn-gold" style="min-height:42px;" onclick="taskoraSavePlayerName()">Save</button>
-          </div>
-        </div>
-      `;
-      nm.addEventListener("click", (ev) => {
-        if (ev.target === nm) window.taskoraCloseNameEdit();
-      });
-      document.body.appendChild(nm);
     }
   }
 
@@ -3303,62 +1805,73 @@
     `;
   }
 
-  function renderRegistrationView() {
+  function renderRegistrationView(isEditMode = false) {
     const host = getHostProfileInfo();
-    const initialVal = esc($("challengePlayerName")?.value || host.name || "");
+    const initialVal = esc(
+      isEditMode
+        ? getMyDisplayName()
+        : $("challengePlayerName")?.value || host.name || ""
+    );
+    const displayPhoto = host.photoUrl || playerProfile?.photoUrl || "";
+    const canUseMainName = !!(host.name && host.name !== "Player");
+
     return `
-      <div class="tka-panel" style="padding:20px;max-width:400px;width:100%;margin:auto;">
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
-          ${duelAvatarHTML(initialVal || "Player", "cyan", 58, { avatarId: selectedRegAvatarId, avatarUrl: selectedRegAvatarUrl })}
+      <div class="tka-panel" style="padding:22px 20px;max-width:400px;width:100%;margin:auto;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
           <div>
-            <h2 style="font-size:18px;font-weight:800;color:#ffffff;margin:0;">Fighter Profile</h2>
-            <div style="font-size:12px;color:#c4b5fd;margin-top:2px;">Choose your callsign &amp; avatar</div>
+            <h2 style="font-size:18px;font-weight:800;color:#ffffff;margin:0;">${isEditMode ? "Edit Fighter Profile" : "Fighter Profile"}</h2>
+            <div style="font-size:12px;color:#c4b5fd;margin-top:2px;">Uses your main Taskora profile picture</div>
+          </div>
+          ${
+            isEditMode
+              ? `<button type="button" onclick="taskoraCloseProfileEditor()" class="tka-icon-btn" style="width:34px;height:34px;" aria-label="Close">
+                  <i class="fa-solid fa-xmark" style="font-size:12px;"></i>
+                </button>`
+              : ""
+          }
+        </div>
+
+        <!-- MAIN PROFILE PICTURE PREVIEW + EDIT IN MAIN PROFILE BUTTON -->
+        <div class="tka-subcard" style="padding:14px;margin-bottom:14px;display:flex;align-items:center;gap:14px;">
+          <div style="position:relative;flex-shrink:0;">
+            ${duelAvatarHTML(initialVal || host.name || "Player", "cyan", 64, { photoUrl: displayPhoto })}
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:12.5px;font-weight:800;color:#ffffff;">Main Profile Picture</div>
+            <div style="font-size:11px;color:#a5b4fc;margin-top:2px;line-height:1.35;">
+              ${displayPhoto ? "Synced from your Taskora profile" : "Using your profile initials"}
+            </div>
+            <button type="button" onclick="taskoraOpenMainProfileFromArena()" class="tka-btn tka-btn-ghost" style="min-height:34px;padding:6px 12px;font-size:11.5px;margin-top:8px;">
+              <i class="fa-solid fa-camera" style="color:#38bdf8;"></i>
+              <span>Edit Profile Picture</span>
+            </button>
           </div>
         </div>
 
-        <button type="button" class="tka-btn tka-btn-ghost" style="width:100%;min-height:40px;margin-bottom:12px;font-size:12px;" onclick="taskoraUseHostProfileForReg()">
-          <i class="fa-solid fa-user-check" style="color:#fbbf24;"></i> Sync with Taskora Profile
-        </button>
-
-        <div style="margin-bottom:12px;">
-          <label class="tka-label" for="tkaRegNameInput">Fighter Name</label>
+        <!-- FIGHTER NAME INPUT + CHOOSE NAME AS PROFILE BUTTON -->
+        <div style="margin-bottom:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+            <label class="tka-label" for="tkaRegNameInput" style="margin:0;">Fighter Name</label>
+            ${
+              canUseMainName
+                ? `<button type="button" onclick="taskoraUseHostProfileForReg()" style="background:rgba(251,191,36,0.14);border:1px solid rgba(251,191,36,0.35);border-radius:999px;color:#fbbf24;font-size:10.5px;font-weight:800;padding:3px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+                    <i class="fa-solid fa-user-check"></i> Choose Name as Profile (${esc(host.name)})
+                  </button>`
+                : ""
+            }
+          </div>
           <input
             id="tkaRegNameInput"
             type="text"
             maxlength="24"
             value="${initialVal}"
-            placeholder="Your fighter name"
+            placeholder="Enter your battle name"
             class="tka-input"
           />
         </div>
 
-        <div style="margin-bottom:16px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <span class="tka-label" style="margin:0;">Choose Avatar</span>
-            <button type="button" onclick="taskoraShuffleGamerAvatars('reg')" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.14);border-radius:999px;color:#fbbf24;font-size:10.5px;font-weight:800;padding:3px 10px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
-              <i class="fa-solid fa-dice"></i> Shuffle
-            </button>
-          </div>
-          <div class="tka-gamer-grid">
-            ${gamerAvatarRoster
-              .map(
-                (g) => `
-              <button
-                type="button"
-                class="tka-gamer-opt ${selectedRegAvatarId === g.id ? "selected" : ""}"
-                onclick="taskoraSelectRegAvatar('${g.id}', '${escJsAttr(g.url)}')"
-              >
-                <span class="tka-gamer-badge" style="background:${g.grad};"><img src="${esc(g.url)}" alt="${esc(g.label)}" loading="lazy" /></span>
-                <span style="font-size:10px;font-weight:700;">${esc(g.label)}</span>
-              </button>
-            `
-              )
-              .join("")}
-          </div>
-        </div>
-
         <button id="tkaRegSaveBtn" type="button" class="tka-btn tka-btn-gold" style="width:100%;" onclick="taskoraRegisterPlayer()">
-          Enter Focus Battles
+          ${isEditMode ? "Save Changes" : "Enter Focus Battles"}
         </button>
         <div id="chRegistrationMessage" style="font-size:11px;color:#fbbf24;margin-top:8px;min-height:16px;" role="status" aria-live="polite"></div>
       </div>
@@ -3568,7 +2081,7 @@
               </span>
               <div>
                 <div style="font-size:13.5px;font-weight:700;color:#ffffff;">Focus Goal</div>
-                <div style="font-size:10px;color:#a5b4fc;">1 min – 24 hr</div>
+                <div style="font-size:10px;color:#a5b4fc;">Main timer default: ${getPomoDefaults().work} min</div>
               </div>
             </div>
 
@@ -4094,6 +2607,8 @@
      ========================================================================== */
 
   function computeRenderSignature() {
+    const hostInfo = getHostProfileInfo();
+    const pomoDef = getPomoDefaults();
     const mineKeys = Object.entries(allChallenges)
       .filter(([, v]) => v && !v.archived && (v.createdBy === uid || v.members?.[uid]))
       .map(([k, v]) => `${k}:${v.status}:${Object.keys(v.members || {}).length}:${v.winnerUid || ""}:${!!v.members?.[uid]?.payoutApplied}`)
@@ -4107,12 +2622,14 @@
       isBootstrapping,
       bootStatusText,
       uid,
+      isEditingProfile,
       playerName: playerProfile?.name || "",
-      playerAvatarId: playerProfile?.avatarId || "",
-      playerAvatarUrl: playerProfile?.avatarUrl || "",
-      playerPhotoUrl: playerProfile?.photoUrl || "",
-      regAvatarId: selectedRegAvatarId,
-      rosterBatch: avatarShuffleBatch,
+      playerPhotoUrl: hostInfo.photoUrl || playerProfile?.photoUrl || "",
+      hostName: hostInfo.name || "",
+      pomoWork: pomoDef.work,
+      pomoShort: pomoDef.short,
+      pomoLong: pomoDef.long,
+      pomoEvery: pomoDef.every,
       points: points(),
       currentView,
       historyFilter,
@@ -4156,7 +2673,7 @@
     }
 
     if (leftBox) {
-      const isHomeLobby = !activeCh && currentView === "lobby";
+      const isHomeLobby = !activeCh && currentView === "lobby" && !isEditingProfile;
       if (isHomeLobby) {
         leftBox.innerHTML = `
           <button type="button" class="tka-icon-btn" style="width:32px;height:32px;border-radius:10px;" onclick="taskoraExitChallengeToMain()" aria-label="Exit to Home">
@@ -4168,7 +2685,9 @@
           </div>
         `;
       } else {
-        const pageTitle = activeCh
+        const pageTitle = isEditingProfile
+          ? "Fighter Profile"
+          : activeCh
           ? activeCh.status === "open"
             ? "Battle Room"
             : activeCh.title || "Focus Battle"
@@ -4204,6 +2723,7 @@
   function render(force = false) {
     ensureArenaOverlays();
     syncTaskoraThemeTokens();
+    syncMainProfilePhotoSilently();
 
     document.querySelectorAll(".ch-hero").forEach((el) => el.classList.add("tka-legacy-hidden"));
     const legacyEntry = $("challengeEntryPanel");
@@ -4258,9 +2778,10 @@
       return;
     }
 
-    if (uid && !playerProfile?.name) {
+    if (uid && (!playerProfile?.name || isEditingProfile)) {
+      const editMode = !!(uid && playerProfile?.name && isEditingProfile);
       updateArenaHeaderTitle(null);
-      const html = `<div class="tka-root" style="flex:1;display:flex;align-items:center;justify-content:center;">${renderRegistrationView()}</div>`;
+      const html = `<div class="tka-root" style="flex:1;display:flex;align-items:center;justify-content:center;">${renderRegistrationView(editMode)}</div>`;
       if (fullArenaBody) fullArenaBody.innerHTML = html;
       if (box) box.innerHTML = "";
       syncBodyScrollLock();
@@ -4398,11 +2919,13 @@
   };
 
   window.taskoraSetCreateGoalValue = (val) => {
+    createFormGoalTouched = true;
     createForm.goalValue = clampBattleDuration(val, createForm.goalUnit);
     render(true);
   };
 
   window.taskoraSetCreateGoalUnit = (unit) => {
+    createFormGoalTouched = true;
     const nextUnit = unit === "hr" ? "hr" : "min";
     createForm.goalUnit = nextUnit;
     createForm.goalValue = clampBattleDuration(createForm.goalValue, nextUnit);
@@ -4450,6 +2973,11 @@
   };
 
   window.taskoraHandleHeaderBack = () => {
+    if (isEditingProfile) {
+      isEditingProfile = false;
+      render(true);
+      return;
+    }
     const activeCh = activeCode ? allChallenges[activeCode] : null;
     if (activeCh) {
       window.taskoraBackToChallengeList();
@@ -4468,6 +2996,7 @@
 
   window.taskoraExitChallengeToMain = () => {
     isChallengeOpen = false;
+    isEditingProfile = false;
     openCustomDropdown = null;
     $("tkaFullArena")?.classList.remove("active");
     $("battleTimerScreen")?.classList.remove("active");
@@ -4475,7 +3004,6 @@
     $("tkaConfirmCancelModal")?.classList.remove("active");
     $("tkaErrorPopupModal")?.classList.remove("active");
     $("chPointsModal")?.classList.remove("active", "flex");
-    $("taskoraNameEditModal")?.classList.remove("active", "flex");
     hideHostChallengeContainerIfOpen();
     hostContainerWasVisible = false;
     syncBodyScrollLock();
@@ -4526,8 +3054,12 @@
 
   window.taskoraSetArenaView = (view) => {
     isChallengeOpen = true;
+    isEditingProfile = false;
     currentView = view || "lobby";
     openCustomDropdown = null;
+    if (view === "create") {
+      syncCreateFormWithMainTimerDefaults(false);
+    }
     if (view !== "match") activeCode = "";
     if (view === "find") window.taskoraRefreshPublicChallenges?.();
     render(true);
@@ -4783,163 +3315,100 @@
     const inp = $("tkaRegNameInput");
     if (inp) inp.value = host.name;
     if ($("challengePlayerName")) $("challengePlayerName").value = host.name;
-    notifyToast(`Synced profile name: ${host.name}`, "success");
-  };
-
-  function renderEditGamerAvatarGrid() {
-    const grid = $("tkaEditGamerGrid");
-    if (!grid) return;
-    grid.innerHTML = gamerAvatarRoster
-      .map(
-        (g) => `
-      <button
-        type="button"
-        class="tka-gamer-opt ${!selectedEditPhotoUrl && selectedEditAvatarId === g.id ? "selected" : ""}"
-        onclick="taskoraPickEditGamerAvatar('${g.id}', '${escJsAttr(g.url)}')"
-      >
-        <span class="tka-gamer-badge" style="background:${g.grad};"><img src="${esc(g.url)}" alt="${esc(g.label)}" loading="lazy" /></span>
-        <span style="font-size:10px;font-weight:700;">${esc(g.label)}</span>
-      </button>
-    `
-      )
-      .join("");
-  }
-
-  window.taskoraRefreshEditAvatarPreview = () => {
-    const prev = $("tkaEditAvatarPreview");
-    const nameVal = $("taskoraNameEditInput")?.value || getMyDisplayName();
-    if (!prev) return;
-    applyDuelAvatarToElement(prev, nameVal, {
-      avatarId: selectedEditAvatarId,
-      avatarUrl: selectedEditAvatarUrl,
-      photoUrl: selectedEditPhotoUrl,
-    });
-  };
-
-  window.taskoraPickEditGamerAvatar = (id, url = "") => {
-    selectedEditAvatarId = id;
-    const preset = getGamerAvatarPreset(id, url);
-    selectedEditAvatarUrl = preset?.url || url || "";
-    selectedEditPhotoUrl = "";
     playTacticalSfx("click");
-    renderEditGamerAvatarGrid();
-    window.taskoraRefreshEditAvatarPreview();
-  };
-
-  window.taskoraSyncProfileNameAndPic = () => {
-    const host = getHostProfileInfo();
-    const inp = $("taskoraNameEditInput");
-    if (inp) inp.value = host.name;
-    if (host.photoUrl) {
-      selectedEditPhotoUrl = host.photoUrl;
-      selectedEditAvatarId = "";
-      selectedEditAvatarUrl = "";
-    }
-    renderEditGamerAvatarGrid();
-    window.taskoraRefreshEditAvatarPreview();
-    notifyToast("Loaded Taskora profile info", "success");
+    notifyToast(`Selected profile name: ${host.name}`, "success");
   };
 
   window.taskoraEditPlayerName = () => {
-    ensureArenaOverlays();
-    const modal = $("taskoraNameEditModal");
-    const input = $("taskoraNameEditInput");
-    const err = $("taskoraNameEditError");
-    if (!modal || !input) return;
-
-    // Reset to first-loaded avatar roster window when opening Edit Profile
-    avatarShuffleBatch = 0;
-    gamerAvatarRoster = BASE_GAMER_AVATARS.slice(0, 8);
-    if (
-      playerProfile?.avatarId &&
-      playerProfile?.avatarUrl &&
-      !gamerAvatarRoster.some((g) => g.id === playerProfile.avatarId)
-    ) {
-      gamerAvatarRoster.unshift({
-        id: playerProfile.avatarId,
-        label: "Equipped",
-        url: playerProfile.avatarUrl,
-        grad: "linear-gradient(135deg, #2563eb, #38bdf8)",
-      });
-    }
-
-    input.value = getMyDisplayName();
-    selectedEditAvatarId = playerProfile?.avatarId || "azure_hero";
-    selectedEditAvatarUrl = playerProfile?.avatarUrl || getGamerAvatarPreset(selectedEditAvatarId)?.url || "";
-    selectedEditPhotoUrl = playerProfile?.photoUrl || "";
-    if (err) err.textContent = "";
-    renderEditGamerAvatarGrid();
-    const grid = $("tkaEditGamerGrid");
-    if (grid) grid.scrollTop = 0;
-    window.taskoraRefreshEditAvatarPreview();
-    modal.classList.remove("hidden");
-    modal.classList.add("active");
+    isChallengeOpen = true;
+    isEditingProfile = true;
+    render(true);
     syncBodyScrollLock();
-    setTimeout(() => input.focus(), 40);
+    setTimeout(() => $("tkaRegNameInput")?.focus(), 40);
   };
 
-  window.taskoraCloseNameEdit = () => {
-    const modal = $("taskoraNameEditModal");
-    if (modal) {
-      modal.classList.add("hidden");
-      modal.classList.remove("active");
-    }
+  window.taskoraCloseProfileEditor = () => {
+    isEditingProfile = false;
+    render(true);
     syncBodyScrollLock();
   };
 
-  window.taskoraSavePlayerName = async () => {
-    const input = $("taskoraNameEditInput");
-    const err = $("taskoraNameEditError");
-    const nextName = String(input?.value || "").trim().slice(0, 24);
-    if (!nextName) {
-      if (err) err.textContent = "Enter a fighter name.";
-      return;
-    }
-    if (!uid || !db) {
-      if (err) err.textContent = "Not signed in.";
-      return;
-    }
-    try {
-      const playerId = playerProfile?.playerId || "TAS-" + uid.slice(0, 8).toUpperCase();
-      const avatarId = selectedEditPhotoUrl ? "" : selectedEditAvatarId || "azure_hero";
-      const avatarUrl = selectedEditPhotoUrl
-        ? ""
-        : selectedEditAvatarUrl || getGamerAvatarPreset(avatarId)?.url || "";
-      const photoUrl = selectedEditPhotoUrl || "";
+  window.taskoraOpenMainProfileFromArena = () => {
+    const fullArena = $("tkaFullArena");
+    const timerScreen = $("battleTimerScreen");
+    const wasTimerOpen = timerScreen?.classList.contains("active");
 
-      await update(ref(db, "users/" + uid), {
-        playerProfile: {
-          uid,
-          playerId,
-          name: nextName,
-          avatarId,
-          avatarUrl,
-          photoUrl,
-          registeredAt: playerProfile?.registeredAt || nowMs(),
-          updatedAt: nowMs(),
-        },
-      });
-      playerProfile = {
-        ...(playerProfile || {}),
-        uid,
-        playerId,
-        name: nextName,
-        avatarId,
-        avatarUrl,
-        photoUrl,
-      };
-      const hiddenInput = $("challengePlayerName");
-      if (hiddenInput) hiddenInput.value = nextName;
-      const s = state();
-      if (s && s.profile) {
-        s.profile.name = nextName;
-        save();
-      }
-      window.taskoraCloseNameEdit();
-      notifyToast("Fighter profile updated", "success");
+    if (fullArena) fullArena.style.display = "none";
+    if (timerScreen && wasTimerOpen) timerScreen.style.display = "none";
+    document.body.classList.remove("tka-no-scroll");
+
+    if (typeof window.openProfile === "function") {
+      window.openProfile();
+    } else {
+      const btn = $("tdAvatarBtn");
+      if (btn) btn.click();
+    }
+
+    const restoreArena = () => {
+      if (fullArena) fullArena.style.display = "";
+      if (timerScreen && wasTimerOpen) timerScreen.style.display = "";
+      syncMainProfilePhotoSilently();
       render(true);
-    } catch (e) {
-      if (err) err.textContent = permHint(e);
+      updateBattleTimerUI();
+      syncBodyScrollLock();
+    };
+
+    const fpPage = $("fpPage");
+    if (fpPage) {
+      const obs = new MutationObserver(() => {
+        if (!fpPage.classList.contains("open")) {
+          obs.disconnect();
+          restoreArena();
+        }
+      });
+      obs.observe(fpPage, { attributes: true, attributeFilter: ["class", "style"] });
+    } else {
+      setTimeout(restoreArena, 400);
+    }
+  };
+
+  window.taskoraOpenMainTimerSettingsFromArena = () => {
+    const fullArena = $("tkaFullArena");
+    const timerScreen = $("battleTimerScreen");
+    const wasTimerOpen = timerScreen?.classList.contains("active");
+
+    if (fullArena) fullArena.style.display = "none";
+    if (timerScreen && wasTimerOpen) timerScreen.style.display = "none";
+    document.body.classList.remove("tka-no-scroll");
+
+    if (typeof window.openSettingsModal === "function") {
+      window.openSettingsModal("rules");
+    }
+
+    const restoreArena = () => {
+      if (fullArena) fullArena.style.display = "";
+      if (timerScreen && wasTimerOpen) timerScreen.style.display = "";
+      syncCreateFormWithMainTimerDefaults(false);
+      if (activeCode && allChallenges[activeCode]) {
+        ensureBattlePomodoro(activeCode, allChallenges[activeCode]);
+      }
+      render(true);
+      updateBattleTimerUI();
+      syncBodyScrollLock();
+      notifyToast("Synced with Main Focus Timer settings", "success");
+    };
+
+    const settingsModal = $("settingsModal");
+    if (settingsModal) {
+      const obs = new MutationObserver(() => {
+        if (settingsModal.classList.contains("hidden")) {
+          obs.disconnect();
+          restoreArena();
+        }
+      });
+      obs.observe(settingsModal, { attributes: true, attributeFilter: ["class", "style"] });
+    } else {
+      setTimeout(restoreArena, 400);
     }
   };
 
@@ -5012,6 +3481,21 @@
       if (task.focus.phase === "work" && task.focus.remainingSec > effectiveWork * 60) {
         task.focus.remainingSec = effectiveWork * 60;
       }
+    }
+    if (task.focus.shortMin !== defaults.short) {
+      task.focus.shortMin = defaults.short;
+      if (task.focus.phase === "short" && !appState.focusTimer?.running) {
+        task.focus.remainingSec = defaults.short * 60;
+      }
+    }
+    if (task.focus.longMin !== defaults.long) {
+      task.focus.longMin = defaults.long;
+      if (task.focus.phase === "long" && !appState.focusTimer?.running) {
+        task.focus.remainingSec = defaults.long * 60;
+      }
+    }
+    if (task.focus.longEvery !== defaults.every) {
+      task.focus.longEvery = defaults.every;
     }
     if (!appState.focusTimer || appState.focusTimer.taskId !== taskId) {
       appState.focusTimer = {
@@ -5632,6 +4116,11 @@
       const longEvery = Math.max(1, Number(f?.longEvery || defaults.every));
       const completedInCycle = (Number(f?.sessionCount) || 0) % longEvery;
       $("battlePomodoroSession").textContent = `${completedInCycle + 1} / ${longEvery}`;
+    }
+
+    const pomoBadge = $("battleMainPomoBadge");
+    if (pomoBadge) {
+      pomoBadge.textContent = `${effectiveWork}m Focus · ${defaults.short}m Short · ${defaults.long}m Long / ${defaults.every}`;
     }
 
     const ring = $("battleTimerRingProgress");
@@ -6255,27 +4744,47 @@
         return;
       }
       if (saveBtn) saveBtn.disabled = true;
-      const playerId = "TAS-" + uid.slice(0, 8).toUpperCase();
-      const avatarId = selectedRegAvatarId || "azure_hero";
-      const avatarUrl = selectedRegAvatarUrl || getGamerAvatarPreset(avatarId)?.url || "";
+      const host = getHostProfileInfo();
+      const playerId = playerProfile?.playerId || "TAS-" + uid.slice(0, 8).toUpperCase();
+      const photoUrl = host.photoUrl || playerProfile?.photoUrl || "";
+      const wasEditing = isEditingProfile;
+
       const profile = {
         uid,
         playerId,
         name,
-        avatarId,
-        avatarUrl,
-        photoUrl: "",
-        registeredAt: nowMs(),
+        avatarId: "",
+        avatarUrl: "",
+        photoUrl,
+        registeredAt: playerProfile?.registeredAt || nowMs(),
+        updatedAt: nowMs(),
       };
       await update(ref(db, "users/" + uid), { playerProfile: profile });
       playerProfile = profile;
+      isEditingProfile = false;
+      if ($("challengePlayerName")) $("challengePlayerName").value = name;
+
+      Object.entries(allChallenges).forEach(([code, ch]) => {
+        if (ch && ch.members?.[uid] && !["completed", "draw", "failed", "cancelled"].includes(ch.status)) {
+          update(ref(db, "challenges/" + code + "/members/" + uid), {
+            name,
+            photoUrl,
+            avatarId: "",
+            avatarUrl: "",
+          }).catch(() => {});
+        }
+      });
+
       const s = state();
       if (s && s.profile) {
         s.profile.name = name;
         save();
       }
-      playTacticalSfx("victory");
-      notifyToast(`Welcome to Focus Battles, ${name}!`, "success");
+      playTacticalSfx(wasEditing ? "click" : "victory");
+      notifyToast(
+        wasEditing ? "Fighter profile updated!" : `Welcome to Focus Battles, ${name}!`,
+        "success"
+      );
       render(true);
     } catch (e) {
       if ($("chRegistrationMessage")) $("chRegistrationMessage").textContent = permHint(e);
@@ -6291,9 +4800,11 @@
 
   window.taskoraOpenChallengeArena = (initialView = "lobby") => {
     isChallengeOpen = true;
+    isEditingProfile = false;
     currentView = initialView || "lobby";
     activeCode = "";
     openCustomDropdown = null;
+    syncCreateFormWithMainTimerDefaults(false);
     ensureArenaOverlays();
     render(true);
     syncBodyScrollLock();
@@ -6301,9 +4812,11 @@
 
   window.openChallenges = function () {
     isChallengeOpen = true;
+    isEditingProfile = false;
     currentView = "lobby";
     activeCode = "";
     openCustomDropdown = null;
+    syncCreateFormWithMainTimerDefaults(false);
     if (origOpenChallenges) {
       try {
         origOpenChallenges.apply(this, arguments);
@@ -6391,28 +4904,15 @@
       try {
         // Purge any leftover ephemeral battle tasks on boot so home screen stays clean
         cleanupEphemeralBattleTask(null);
+        syncCreateFormWithMainTimerDefaults(false);
         const snap = await get(ref(db, "users/" + uid + "/playerProfile"));
         if (snap.exists() && snap.val()?.name) {
           playerProfile = snap.val();
+          syncMainProfilePhotoSilently();
           if ($("challengePlayerName")) $("challengePlayerName").value = playerProfile.name;
         } else {
-          const host = getHostProfileInfo();
-          if (host.name && host.name !== "Player") {
-            const autoProfile = {
-              uid,
-              playerId: "TAS-" + uid.slice(0, 8).toUpperCase(),
-              name: host.name,
-              avatarId: host.photoUrl ? "" : "azure_hero",
-              avatarUrl: host.photoUrl ? "" : BASE_GAMER_AVATARS[0].url,
-              photoUrl: host.photoUrl || "",
-              registeredAt: nowMs(),
-            };
-            await update(ref(db, "users/" + uid), { playerProfile: autoProfile }).catch(() => {});
-            playerProfile = autoProfile;
-            if ($("challengePlayerName")) $("challengePlayerName").value = host.name;
-          } else {
-            playerProfile = null;
-          }
+          // Show the first-time name & profile picture setup window on initial entry
+          playerProfile = null;
         }
       } catch (e) {
         console.warn("[Taskora profile]", permHint(e));
