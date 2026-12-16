@@ -4,7 +4,9 @@
  * Complete, self-contained Focus Battles module for Taskora:
  * - Royal Indigo-Violet Atmospheric Arena with ambient rays & trophy emblems
  * - Syncs Focus Timer settings (Work, Short Break, Long Break, Long Every) from Main Taskora
- * - Automatically loads & syncs your Main Taskora Profile Picture (no separate avatar picker)
+ * - Main Focus Timer sound & vibration feedback for Start, Resume/Pause, and Break Start
+ * - Saves exact stopped focus time when entering a break and automatically resumes from it on return
+ * - Automatically loads & syncs your Main Taskora Profile Picture
  * - Unified Fighter Profile setup & edit window with "Choose Name as Profile" & "Edit Profile Picture"
  * - Cyan vs. Crimson Circular Player Duel Frames with Lightning VS Crest
  * - Interactive Create Battle Stepper, Mode Cards (Focus Timer / Timer + Mini Tasks) & Arena Layouts
@@ -875,7 +877,7 @@
     return `
       <svg width="26" height="20" viewBox="0 0 28 22" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M3 18L1 5L8.5 11L14 2L19.5 11L27 5L25 18H3Z" fill="url(#tkaMiniCrownGrad)" stroke="#FEF08A" stroke-width="1.4" stroke-linejoin="round"/>
-        <rect x="3" y="18.5" width="22" height="2.8" rx="1.4" fill="#F59e0B"/>
+        <rect x="3" y="18.5" width="22" height="2.8" rx="1.4" fill="#F59E0B"/>
         <defs>
           <linearGradient id="tkaMiniCrownGrad" x1="14" y1="2" x2="14" y2="19" gradientUnits="userSpaceOnUse">
             <stop stop-color="#FDE047"/>
@@ -957,7 +959,13 @@
   function isMainTimerSoundEnabled() {
     if (!battleSoundEnabled) return false;
     const s = state()?.settings || {};
-    if (s.mute === true || s.sound === false || s.soundEnabled === false || s.timerSound === false || s.pomoSound === false) {
+    if (
+      s.mute === true ||
+      s.sound === false ||
+      s.soundEnabled === false ||
+      s.timerSound === false ||
+      s.pomoSound === false
+    ) {
       return false;
     }
     return true;
@@ -965,7 +973,13 @@
 
   function isMainTimerVibrationEnabled() {
     const s = state()?.settings || {};
-    if (s.vibration === false || s.vibrate === false || s.vibrationEnabled === false || s.haptics === false || s.haptic === false) {
+    if (
+      s.vibration === false ||
+      s.vibrate === false ||
+      s.vibrationEnabled === false ||
+      s.haptics === false ||
+      s.haptic === false
+    ) {
       return false;
     }
     return true;
@@ -1015,6 +1029,9 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
       const now = ctx.currentTime;
 
       const chime = (freq, type, startOffset, duration, vol = 0.09, endFreq = null) => {
@@ -1034,12 +1051,12 @@
         osc.stop(now + startOffset + duration + 0.02);
       };
 
-      if (kind === "start") {
+      if (kind === "start" || kind === "engage") {
         // Warm ascending main focus timer start bell (C5 -> G5)
         chime(523.25, "sine", 0, 0.16, 0.11);
         chime(523.25, "triangle", 0, 0.14, 0.05);
         chime(783.99, "sine", 0.11, 0.24, 0.11);
-      } else if (kind === "resume" || kind === "engage") {
+      } else if (kind === "resume") {
         // Crisp focus resume chime (D5 -> A5)
         chime(587.33, "sine", 0, 0.13, 0.1);
         chime(880.0, "sine", 0.09, 0.2, 0.1);
@@ -1087,6 +1104,102 @@
     updateBattleTimerUI();
     notifyToast(battleSoundEnabled ? "Focus Timer Sound Enabled" : "Focus Timer Sound Muted", "info");
   };
+
+  /* ==========================================================================
+     CUSTOM DROPDOWNS & TASKORA PROJECT / MAIN TASK / MINI-TASK BRIDGE
+     ========================================================================== */
+
+  function renderCustomDropdown({ id, icon, selectedTitle, badgeText, items, onSelectFn }) {
+    const isOpen = openCustomDropdown === id;
+    return `
+      <div class="tka-dropdown">
+        <button
+          type="button"
+          class="tka-dropdown-trigger"
+          onclick="taskoraToggleCustomDropdown('${escJsAttr(id)}', event)"
+          aria-expanded="${isOpen ? "true" : "false"}"
+        >
+          <span style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+            <i class="fa-solid ${esc(icon || "fa-layer-group")}" style="color:#fbbf24;font-size:12px;flex-shrink:0;"></i>
+            <span style="font-size:12.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+              selectedTitle || "Select"
+            )}</span>
+          </span>
+          <span style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
+            ${
+              badgeText
+                ? `<span style="font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:rgba(251,191,36,0.18);color:#fbbf24;">${esc(
+                    badgeText
+                  )}</span>`
+                : ""
+            }
+            <i class="fa-solid ${isOpen ? "fa-chevron-up" : "fa-chevron-down"}" style="font-size:11px;color:#c4b5fd;"></i>
+          </span>
+        </button>
+
+        ${
+          isOpen
+            ? `<div class="tka-dropdown-menu" onclick="event.stopPropagation()">
+                ${
+                  items && items.length
+                    ? items
+                        .map(
+                          (it) => `
+                        <button
+                          type="button"
+                          class="tka-dropdown-item ${it.selected ? "selected" : ""}"
+                          onclick="${onSelectFn}('${escJsAttr(it.value)}')"
+                        >
+                          <span style="min-width:0;flex:1;">
+                            <span style="display:block;font-size:12.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(
+                              it.title
+                            )}</span>
+                            ${
+                              it.subtitle
+                                ? `<span style="display:block;font-size:10.5px;color:#a5b4fc;margin-top:1px;">${esc(
+                                    it.subtitle
+                                  )}</span>`
+                                : ""
+                            }
+                          </span>
+                          ${
+                            it.selected
+                              ? `<i class="fa-solid fa-check" style="color:#34d399;font-size:11px;flex-shrink:0;"></i>`
+                              : ""
+                          }
+                        </button>
+                      `
+                        )
+                        .join("")
+                    : `<div style="padding:10px;text-align:center;font-size:11.5px;color:#a5b4fc;">No options available</div>`
+                }
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  function extractMiniTasksFromTask(task) {
+    if (!task || typeof task !== "object") return [];
+    const list =
+      (Array.isArray(task.miniTasks) && task.miniTasks) ||
+      (Array.isArray(task.subtasks) && task.subtasks) ||
+      (Array.isArray(task.checklist) && task.checklist) ||
+      [];
+    return list
+      .map((item, idx) => {
+        if (!item) return null;
+        if (typeof item === "string") {
+          return { id: `${task.id}_mt_${idx}`, title: item, completed: false };
+        }
+        const title = String(item.title || item.name || item.text || "").trim();
+        if (!title) return null;
+        return {
+          id: String(item.id ?? `${task.id}_mt_${idx}`),
+          title,
+          completed: Boolean(item.completed || item.done || item.checked),
+        };
       })
       .filter(Boolean);
   }
@@ -1490,71 +1603,6 @@
       );
     } catch (_) {}
   }
-
-  /* ==========================================================================
-     TACTICAL ARCADE AUDIO ENGINE
-     ========================================================================== */
-
-  function playTacticalSfx(kind = "click") {
-    if (!battleSoundEnabled) return;
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
-
-      const tone = (freq, type, startOffset, duration, vol = 0.08, endFreq = null) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, now + startOffset);
-        if (endFreq) {
-          osc.frequency.exponentialRampToValueAtTime(endFreq, now + startOffset + duration);
-        }
-        gain.gain.setValueAtTime(0.0001, now + startOffset);
-        gain.gain.linearRampToValueAtTime(vol, now + startOffset + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + startOffset);
-        osc.stop(now + startOffset + duration + 0.02);
-      };
-
-      if (kind === "engage") {
-        tone(440, "triangle", 0, 0.12, 0.09, 660);
-        tone(660, "sine", 0.09, 0.18, 0.1, 880);
-      } else if (kind === "pause") {
-        tone(520, "triangle", 0, 0.14, 0.07, 320);
-      } else if (kind === "task") {
-        tone(587.33, "sine", 0, 0.1, 0.09);
-        tone(880, "triangle", 0.07, 0.16, 0.1);
-      } else if (kind === "victory") {
-        tone(523.25, "triangle", 0, 0.14, 0.1);
-        tone(659.25, "triangle", 0.11, 0.14, 0.1);
-        tone(783.99, "triangle", 0.22, 0.16, 0.1);
-        tone(1046.5, "sine", 0.34, 0.36, 0.12);
-      } else if (kind === "defeat") {
-        tone(392, "sawtooth", 0, 0.18, 0.05, 311.13);
-        tone(293.66, "sawtooth", 0.16, 0.28, 0.05, 220);
-      } else if (kind === "lead") {
-        tone(740, "sine", 0, 0.09, 0.07, 987.77);
-      } else {
-        tone(620, "sine", 0, 0.06, 0.05);
-      }
-
-      setTimeout(() => {
-        ctx.close().catch(() => {});
-      }, 900);
-    } catch (_) {}
-  }
-
-  window.taskoraToggleBattleSound = () => {
-    battleSoundEnabled = !battleSoundEnabled;
-    localStorage.setItem("taskora_battle_sfx", battleSoundEnabled ? "on" : "off");
-    if (battleSoundEnabled) playTacticalSfx("engage");
-    updateBattleTimerUI();
-    notifyToast(battleSoundEnabled ? "Battle SFX Enabled" : "Battle SFX Muted", "info");
-  };
 
   /* ==========================================================================
      SERVER TIME, SCORING, MAIN TIMER & PROFILE SYNC UTILITIES
@@ -2540,6 +2588,7 @@
           if (!cur || cur.finishedAt) return;
           cur.elapsedMs = goalMs;
           cur.runningSince = null;
+          cur.savedWorkRemainingSec = null;
           cur.finishedAt = nowMs();
           cur.stage = "completed";
           cur.battleScore = myScoreObj.totalPoints;
@@ -4531,8 +4580,31 @@
   const battleEphemeralTasks = {};
   const breakCommitPending = new Set();
 
+  function getLocalSavedWorkSec(code) {
+    try {
+      const v = Number(localStorage.getItem("taskora_battle_saved_sec_" + code) || 0);
+      return Number.isFinite(v) && v > 0 ? Math.round(v) : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function setLocalSavedWorkSec(code, sec) {
+    try {
+      if (!code) return;
+      if (sec && Number(sec) > 0) {
+        localStorage.setItem("taskora_battle_saved_sec_" + code, String(Math.round(Number(sec))));
+      } else {
+        localStorage.removeItem("taskora_battle_saved_sec_" + code);
+      }
+    } catch (_) {}
+  }
+
   function cleanupEphemeralBattleTask(code) {
-    if (code) delete battleEphemeralTasks[code];
+    if (code) {
+      delete battleEphemeralTasks[code];
+      setLocalSavedWorkSec(code, null);
+    }
     const appState = state();
     if (!appState) return;
     if (Array.isArray(appState.tasks)) {
@@ -4570,7 +4642,7 @@
     const me = ch.members?.[uid];
     if (!task) {
       const effectiveWork = Math.min(defaults.work, goalMin);
-      const savedSec = Number(me?.savedWorkRemainingSec || 0);
+      const savedSec = Number(me?.savedWorkRemainingSec || getLocalSavedWorkSec(code) || 0);
       const initialPhase = me?.phase === "short" || me?.phase === "long" ? me.phase : "work";
       const initialRem =
         initialPhase === "short"
@@ -4598,8 +4670,9 @@
       };
       battleEphemeralTasks[code] = task;
     }
-    if (!task.focus.savedWorkRemainingSec && Number(me?.savedWorkRemainingSec || 0) > 0) {
-      task.focus.savedWorkRemainingSec = Number(me.savedWorkRemainingSec);
+    if (!task.focus.savedWorkRemainingSec) {
+      const fallbackSaved = Number(me?.savedWorkRemainingSec || getLocalSavedWorkSec(code) || 0);
+      if (fallbackSaved > 0) task.focus.savedWorkRemainingSec = fallbackSaved;
     }
     const effectiveWork = getEffectiveWorkMinutes(ch, task);
     if (task.focus.workMin !== effectiveWork) {
@@ -4659,6 +4732,7 @@
         cur.battleScore = scoreObj.totalPoints;
         return cur;
       });
+      setLocalSavedWorkSec(code, null);
       await checkBattleCompletionOrDeadline(code, allChallenges[code] || ch);
     } catch (e) {
       console.warn("[Taskora break commit]", e);
@@ -4735,8 +4809,9 @@
         if (wasWork) {
           f.totalFocusSec = (Number(f.totalFocusSec) || 0) + getEffectiveWorkMinutes(ch, task) * 60;
           if (!workExpiredAt) workExpiredAt = timer.phaseEndAt;
-        } else if (!f.savedWorkRemainingSec && Number(me?.savedWorkRemainingSec || 0) > 0) {
-          f.savedWorkRemainingSec = Number(me.savedWorkRemainingSec);
+        } else if (!f.savedWorkRemainingSec) {
+          const savedFromDb = Number(me?.savedWorkRemainingSec || getLocalSavedWorkSec(code) || 0);
+          if (savedFromDb > 0) f.savedWorkRemainingSec = savedFromDb;
         }
         const expiredAt = timer.phaseEndAt;
         advanceBattlePomodoroPhase(task, timer, ch, expiredAt);
@@ -4759,6 +4834,7 @@
         triggerMainTimerFeedback("break_start");
         commitWorkToBreakInDb(code, ch, workExpiredAt, f.phase);
       } else if (endedBreakToWork && db && uid) {
+        setLocalSavedWorkSec(code, null);
         update(ref(db, "challenges/" + code + "/members/" + uid), {
           runningSince: now,
           phase: "work",
@@ -4823,7 +4899,7 @@
 
       syncMiniTaskCompletionToMainTaskora(priv.mainTaskId, idStr, nowCompleted);
 
-      playTacticalSfx(nowCompleted ? "task" : "click");
+      triggerMainTimerFeedback(nowCompleted ? "task" : "click");
       notifyToast(
         nowCompleted
           ? `Task Complete (+${POINTS_PER_MINI_TASK} pts)`
@@ -4930,6 +5006,7 @@
         !task.focus.savedWorkRemainingSec;
       const remSec = Math.max(1, Number(task.focus.remainingSec || getEffectiveWorkMinutes(ch, task) * 60));
       task.focus.savedWorkRemainingSec = null;
+      setLocalSavedWorkSec(activeCode, null);
       timer.running = true;
       timer.phaseEndAt = now + remSec * 1000;
       timer.endAt = timer.phaseEndAt;
@@ -4955,6 +5032,7 @@
         : Math.max(1, Number(task.focus.remainingSec || 1));
       task.focus.remainingSec = pausedRemSec;
       task.focus.savedWorkRemainingSec = reachedGoal ? null : pausedRemSec;
+      setLocalSavedWorkSec(activeCode, reachedGoal ? null : pausedRemSec);
       timer.running = false;
       timer.phaseEndAt = null;
       timer.endAt = null;
@@ -5012,6 +5090,7 @@
       }
 
       task.focus.savedWorkRemainingSec = stoppedWorkRemSec;
+      setLocalSavedWorkSec(activeCode, stoppedWorkRemSec);
       const useLongBreak = task.focus.sessionCount > 0 && task.focus.sessionCount % longEvery === 0;
       const nextPhase = useLongBreak ? "long" : "short";
       const breakSec = (useLongBreak ? longMin : shortMin) * 60;
@@ -5053,13 +5132,16 @@
       // Coming back from Break: restore stopped remaining time and immediately start the focus timer
       const myElapsed = getValidElapsedMs(me, goalMs);
       const remGoalSec = Math.max(1, Math.ceil(Math.max(1000, goalMs - myElapsed) / 1000));
-      const savedSec = Number(task.focus.savedWorkRemainingSec || me?.savedWorkRemainingSec || 0);
+      const savedSec = Number(
+        task.focus.savedWorkRemainingSec || me?.savedWorkRemainingSec || getLocalSavedWorkSec(activeCode) || 0
+      );
       const restoredWorkSec =
         savedSec > 0 ? Math.min(savedSec, remGoalSec) : Math.min(effectiveWork * 60, remGoalSec);
 
       task.focus.phase = "work";
       task.focus.remainingSec = restoredWorkSec;
       task.focus.savedWorkRemainingSec = null;
+      setLocalSavedWorkSec(activeCode, null);
       timer.running = true;
       timer.phaseEndAt = now + restoredWorkSec * 1000;
       timer.endAt = timer.phaseEndAt;
@@ -5099,6 +5181,7 @@
     f.remainingSec = sec;
     if (f.phase === "work") {
       f.savedWorkRemainingSec = null;
+      setLocalSavedWorkSec(activeCode, null);
     }
     if (timer.running) {
       timer.phaseEndAt = nowMs() + sec * 1000;
@@ -5106,78 +5189,6 @@
     }
     save();
     triggerMainTimerFeedback("click");
-    updateBattleTimerUI();
-  };
-
-  window.taskoraBattleSkip = async () => {
-    const ch = activeCode ? allChallenges[activeCode] : null;
-    if (!ch || ch.status !== "active") return;
-    const ctx = ensureBattlePomodoro(activeCode, ch);
-    if (!ctx) return;
-    const { task, timer } = ctx;
-    const now = nowMs();
-    const me = ch.members?.[uid];
-    const wasWorkPhase = (task.focus.phase || "work") === "work";
-
-    timer.running = false;
-    advanceBattlePomodoroPhase(task, timer, ch, now);
-    const nextPhase = task.focus.phase || "work";
-
-    if (me?.runningSince || db) {
-      const goalMs = Number(ch.goalMinutes ?? ch.goal ?? 25) * 60000;
-      const isMini = getBattleMode(ch) === "minitasks";
-      await runSafeTransaction(ref(db, "challenges/" + activeCode + "/members/" + uid), (cur) => {
-        if (!cur) return;
-        let nextMs = Number(cur.elapsedMs || 0);
-        if (cur.runningSince && wasWorkPhase && (!cur.phase || cur.phase === "work")) {
-          const added = Math.max(0, now - Number(cur.runningSince));
-          nextMs = Math.min(goalMs, nextMs + added);
-        }
-        const done = nextMs >= goalMs;
-        const scoreObj = computeBattleScore(nextMs, Number(cur.completedMiniTasksCount || 0), isMini, done);
-        cur.elapsedMs = nextMs;
-        cur.runningSince = null;
-        cur.phase = done ? "work" : nextPhase;
-        if (done) {
-          cur.finishedAt = now;
-          cur.stage = "completed";
-        } else {
-          cur.stage = nextPhase === "work" ? "in_progress" : "break";
-        }
-        cur.battleScore = scoreObj.totalPoints;
-        return cur;
-      });
-      if (wasWorkPhase) {
-        await checkBattleCompletionOrDeadline(activeCode, allChallenges[activeCode]);
-      }
-    }
-
-    save();
-    playTacticalSfx("click");
-    updateBattleTimerUI();
-  };
-
-  window.taskoraBattleRestart = async () => {
-    const ch = activeCode ? allChallenges[activeCode] : null;
-    if (!ch || ch.status !== "active") return;
-    const ctx = ensureBattlePomodoro(activeCode, ch);
-    if (!ctx) return;
-    const { task, timer } = ctx;
-    const defaults = getPomoDefaults();
-    const f = task.focus;
-    const sec =
-      (f.phase === "work"
-        ? getEffectiveWorkMinutes(ch, task)
-        : f.phase === "short"
-        ? Number(f.shortMin || defaults.short)
-        : Number(f.longMin || defaults.long)) * 60;
-    f.remainingSec = sec;
-    if (timer.running) {
-      timer.phaseEndAt = nowMs() + sec * 1000;
-      timer.endAt = timer.phaseEndAt;
-    }
-    save();
-    playTacticalSfx("click");
     updateBattleTimerUI();
   };
 
