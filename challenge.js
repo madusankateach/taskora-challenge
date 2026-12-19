@@ -796,6 +796,79 @@
         color: #a7f3d0;
       }
 
+      /* 3-column Pool / Goal Left / Deadline strip on Focus Timer screen */
+      .tka-timer-meta-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-top: 2px;
+      }
+      .tka-timer-meta-item {
+        padding: 7px 6px;
+        border-radius: 12px;
+        background: rgba(13, 10, 38, 0.72);
+        border: 1px solid rgba(167, 139, 250, 0.2);
+        text-align: center;
+      }
+      .tka-timer-meta-label {
+        display: block;
+        font-size: 9.5px;
+        font-weight: 700;
+        color: #a5b4fc;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 2px;
+      }
+      .tka-timer-meta-val {
+        display: block;
+        font-size: 12px;
+        font-weight: 800;
+        color: #ffffff;
+      }
+      .tka-deadline-urgent {
+        color: #fb7185 !important;
+      }
+
+      /* Post-finish Waiting for Rival screen */
+      .tka-waiting-rival-panel {
+        padding: 18px 16px;
+        border-radius: 22px;
+        background: linear-gradient(180deg, rgba(44, 30, 102, 0.88) 0%, rgba(18, 13, 52, 0.94) 100%);
+        border: 1px solid rgba(52, 211, 153, 0.42);
+        box-shadow: 0 12px 30px rgba(6, 4, 20, 0.45);
+        text-align: center;
+        margin: 8px 0 12px;
+      }
+      .tka-progress-track {
+        width: 100%;
+        height: 9px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+        margin-top: 7px;
+      }
+      .tka-progress-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #fb7185 0%, #f59e0b 100%);
+        transition: width 0.35s ease;
+      }
+      .tka-rule-note {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 8px 11px;
+        border-radius: 12px;
+        background: rgba(251, 191, 36, 0.1);
+        border: 1px solid rgba(251, 191, 36, 0.28);
+        color: #fde68a;
+        font-size: 10.5px;
+        font-weight: 700;
+        line-height: 1.35;
+        margin-bottom: 12px;
+      }
+
       .tka-chat-card {
         padding: 10px 12px;
         border-radius: 16px;
@@ -2254,12 +2327,8 @@
         : typeof s.autoStartBreak === "boolean"
         ? s.autoStartBreak
         : true; // Default ON: 25m focus -> 5m break automatically
-    const autoNextFocus =
-      typeof localPomo?.autoNextFocus === "boolean"
-        ? localPomo.autoNextFocus
-        : typeof s.autoStartWork === "boolean"
-        ? s.autoStartWork
-        : false; // Default OFF: break stops timer & user manually starts next section
+    // Auto-start next section is permanently disabled (winning theory requires manual start)
+    const autoNextFocus = false;
 
     const rateRaw = Number(hostDefaults?.rate ?? s.pomoRate ?? s.focusRate ?? s.pointsPerSecond ?? domRate);
 
@@ -2646,94 +2715,45 @@
     }
     if (!timerScreen.classList.contains("tka-upgraded-v31")) {
       timerScreen.classList.add("tka-upgraded", "tka-upgraded-v31");
-      timerScreen.innerHTML = `
-        <div class="tka-timer-shell">
-          <!-- TOP MATCH HEADER BAR -->
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-            <button type="button" class="tka-icon-btn" style="width:36px;height:36px;" onclick="taskoraCloseBattleTimer()" aria-label="Back">
-              <i class="fa-solid fa-chevron-left" style="font-size:13px;"></i>
-            </button>
-
-            <div style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
-              <i class="fa-solid fa-trophy" style="color:#fbbf24;font-size:16px;"></i>
-              <span id="battleTimerTitle" style="font-size:16px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Focus Battle</span>
-            </div>
-
-            <div style="display:flex;align-items:center;gap:6px;">
-              <button type="button" class="tka-icon-btn" style="width:36px;height:36px;" onclick="taskoraOpenPomoSettingsModal()" aria-label="Focus Timer Settings" title="Pomodoro Timer Settings">
-                <i class="fa-solid fa-gear" style="font-size:13px;color:#cbd5e1;"></i>
-              </button>
-              <button id="battleSfxToggleBtn" type="button" class="tka-icon-btn" style="width:36px;height:36px;" onclick="taskoraToggleBattleSound()" aria-label="Toggle Sound">
-                <i class="fa-solid fa-volume-high" style="font-size:12px;"></i>
-              </button>
-              <button type="button" class="tka-icon-btn" style="width:36px;height:36px;" onclick="taskoraLeaveBattleFromTimer()" aria-label="Forfeit" title="Forfeit Battle">
-                <i class="fa-solid fa-flag" style="font-size:12px;color:#fb7185;"></i>
-              </button>
-            </div>
-          </div>
-
-          <!-- PLAYER DUEL HEADER -->
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px 8px;">
-            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
-              <div id="battleMyName" style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">You</div>
-              <div class="tka-duel-ring cyan" style="width:68px;height:68px;">
-                <div id="battleMyAvatarBox" class="tka-duel-inner" style="font-size:20px;">YO</div>
+          <!-- ACTIVE FOCUS / BREAK VIEW -->
+          <div id="battleActiveFocusView">
+            <!-- EMERALD-GLOWING CIRCULAR TIMER RING -->
+            <div id="battleRingBox" class="tka-emerald-ring-wrap">
+              <svg viewBox="0 0 120 120" style="width:100%;height:100%;transform:rotate(-90deg);">
+                <defs>
+                  <linearGradient id="tkaRingEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#34d399" />
+                    <stop offset="55%" stop-color="#10b981" />
+                    <stop offset="100%" stop-color="#38bdf8" />
+                  </linearGradient>
+                  <linearGradient id="tkaRingBreak" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#fbbf24" />
+                    <stop offset="100%" stop-color="#f59e0b" />
+                  </linearGradient>
+                </defs>
+                <circle cx="60" cy="60" r="51" fill="rgba(13, 10, 38, 0.72)" stroke="rgba(255,255,255,0.12)" stroke-width="7.5" />
+                <circle
+                  id="battleTimerRingProgress"
+                  cx="60"
+                  cy="60"
+                  r="51"
+                  fill="none"
+                  stroke="url(#tkaRingEmerald)"
+                  stroke-width="7.5"
+                  stroke-linecap="round"
+                  style="transition:stroke-dashoffset 0.35s linear;"
+                />
+              </svg>
+              <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;">
+                <div id="battleTimerClock" class="tka-mono" style="font-size:38px;font-weight:900;color:#ffffff;letter-spacing:-0.02em;line-height:1;">25:00</div>
+                <div id="battlePomodoroPhase" style="font-size:12px;font-weight:700;color:#cbd5e1;margin-top:6px;">Focus Time</div>
+                <button id="battleTimerToggle" type="button" class="tka-ring-center-btn" onclick="taskoraToggleBattleTimer()" aria-label="Start or Pause Focus">
+                  <i class="fa-solid fa-play"></i>
+                </button>
               </div>
-              <div id="battleMyScorePill" class="tka-mono" style="font-size:15px;font-weight:800;color:#ffffff;">0 pts</div>
             </div>
 
-            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex-shrink:0;">
-              <div class="tka-vs-bolt" style="font-size:28px;">VS</div>
-              <span id="battleOppStatusPill" class="tka-mono" style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.35);color:#7dd3fc;">LIVE</span>
-            </div>
-
-            <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0;">
-              <div id="battleOppName" style="font-size:13.5px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">Rival</div>
-              <div class="tka-duel-ring crimson" style="width:68px;height:68px;">
-                <div id="battleOppAvatarBox" class="tka-duel-inner" style="font-size:20px;">?</div>
-              </div>
-              <div id="battleOppScorePill" class="tka-mono" style="font-size:15px;font-weight:800;color:#ffffff;">0 pts</div>
-            </div>
-          </div>
-
-          <!-- EMERALD-GLOWING CIRCULAR TIMER RING -->
-          <div id="battleRingBox" class="tka-emerald-ring-wrap">
-            <svg viewBox="0 0 120 120" style="width:100%;height:100%;transform:rotate(-90deg);">
-              <defs>
-                <linearGradient id="tkaRingEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#34d399" />
-                  <stop offset="55%" stop-color="#10b981" />
-                  <stop offset="100%" stop-color="#38bdf8" />
-                </linearGradient>
-                <linearGradient id="tkaRingBreak" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#fbbf24" />
-                  <stop offset="100%" stop-color="#f59e0b" />
-                </linearGradient>
-              </defs>
-              <circle cx="60" cy="60" r="51" fill="rgba(13, 10, 38, 0.72)" stroke="rgba(255,255,255,0.12)" stroke-width="7.5" />
-              <circle
-                id="battleTimerRingProgress"
-                cx="60"
-                cy="60"
-                r="51"
-                fill="none"
-                stroke="url(#tkaRingEmerald)"
-                stroke-width="7.5"
-                stroke-linecap="round"
-                style="transition:stroke-dashoffset 0.35s linear;"
-              />
-            </svg>
-            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;">
-              <div id="battleTimerClock" class="tka-mono" style="font-size:38px;font-weight:900;color:#ffffff;letter-spacing:-0.02em;line-height:1;">25:00</div>
-              <div id="battlePomodoroPhase" style="font-size:12px;font-weight:700;color:#cbd5e1;margin-top:6px;">Focus Time</div>
-              <button id="battleTimerToggle" type="button" class="tka-ring-center-btn" onclick="taskoraToggleBattleTimer()" aria-label="Start or Pause Focus">
-                <i class="fa-solid fa-play"></i>
-              </button>
-            </div>
-          </div>
-
-          <!-- POMODORO CONTROLS & BREAK CHAT -->
-          <div>
+            <!-- POMODORO CONTROLS -->
             <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:10px;">
               <button id="battleSkipBtn" type="button" class="tka-btn tka-btn-ghost" style="min-height:36px;padding:6px 14px;font-size:11.5px;" onclick="taskoraBattleSkip()">
                 <i class="fa-solid fa-mug-hot"></i><span>Break</span>
@@ -2744,6 +2764,51 @@
               </button>
             </div>
 
+            <!-- STAY FOCUSED / SECTION STATUS PILL -->
+            <div id="battleTelemetryPill" class="tka-stay-focused-pill" style="margin-bottom:10px;">
+              <span id="battleTelemetryIcon" style="font-size:15px;">💡</span>
+              <span id="battleTelemetryText">Stay focused! 💪</span>
+            </div>
+          </div>
+
+          <!-- WAITING FOR RIVAL SCREEN (SHOWN AFTER YOU FINISH YOUR GOAL) -->
+          <div id="battleWaitingRivalView" class="tka-waiting-rival-panel tka-hidden">
+            <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;background:rgba(52,211,153,0.18);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;font-size:11px;font-weight:800;margin-bottom:10px;">
+              <i class="fa-solid fa-circle-check"></i>
+              <span>Goal Completed!</span>
+            </div>
+
+            <div class="tka-neon-spinner" style="margin:6px auto 12px;"></div>
+
+            <h2 id="battleWaitTitle" style="font-size:18px;font-weight:900;color:#ffffff;margin:0 0 4px;">Waiting for Rival…</h2>
+            <p id="battleWaitSub" style="font-size:12px;color:#c4b5fd;margin:0 0 14px;line-height:1.4;">
+              Results will calculate automatically once your rival finishes or the deadline ends.
+            </p>
+
+            <div class="tka-subcard" style="padding:10px 12px;text-align:left;margin-bottom:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span id="battleWaitRivalName" style="font-size:12px;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Rival Progress</span>
+                <span id="battleWaitRivalLabel" class="tka-mono" style="font-size:11px;font-weight:800;color:#fde68a;white-space:nowrap;">00:00 / 25:00</span>
+              </div>
+              <div class="tka-progress-track">
+                <div id="battleWaitRivalBar" class="tka-progress-fill"></div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:center;gap:6px;font-size:11.5px;font-weight:800;color:#cbd5e1;margin-bottom:12px;">
+              <i class="fa-solid fa-hourglass-half" style="color:#fbbf24;"></i>
+              <span>Deadline Remaining:</span>
+              <strong id="battleWaitDeadline" class="tka-mono" style="color:#fbbf24;">--:--</strong>
+            </div>
+
+            <button type="button" class="tka-btn tka-btn-purple-outline" style="width:100%;min-height:40px;font-size:12.5px;" onclick="taskoraCloseBattleTimer()">
+              <i class="fa-solid fa-house"></i>
+              <span>Back to Home While Waiting</span>
+            </button>
+          </div>
+
+          <!-- SHARED CHECKLIST, BREAK CHAT & META STRIP (POOL / GOAL LEFT / DEADLINE) -->
+          <div>
             <div id="battlePrivateChecklistBox" class="tka-hidden" style="margin-bottom:10px;"></div>
 
             <!-- BREAK-ONLY BATTLE CHAT -->
@@ -2781,15 +2846,19 @@
               </form>
             </div>
 
-            <!-- STAY FOCUSED / SECTION STATUS PILL -->
-            <div id="battleTelemetryPill" class="tka-stay-focused-pill" style="margin-bottom:8px;">
-              <span id="battleTelemetryIcon" style="font-size:15px;">💡</span>
-              <span id="battleTelemetryText">Stay focused! 💪</span>
-            </div>
-
-            <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;color:#a5b4fc;padding:0 4px;">
-              <span>Pool: <strong class="tka-mono" style="color:#fbbf24;"><span id="battleTimerStake">0</span> PTS</strong></span>
-              <span>Goal Left: <strong id="battleTimerDeadline" class="tka-mono" style="color:#ffffff;">--:--</strong></span>
+            <div class="tka-timer-meta-grid">
+              <div class="tka-timer-meta-item">
+                <span class="tka-timer-meta-label">Pool</span>
+                <span class="tka-timer-meta-val tka-mono" style="color:#fbbf24;"><span id="battleTimerStake">0</span> PTS</span>
+              </div>
+              <div class="tka-timer-meta-item">
+                <span class="tka-timer-meta-label">Goal Left</span>
+                <span id="battleTimerGoalLeft" class="tka-timer-meta-val tka-mono">--:--</span>
+              </div>
+              <div class="tka-timer-meta-item">
+                <span class="tka-timer-meta-label">Deadline</span>
+                <span id="battleTimerDeadline" class="tka-timer-meta-val tka-mono">--:--</span>
+              </div>
             </div>
           </div>
         </div>
@@ -2981,23 +3050,13 @@
       </div>
 
       <!-- AUTOMATION & FEEDBACK TOGGLES -->
-      <div class="tka-subcard" style="padding:2px 12px;margin-bottom:14px;">
+      <div class="tka-subcard" style="padding:2px 12px;margin-bottom:10px;">
         <div class="tka-setting-row">
           <div>
             <div style="font-size:12.5px;font-weight:700;color:#ffffff;">Auto-start Break</div>
             <div style="font-size:10px;color:#a5b4fc;">Start break automatically after focus ends</div>
           </div>
           <button type="button" class="tka-switch ${d.autoBreak ? "on" : ""}" onclick="taskoraTogglePomoDraft('autoBreak')" aria-label="Auto-start Break">
-            <span class="tka-switch-knob"></span>
-          </button>
-        </div>
-
-        <div class="tka-setting-row">
-          <div>
-            <div style="font-size:12.5px;font-weight:700;color:#ffffff;">Auto-start Next Focus</div>
-            <div style="font-size:10px;color:#a5b4fc;">Off = stop after break &amp; start manually</div>
-          </div>
-          <button type="button" class="tka-switch ${d.autoNextFocus ? "on" : ""}" onclick="taskoraTogglePomoDraft('autoNextFocus')" aria-label="Auto-start Next Focus">
             <span class="tka-switch-knob"></span>
           </button>
         </div>
@@ -3015,6 +3074,11 @@
             <span class="tka-switch-knob"></span>
           </button>
         </div>
+      </div>
+
+      <div class="tka-rule-note">
+        <i class="fa-solid fa-trophy" style="color:#fbbf24;font-size:13px;flex-shrink:0;"></i>
+        <span>Next focus section always stops after break — manual start required to win.</span>
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:8px;">
@@ -3039,7 +3103,6 @@
       long: cur.long,
       every: cur.every,
       autoBreak: cur.autoBreak,
-      autoNextFocus: cur.autoNextFocus,
       sound: cur.sound,
       vibration: cur.vibration,
     };
@@ -3094,7 +3157,7 @@
   };
 
   window.taskoraTogglePomoDraft = (key) => {
-    if (!pomoSettingsDraft) return;
+    if (!pomoSettingsDraft || key === "autoNextFocus") return;
     pomoSettingsDraft[key] = !pomoSettingsDraft[key];
     playTacticalSfx("click");
     renderPomoSettingsModalContent();
@@ -3108,7 +3171,7 @@
       long: Math.max(1, Math.min(120, Math.round(Number(pomoSettingsDraft.long) || 15))),
       every: Math.max(2, Math.min(10, Math.round(Number(pomoSettingsDraft.every) || 4))),
       autoBreak: Boolean(pomoSettingsDraft.autoBreak),
-      autoNextFocus: Boolean(pomoSettingsDraft.autoNextFocus),
+      autoNextFocus: false,
       sound: Boolean(pomoSettingsDraft.sound),
       vibration: Boolean(pomoSettingsDraft.vibration),
     };
@@ -3130,7 +3193,7 @@
         s.settings.pomoEvery = saved.every;
         s.settings.longEvery = saved.every;
         s.settings.autoStartBreak = saved.autoBreak;
-        s.settings.autoStartWork = saved.autoNextFocus;
+        s.settings.autoStartWork = false;
         s.settings.sound = saved.sound;
         s.settings.vibration = saved.vibration;
         save();
@@ -4199,7 +4262,7 @@
     if (ch.status === "open") {
       return `
         <div class="tka-room-stage ${layoutClass}">
-          <div style="font-size:18px;font-weight:800;color:#ffffff;">Waiting for opponent…</div>
+          <div style="font-size:18px;font-weight:800;color:#ffffff;">Waiting for Rival…</div>
           <div style="font-size:12.5px;color:#c4b5fd;margin-top:4px;">Share this code with your friend</div>
 
           <button type="button" class="tka-code-dashed-box" onclick="copyChallengeCode()" title="Tap to copy code">
@@ -4210,7 +4273,7 @@
           <div class="tka-neon-spinner"></div>
 
           <div style="font-size:13.5px;font-weight:700;color:#f8fafc;line-height:1.45;max-width:220px;margin:0 auto 22px;">
-            Waiting for your friend<br/>to join the battle…
+            Waiting for your rival<br/>to join the battle…
           </div>
 
           ${
@@ -5789,40 +5852,31 @@
   }
 
   /**
-   * Commits end of a break phase (`short` or `long`) to Firebase and STOPS the timer
-   * unless the user explicitly enabled Auto-start Next Focus.
+   * Commits end of a break phase (`short` or `long`) to Firebase and ALWAYS STOPS
+   * the timer so the player must manually start the next focus section.
    */
-  async function commitBreakEndInDb(code, ch, nextWorkSec, autoStartNext) {
+  async function commitBreakEndInDb(code, ch, nextWorkSec) {
     if (!db || !uid || !code || !ch || breakEndCommitPending.has(code)) return;
     breakEndCommitPending.add(code);
     try {
-      const now = nowMs();
-      const nextWorkEndAt = autoStartNext ? now + nextWorkSec * 1000 : null;
       await runSafeTransaction(ref(db, "challenges/" + code + "/members/" + uid), (cur) => {
         if (!cur || cur.finishedAt) return;
         cur.phase = "work";
         cur.breakEndAt = null;
         cur.savedBreakRemainingSec = null;
-        if (autoStartNext) {
-          cur.runningSince = now;
-          cur.workEndAt = nextWorkEndAt;
-          cur.savedWorkRemainingSec = null;
-          cur.stage = "in_progress";
-        } else {
-          cur.runningSince = null;
-          cur.workEndAt = null;
-          cur.savedWorkRemainingSec = nextWorkSec;
-          cur.stage = "awaiting_next";
-        }
+        cur.runningSince = null;
+        cur.workEndAt = null;
+        cur.savedWorkRemainingSec = nextWorkSec;
+        cur.stage = "awaiting_next";
         return cur;
       });
 
       setLocalTimerMeta(code, {
-        workEndAt: nextWorkEndAt,
+        workEndAt: null,
         breakEndAt: null,
         savedBreakRemainingSec: null,
-        savedWorkRemainingSec: autoStartNext ? null : nextWorkSec,
-        stage: autoStartNext ? "in_progress" : "awaiting_next",
+        savedWorkRemainingSec: nextWorkSec,
+        stage: "awaiting_next",
       });
       save();
       updateBattleTimerUI();
@@ -5970,15 +6024,23 @@
           triggerMainTimerFeedback("start");
           notifyToast("Break finished! Next focus section started.", "success");
         } else {
-          // DEFAULT WORKFLOW: Stop timer automatically -> user must start next section manually!
-          timer.running = false;
-          timer.phaseEndAt = null;
-          timer.endAt = null;
-          triggerMainTimerFeedback("break_end");
-          notifyToast(`Break ended! Tap Play to start next section (${fmt(nextWorkSec * 1000)}).`, "info");
-        }
+        // Break phase ended automatically -> ALWAYS stop timer for manual next start!
+        const remGoalSec = Math.max(1, Math.ceil(Math.max(1000, goalMs - getValidElapsedMs(me, goalMs)) / 1000));
+        const savedWork = Number(f.savedWorkRemainingSec || me?.savedWorkRemainingSec || getLocalSavedWorkSec(code) || 0);
+        const nextWorkSec = savedWork > 0 ? Math.min(savedWork, remGoalSec) : Math.min(defaults.work * 60, remGoalSec);
 
-        commitBreakEndInDb(code, ch, nextWorkSec, autoStartNext);
+        f.phase = "work";
+        f.remainingSec = nextWorkSec;
+        f.savedWorkRemainingSec = nextWorkSec;
+        f.awaitingManualStart = true;
+
+        timer.running = false;
+        timer.phaseEndAt = null;
+        timer.endAt = null;
+        triggerMainTimerFeedback("break_end");
+        notifyToast(`Break ended! Tap Play to start next section (${fmt(nextWorkSec * 1000)}).`, "info");
+
+        commitBreakEndInDb(code, ch, nextWorkSec);
       }
     }
 
@@ -6090,7 +6152,7 @@
     if (!ch || ch.status !== "active") return;
     const code = activeCode;
     const me = ch.members?.[uid];
-    if (!me) return;
+    if (!me || me.finishedAt) return;
     const defaults = getPomoDefaults();
     const goalMs = Number(ch.goalMinutes ?? ch.goal ?? defaults.work) * 60000;
     const isMini = getBattleMode(ch) === "minitasks";
@@ -6227,7 +6289,7 @@
     if (!ch || ch.status !== "active") return;
     const code = activeCode;
     const me = ch.members?.[uid];
-    if (!me) return;
+    if (!me || me.finishedAt) return;
     const defaults = getPomoDefaults();
     const goalMs = Number(ch.goalMinutes ?? ch.goal ?? defaults.work) * 60000;
     const isMini = getBattleMode(ch) === "minitasks";
@@ -6328,6 +6390,7 @@
     if (!ch || ch.status !== "active") return;
     const code = activeCode;
     const me = ch.members?.[uid];
+    if (!me || me.finishedAt) return;
     const defaults = getPomoDefaults();
     const goalMs = Number(ch.goalMinutes ?? ch.goal ?? defaults.work) * 60000;
     const ctx = ensureBattlePomodoro(code, ch);
@@ -6409,14 +6472,7 @@
         name: getMyDisplayName(),
         text,
         createdAt: nowMs(),
-      });
-      playTacticalSfx("click");
-    } catch (e) {
-      showError(permHint(e));
-    }
-  };
-
-  function updateBattleChatUI(code, isBreakPhase) {
+  function updateBattleChatUI(code, isBreakPhase, isWaitingForRival = false) {
     const box = $("battleChatBox");
     const badge = $("battleChatLockBadge");
     const inp = $("battleChatInput");
@@ -6424,9 +6480,10 @@
     const feed = $("battleChatMessages");
     if (!box || !badge || !inp || !btn || !feed) return;
 
-    box.classList.toggle("unlocked", isBreakPhase);
-    inp.disabled = !isBreakPhase;
-    btn.disabled = !isBreakPhase;
+    const chatUnlocked = isBreakPhase || isWaitingForRival;
+    box.classList.toggle("unlocked", chatUnlocked);
+    inp.disabled = !chatUnlocked;
+    btn.disabled = !chatUnlocked;
 
     if (isBreakPhase) {
       badge.innerHTML = `<i class="fa-solid fa-lock-open" style="margin-right:4px;"></i>BREAK CHAT OPEN`;
@@ -6434,6 +6491,12 @@
       badge.style.borderColor = "rgba(52,211,153,0.45)";
       badge.style.color = "#6ee7b7";
       inp.placeholder = "Chat with your rival during break…";
+    } else if (isWaitingForRival) {
+      badge.innerHTML = `<i class="fa-solid fa-lock-open" style="margin-right:4px;"></i>WAITING CHAT OPEN`;
+      badge.style.background = "rgba(56,189,248,0.22)";
+      badge.style.borderColor = "rgba(56,189,248,0.45)";
+      badge.style.color = "#7dd3fc";
+      inp.placeholder = "Send a message while waiting…";
     } else {
       badge.innerHTML = `<i class="fa-solid fa-lock" style="margin-right:4px;"></i>LOCKED (FOCUS)`;
       badge.style.background = "rgba(244,63,94,0.18)";
@@ -6443,7 +6506,7 @@
     }
 
     const msgs = battleChats[code] || [];
-    if (msgs.length > 0 && isBreakPhase) {
+    if (msgs.length > 0 && chatUnlocked) {
       feed.classList.remove("tka-hidden");
       const feedSig = msgs.map((m) => m.id).join(",");
       if (feed.dataset.sig !== feedSig) {
@@ -6551,9 +6614,59 @@
     const isWorkRunning = !isBreak && Boolean(me?.runningSince);
     const isEngaged = isWorkRunning || (isBreak && timer.running);
     const isAwaitingNext = !isBreak && !isWorkRunning && Boolean(f.awaitingManualStart);
+    const isWaitingForRival = ch.status === "active" && Boolean(me?.finishedAt || myElapsed >= goalMs);
+    const isDeadlineUrgent = deadlineRemMs < 10 * 60 * 1000;
 
     const remGoalMs = Math.max(0, goalMs - myElapsed);
-    if ($("battleTimerDeadline")) $("battleTimerDeadline").textContent = fmt(remGoalMs);
+    if ($("battleTimerGoalLeft")) {
+      $("battleTimerGoalLeft").textContent = isWaitingForRival ? "DONE" : fmt(remGoalMs);
+      $("battleTimerGoalLeft").style.color = isWaitingForRival ? "#34d399" : "#ffffff";
+    }
+    if ($("battleTimerDeadline")) {
+      $("battleTimerDeadline").textContent = fmt(deadlineRemMs);
+      $("battleTimerDeadline").classList.toggle("tka-deadline-urgent", isDeadlineUrgent);
+    }
+
+    // Switch between live timer controls and dedicated Waiting for Rival screen
+    const activeViewEl = $("battleActiveFocusView");
+    const waitingViewEl = $("battleWaitingRivalView");
+    if (activeViewEl) activeViewEl.classList.toggle("tka-hidden", isWaitingForRival);
+    if (waitingViewEl) waitingViewEl.classList.toggle("tka-hidden", !isWaitingForRival);
+
+    if (isWaitingForRival) {
+      const oppPct = Math.max(0, Math.min(100, Math.round((oppElapsed / Math.max(1, goalMs)) * 100)));
+      const oppDone = Boolean(opp?.finishedAt || oppElapsed >= goalMs);
+      const oppStatusLabel = oppDone
+        ? "Finished"
+        : opp?.runningSince
+        ? "Focusing"
+        : opp?.phase === "short" || opp?.phase === "long"
+        ? "On Break"
+        : "Paused / Ready";
+      if ($("battleWaitTitle")) {
+        $("battleWaitTitle").textContent = oppDone ? "Finalizing Results…" : `Waiting for ${oppName}…`;
+      }
+      if ($("battleWaitSub")) {
+        $("battleWaitSub").textContent = oppDone
+          ? "Both players finished! Calculating final scores and winner."
+          : isMini
+          ? `Your rival is still ${oppStatusLabel.toLowerCase()}. You can still finish checking off your mini-tasks below.`
+          : `Your rival is currently ${oppStatusLabel.toLowerCase()}. Results will appear automatically.`;
+      }
+      if ($("battleWaitRivalName")) {
+        $("battleWaitRivalName").textContent = `${oppName} (${oppStatusLabel})`;
+      }
+      if ($("battleWaitRivalLabel")) {
+        $("battleWaitRivalLabel").textContent = `${fmt(oppElapsed)} / ${fmt(goalMs)}`;
+      }
+      if ($("battleWaitRivalBar")) {
+        $("battleWaitRivalBar").style.width = `${oppPct}%`;
+      }
+      if ($("battleWaitDeadline")) {
+        $("battleWaitDeadline").textContent = fmt(deadlineRemMs);
+        $("battleWaitDeadline").classList.toggle("tka-deadline-urgent", isDeadlineUrgent);
+      }
+    }
 
     const ringBox = $("battleRingBox");
     if (ringBox) {
@@ -6622,9 +6735,7 @@
         telEl.textContent = `Break ended! Tap Play for next section (${fmt(remainingSec * 1000)})`;
       } else if (isBreak) {
         telIcon.textContent = "☕";
-        telEl.textContent = defaults.autoNextFocus
-          ? "Break time! Next focus auto-starts after break."
-          : "Break time! Timer will stop when break ends.";
+        telEl.textContent = "Break time! Timer will stop when break ends.";
       } else if (isWorkRunning) {
         const remGoalSec = Math.ceil(remGoalMs / 1000);
         if (remGoalSec > remainingSec + 10) {
@@ -6646,7 +6757,7 @@
       }
     }
 
-    updateBattleChatUI(activeCode, isBreak);
+    updateBattleChatUI(activeCode, isBreak, isWaitingForRival);
 
     // Private mini-task checklist (only for minitasks mode)
     const checklistBox = $("battlePrivateChecklistBox");
